@@ -1,0 +1,258 @@
+@page "/equipment/assignments/create/{SiteId:guid}"
+@using CSM.Web.Models.Equipment
+@using CSM.Web.Models.Sites
+@using CSM.Web.Models.Projects
+@using CSM.Web.Services
+@inject IEquipmentService EquipmentService
+@inject IProjectService ProjectService
+@inject NavigationManager Navigation
+
+<PageTitle>New Equipment Assignment</PageTitle>
+
+<div class="container py-4">
+    <div class="d-flex align-items-center mb-4">
+        <button type="button"
+                class="btn btn-outline-secondary me-3"
+                @onclick="GoBack">
+            ← Back
+        </button>
+        <h2 class="mb-0">New Equipment Assignment</h2>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-muted">Loading assignment details...</div>
+    }
+    else
+    {
+        <EditForm Model="model"
+                  OnValidSubmit="Save"
+                  FormName="EquipmentAssignmentCreate">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger">@_error</div>
+            }
+
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">Equipment</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.EquipmentId"
+                                     @bind-Value:after="OnEquipmentChanged">
+                            <option value="">-- Select Available Equipment --</option>
+                            @foreach (var eq in availableEquipment)
+                            {
+                                <option value="@eq.Id">
+                                    @eq.EquipmentCode - @eq.Name
+                                    (@eq.Status)
+                                </option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="@(() => model.EquipmentId)" />
+
+                        @if (availableEquipment.Count == 0)
+                        {
+                            <small class="text-warning">
+                                No available equipment was found.
+                            </small>
+                        }
+                    </div>
+
+                    @if (selectedEquipment is not null)
+                    {
+                        <div class="alert alert-light border">
+                            <strong>Current meter reading:</strong>
+                            @selectedEquipment.CurrentMeterReading
+                            @selectedEquipment.MeterUnit
+                            <br />
+                            <strong>Status:</strong>
+                            @selectedEquipment.Status
+                        </div>
+                    }
+
+                    <div class="mb-3">
+                        <label class="form-label">Construction Site</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.ConstructionSiteId"
+                                     disabled>
+                            @foreach (var site in sites)
+                            {
+                                <option value="@site.Id">@site.Name</option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Project (Optional)</label>
+                        <InputSelect class="form-select"
+                                     @bind-Value="model.ProjectId">
+                            <option value="">No project</option>
+                            @foreach (var project in projects)
+                            {
+                                <option value="@project.Id">
+                                    @project.Code - @project.Name
+                                </option>
+                            }
+                        </InputSelect>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Assignment Date</label>
+                        <InputDate class="form-control"
+                                   @bind-Value="model.AssignedAtUtc" />
+                        <ValidationMessage For="@(() => model.AssignedAtUtc)" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Meter Reading at Assignment</label>
+                        <InputNumber class="form-control"
+                                     @bind-Value="model.MeterReadingAtAssignment"
+                                     min="0" />
+                        <ValidationMessage For="@(() => model.MeterReadingAtAssignment)" />
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Remarks</label>
+                        <InputTextArea class="form-control"
+                                       rows="3"
+                                       @bind-Value="model.Remarks" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <button type="submit"
+                        class="btn btn-primary"
+                        disabled="@_saving">
+                    @(_saving ? "Saving..." : "Save Assignment")
+                </button>
+                <button type="button"
+                        class="btn btn-outline-secondary ms-2"
+                        @onclick="GoBack"
+                        disabled="@_saving">
+                    Cancel
+                </button>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid SiteId { get; set; }
+
+    private CreateEquipmentAssignmentRequest model = new()
+    {
+        AssignedAtUtc = DateTime.UtcNow
+    };
+
+    private List<EquipmentResponse> equipment = [];
+    private List<EquipmentResponse> availableEquipment = [];
+    private List<EquipmentAssignmentResponse> assignments = [];
+    private List<ProjectSummary> projects = [];
+    private List<SiteResponse> sites = [];
+
+    private EquipmentResponse? selectedEquipment;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            model.ConstructionSiteId = SiteId;
+
+            equipment = await EquipmentService.GetEquipmentAsync();
+            assignments = await EquipmentService.GetAssignmentsAsync();
+            sites = await ProjectService.GetSitesAsync();
+
+            projects = (await ProjectService.GetProjectsAsync())
+                .Where(x => x.ConstructionSiteId == SiteId)
+                .ToList();
+
+            availableEquipment = equipment
+                .Where(x =>
+                    x.IsActive &&
+                    !string.Equals(x.Status, "Retired", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(x.Status, "OutOfService", StringComparison.OrdinalIgnoreCase) &&
+                    !assignments.Any(a =>
+                        a.EquipmentId == x.Id &&
+                        a.ReleasedAtUtc == null))
+                .OrderBy(x => x.EquipmentCode)
+                .ToList();
+
+            if (!sites.Any(x => x.Id == SiteId))
+            {
+                _error = "The selected construction site was not found or is not accessible.";
+            }
+        }
+        catch
+        {
+            _error = "Could not load assignment details. Check the connection and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnEquipmentChanged()
+    {
+        selectedEquipment = availableEquipment
+            .FirstOrDefault(x => x.Id == model.EquipmentId);
+
+        model.MeterReadingAtAssignment =
+            selectedEquipment?.CurrentMeterReading;
+    }
+
+    private async Task Save()
+    {
+        _error = null;
+
+        if (model.EquipmentId == Guid.Empty)
+        {
+            _error = "Select equipment before saving.";
+            return;
+        }
+
+        if (model.AssignedAtUtc == default)
+        {
+            _error = "Assignment date is required.";
+            return;
+        }
+
+        if (model.MeterReadingAtAssignment < 0)
+        {
+            _error = "Meter reading cannot be negative.";
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            await EquipmentService.CreateAssignmentAsync(model);
+            Navigation.NavigateTo("/equipment/assignments");
+        }
+        catch (Exception ex)
+        {
+            _error = string.IsNullOrWhiteSpace(ex.Message)
+                ? "Could not create the equipment assignment."
+                : ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/equipment/assignments");
+    }
+}

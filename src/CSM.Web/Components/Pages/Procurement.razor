@@ -1,0 +1,116 @@
+@page "/procurement"
+@rendermode InteractiveServer
+
+@inject NavigationManager Navigation
+
+<PageTitle>Procurement</PageTitle>
+
+<div class="container py-4">
+
+    <button type="button"
+            class="btn btn-outline-secondary mb-3"
+            @onclick="GoBack">
+        <i class="bi bi-arrow-left"></i> Back
+    </button>
+
+    <h2 class="mb-1">Procurement</h2>
+    <p class="text-muted mb-4">
+        Procurement & Inventory Management
+    </p>
+
+    <div class="row g-3">
+
+        <PermissionView AnyOf="@InventoryViewPermission">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100" style="cursor:pointer"
+                     @onclick='() => Navigation.NavigateTo("/materials")'>
+                    <div class="card-body">
+                        <h5>📦 Materials</h5>
+                        <div class="text-muted">Material master list</div>
+                    </div>
+                </div>
+            </div>
+        </PermissionView>
+
+        <PermissionView AnyOf="@VendorViewPermission">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100" style="cursor:pointer"
+                     @onclick='() => Navigation.NavigateTo("/vendors")'>
+                    <div class="card-body">
+                        <h5>🏢 Vendors</h5>
+                        <div class="text-muted">Supplier management</div>
+                    </div>
+                </div>
+            </div>
+        </PermissionView>
+
+        <PermissionView AnyOf="@MaterialRequestPermissions">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100" style="cursor:pointer"
+                     @onclick='() => Navigation.NavigateTo("/material-requests")'>
+                    <div class="card-body">
+                        <h5>📝 Material Requests</h5>
+                        <div class="text-muted">Request & approval workflow</div>
+                    </div>
+                </div>
+            </div>
+        </PermissionView>
+
+        <PermissionView AnyOf="@PurchaseOrderPermissions">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100" style="cursor:pointer"
+                     @onclick='() => Navigation.NavigateTo("/purchase-orders")'>
+                    <div class="card-body">
+                        <h5>🧾 Purchase Orders</h5>
+                        <div class="text-muted">Purchase order management</div>
+                    </div>
+                </div>
+            </div>
+        </PermissionView>
+
+        <PermissionView AnyOf="@PurchaseOrderPermissions">
+            <div class="col-md-6">
+                <div class="card shadow-sm h-100" style="cursor:pointer"
+                     @onclick='() => Navigation.NavigateTo("/goods-receipts")'>
+                    <div class="card-body">
+                        <h5>📥 Goods Receipts</h5>
+                        <div class="text-muted">Receive purchased materials</div>
+                    </div>
+                </div>
+            </div>
+        </PermissionView>
+
+
+
+
+
+    </div>
+
+    @code {
+        [CascadingParameter]
+        public Action? OpenNavigation { get; set; }
+
+        private void GoBack()
+        {
+            OpenNavigation?.Invoke();
+        }
+
+        private static readonly string[] InventoryViewPermission =
+            ["Procurement_Inventory_View"];
+        private static readonly string[] VendorViewPermission =
+            ["Procurement_Vendor_View"];
+        private static readonly string[] MaterialRequestPermissions =
+        [
+            "Procurement_MaterialRequest_View",
+            "Procurement_MaterialRequest_Submit",
+            "Procurement_MaterialRequest_Approve"
+        ];
+        private static readonly string[] PurchaseOrderPermissions =
+        [
+            "Procurement_PurchaseOrder_View",
+            "Procurement_PurchaseOrder_Manage",
+            "Procurement_PurchaseOrder_Approve"
+        ];
+    }
+
+</div>

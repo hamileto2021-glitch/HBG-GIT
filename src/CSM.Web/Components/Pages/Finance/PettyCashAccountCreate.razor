@@ -1,0 +1,213 @@
+@page "/finance/petty-cash/create"
+@page "/finance/petty-cash/create/{SiteId:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+@using CSM.Web.Models.Finance
+@using CSM.Web.Models.Sites
+@using CSM.Web.Services
+
+@inject IFinanceService FinanceService
+@inject IProjectService ProjectService
+@inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
+@inject NavigationManager Navigation
+
+<PageTitle>New Petty Cash Account</PageTitle>
+
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <button class="btn btn-outline-secondary mb-2"
+                    @onclick="Back">
+                <i class="bi bi-arrow-left"></i> Back
+            </button>
+
+            <h3>New Petty Cash Account</h3>
+        </div>
+    </div>
+
+    @if (_loading)
+    {
+        <p>Loading construction sites...</p>
+    }
+    else
+    {
+        <EditForm Model="_form" OnValidSubmit="Save">
+
+            <DataAnnotationsValidator />
+
+            <div class="row g-3">
+                            @if (_isSuperAdmin && !_form.ConstructionSiteId.HasValue)
+                            {
+                                <div class="col-md-6">
+                                    <label class="form-label">Company</label>
+                                    <InputSelect class="form-select"
+                                                 @bind-Value="_form.CompanyId">
+                                        <option value="">Select company</option>
+                                        @foreach (var company in _companies)
+                                        {
+                                            <option value="@company.Id">@company.Name</option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(_saveError))
+                            {
+                                <div class="col-12">
+                                    <div class="alert alert-warning">@_saveError</div>
+                                </div>
+                            }
+
+                <div class="col-md-6">
+                    <label class="form-label">Construction Site</label>
+
+                    <select class="form-select"
+                            @bind="_form.ConstructionSiteId">
+
+                        <option value="">-- Company Level --</option>
+
+                        @foreach (var site in _sites)
+                        {
+                            <option value="@site.Id">
+                                @site.SiteCode - @site.Name
+                            </option>
+                        }
+
+                    </select>
+
+                    <div class="form-text">
+                        Leave as Company Level for a company-wide petty cash account.
+                    </div>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Account Code</label>
+                    <div class="form-control-plaintext">Generated automatically when saved</div>
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label">Opening Balance</label>
+
+                  <InputNumber TValue="decimal"
+                               class="form-control"
+                               @bind-Value="_form.OpeningBalance" />
+                </div>
+
+                <div class="col-md-6">
+                    <label class="form-label">Account Name</label>
+
+                    <InputText class="form-control"
+                               @bind-Value="_form.AccountName" />
+                </div>
+
+            </div>
+
+            <div class="mt-4 d-flex gap-2">
+
+                <button class="btn btn-primary"
+                        type="submit">
+                    Create Account
+                </button>
+
+                <button class="btn btn-outline-secondary"
+                        type="button"
+                        @onclick="Back">
+                    Cancel
+                </button>
+
+            </div>
+
+        </EditForm>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid? SiteId { get; set; }
+
+    private List<SiteResponse> _sites = new();
+    private List<CompanyLookupApiResponse> _companies = [];
+    private bool _isSuperAdmin;
+    private string? _saveError;
+
+
+
+    private bool _loading = true;
+
+    private sealed class PettyCashAccountForm
+    {
+        public string AccountName { get; set; } = string.Empty;
+        public decimal OpeningBalance { get; set; }
+        public Guid? ConstructionSiteId { get; set; }
+        public Guid? CompanyId { get; set; }
+    }
+
+    private readonly PettyCashAccountForm _form = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+
+        _isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        if (_isSuperAdmin)
+        {
+            _companies = (await CompanyWebService.GetCompaniesAsync()).ToList();
+
+            if (_companies.Count == 1)
+            {
+                _form.CompanyId = _companies[0].Id;
+            }
+        }
+
+        _sites = await ProjectService.GetSitesAsync();
+
+        if (SiteId.HasValue)
+        {
+            _form.ConstructionSiteId = SiteId.Value;
+        }
+
+        _loading = false;
+    }
+
+    private async Task Save()
+    {
+        _saveError = null;
+
+        if (_isSuperAdmin &&
+            !_form.ConstructionSiteId.HasValue &&
+            !_form.CompanyId.HasValue)
+        {
+            _saveError = "Select a company before creating a company-level petty cash account.";
+            return;
+        }
+
+        var request = new CreatePettyCashAccountRequest
+        {
+            ConstructionSiteId = _form.ConstructionSiteId,
+            CompanyId = _form.ConstructionSiteId.HasValue ? null : _form.CompanyId,
+            AccountName = _form.AccountName.Trim(),
+            OpeningBalance = _form.OpeningBalance
+        };
+
+        await FinanceService.CreatePettyCashAccountAsync(request);
+        Navigation.NavigateTo(_form.ConstructionSiteId.HasValue
+            ? $"/finance/petty-cash/site/{_form.ConstructionSiteId.Value}"
+            : "/finance/petty-cash");
+    }
+
+    private void Back()
+    {
+        if (_form.ConstructionSiteId.HasValue)
+        {
+            Navigation.NavigateTo(
+                $"/finance/petty-cash/site/{_form.ConstructionSiteId.Value}");
+            return;
+        }
+
+        Navigation.NavigateTo("/finance/petty-cash");
+    }
+}

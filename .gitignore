@@ -1,0 +1,44 @@
+﻿# .NET build output
+**/bin/
+**/obj/
+
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# IDE files
+.idea/
+
+# Logs
+*.log
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# OS files
+Thumbs.db
+.DS_Store
+.neon
+node_modules/
+
+# Local application configuration
+**/appsettings.Development.json
+**/appsettings.*.local.json
+**/appsettings.Production.json
+
+# Credentials, certificates and signing keys
+secrets.json
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Generated build logs
+**/buildlog.txt
+
+# Local backup copies
+*.bak

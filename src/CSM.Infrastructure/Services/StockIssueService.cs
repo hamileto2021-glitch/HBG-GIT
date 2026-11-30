@@ -1,0 +1,705 @@
+using CSM.Application.Common.Exceptions;
+using CSM.Application.Inventory.StockIssues;
+using CSM.Application.Inventory.StockIssues.Dtos;
+using CSM.Domain.Constants;
+using CSM.Domain.Entities.Identity;
+using CSM.Domain.Entities.Procurement;
+using CSM.Domain.Enums;
+using CSM.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using CSM.Application.Notifications;
+
+namespace CSM.Infrastructure.Services;
+
+public sealed class StockIssueService : IStockIssueService
+{
+    private readonly ApplicationDbContext _dbContext;
+    private readonly ILowStockNotificationService _lowStockNotificationService;
+    private readonly DocumentNumberGenerator _numberGenerator;
+
+    public StockIssueService(
+        ApplicationDbContext dbContext,
+        ILowStockNotificationService lowStockNotificationService,
+        DocumentNumberGenerator numberGenerator)
+    {
+        _dbContext = dbContext;
+        _lowStockNotificationService = lowStockNotificationService;
+        _numberGenerator = numberGenerator;
+    }
+
+    public async Task<IReadOnlyCollection<StockIssueResponse>> GetAllAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanRead(actor);
+
+        var query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x => x.MovementType == StockMovementType.Issue)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .AsQueryable();
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+
+            query = query.Where(x => x.CompanyId == companyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                GetActorCompanyId(actor),
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        var records = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ToListAsync(cancellationToken);
+
+        var issueIds = records.Select(x => x.Id).ToArray();
+        if (issueIds.Length == 0)
+            return [];
+
+        var usageQuery = _dbContext.DailyMaterialUsages
+            .AsNoTracking()
+            .Where(x =>
+                x.StockIssueMovementId.HasValue &&
+                issueIds.Contains(x.StockIssueMovementId.Value) &&
+                !x.IsDeleted);
+
+        var directReturnQuery = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x =>
+                x.MovementType == StockMovementType.Return &&
+                x.ReferenceType == "StockReturn" &&
+                x.ReferenceId.HasValue &&
+                issueIds.Contains(x.ReferenceId.Value));
+
+        if (IsSuperAdmin(actor))
+        {
+            usageQuery = usageQuery.IgnoreQueryFilters();
+            directReturnQuery = directReturnQuery.IgnoreQueryFilters();
+        }
+        else
+        {
+            var companyId = GetActorCompanyId(actor);
+            usageQuery = usageQuery.Where(x => x.CompanyId == companyId);
+            directReturnQuery = directReturnQuery.Where(x => x.CompanyId == companyId);
+        }
+
+        var usageTotals = await usageQuery
+            .GroupBy(x => x.StockIssueMovementId!.Value)
+            .Select(group => new
+            {
+                IssueId = group.Key,
+                Allocated = group.Sum(x => x.QuantityIssued),
+                Used = group.Sum(x => x.QuantityUsed),
+                Returned = group.Sum(x => x.QuantityReturned)
+            })
+            .ToDictionaryAsync(x => x.IssueId, cancellationToken);
+
+        var directReturnTotals = await directReturnQuery
+            .GroupBy(x => x.ReferenceId!.Value)
+            .Select(group => new
+            {
+                IssueId = group.Key,
+                Returned = group.Sum(x => x.Quantity)
+            })
+            .ToDictionaryAsync(x => x.IssueId, cancellationToken);
+
+        var responses = records.Select(Map).ToList();
+        foreach (var response in responses)
+        {
+            usageTotals.TryGetValue(response.StockMovementId, out var usage);
+            directReturnTotals.TryGetValue(response.StockMovementId, out var directReturns);
+
+            response.RemainingDailyUsageAllocationQuantity = Math.Max(
+                0m,
+                response.QuantityIssued -
+                (usage?.Allocated ?? 0m) -
+                (directReturns?.Returned ?? 0m));
+
+            response.RemainingReturnableQuantity = Math.Max(
+                0m,
+                response.QuantityIssued -
+                (usage?.Used ?? 0m) -
+                (usage?.Returned ?? 0m) -
+                (directReturns?.Returned ?? 0m));
+        }
+
+        return responses;
+    }
+
+    public async Task<StockIssueResponse> GetByIdAsync(
+        Guid currentUserId,
+        Guid stockMovementId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanManage(actor);
+
+        var query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x =>
+                x.Id == stockMovementId &&
+                x.MovementType == StockMovementType.Issue)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .AsQueryable();
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+
+            query = query.Where(x => x.CompanyId == companyId);
+        }
+
+        var movement = await query.SingleOrDefaultAsync(cancellationToken)
+            ?? throw new StockIssueManagementException("Stock issue was not found.");
+
+        await EnsureSiteAccessAsync(
+            actor,
+            movement.StockItem.ConstructionSiteId,
+            cancellationToken);
+
+        return Map(movement);
+
+    }
+
+    public async Task<StockIssueResponse> CreateAsync(
+        Guid currentUserId,
+        CreateStockIssueRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(
+            currentUserId,
+            cancellationToken);
+
+        EnsureCanManage(actor);
+
+        ValidateRequest(request);
+
+        var site = await _dbContext.ConstructionSites
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Id == request.ConstructionSiteId,
+                cancellationToken)
+            ?? throw new StockIssueManagementException(
+                "Construction site was not found.");
+
+        EnsureCompanyAccess(
+            actor,
+            site.CompanyId);
+
+        await EnsureSiteAccessAsync(
+            actor,
+            site.Id,
+            cancellationToken);
+
+        var material = await _dbContext.Materials
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x =>
+                    x.Id == request.MaterialId &&
+                    x.CompanyId == site.CompanyId,
+                cancellationToken)
+            ?? throw new StockIssueManagementException(
+                "Material was not found for this company.");
+
+        string generatedNumber = string.Empty;
+
+        var strategy =
+            _dbContext.Database.CreateExecutionStrategy();
+
+        Guid stockMovementId = Guid.Empty;
+        decimal quantityBefore = 0m;
+        decimal quantityAfter = 0m;
+        decimal unitCost = 0m;
+
+        await strategy.ExecuteAsync(
+            async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database
+                        .BeginTransactionAsync(
+                            cancellationToken);
+
+                try
+                {
+                    var stockItem =
+                        await _dbContext.StockItems
+                            .SingleOrDefaultAsync(
+                                x =>
+                                    x.CompanyId ==
+                                        site.CompanyId &&
+                                    x.ConstructionSiteId ==
+                                        site.Id &&
+                                    x.MaterialId ==
+                                        material.Id,
+                                cancellationToken)
+                        ?? throw new StockIssueManagementException(
+                            "Stock item was not found for the selected site and material.");
+
+                    var availableQuantity =
+                        stockItem.QuantityOnHand -
+                        stockItem.QuantityReserved;
+
+                    if (request.Quantity >
+                        availableQuantity)
+                    {
+                        throw new StockIssueManagementException(
+                            "Issue quantity exceeds the available stock quantity.");
+                    }
+
+                    var issueYear = request.IssueDateUtc.Year;
+                    var numberPrefix = $"ISS-{issueYear}-";
+
+                    var existingCodes = await _dbContext.StockMovements
+                        .IgnoreQueryFilters()
+                        .Where(x =>
+                            x.CompanyId == site.CompanyId &&
+                            x.MovementType == StockMovementType.Issue &&
+                            x.ReferenceType == "StockIssue" &&
+                            x.ReferenceNumber.StartsWith(numberPrefix))
+                        .Select(x => x.ReferenceNumber)
+                        .ToListAsync(cancellationToken);
+
+                    long existingMaximum = 0;
+                    foreach (var code in existingCodes)
+                    {
+                        if (code.Length > numberPrefix.Length &&
+                            long.TryParse(code.AsSpan(numberPrefix.Length), out var parsed) &&
+                            parsed > existingMaximum)
+                        {
+                            existingMaximum = parsed;
+                        }
+                    }
+
+                    generatedNumber = await _numberGenerator.NextAsync(
+                        site.CompanyId,
+                        "StockIssue",
+                        "ISS",
+                        issueYear,
+                        existingMaximum,
+                        cancellationToken);
+
+                    quantityBefore =
+                        stockItem.QuantityOnHand;
+
+                    unitCost =
+                        stockItem.AverageUnitCost;
+
+                    stockItem.QuantityOnHand -=
+                        request.Quantity;
+
+                    quantityAfter =
+                        stockItem.QuantityOnHand;
+
+                    var movement = new StockMovement
+                    {
+                        CompanyId = stockItem.CompanyId,
+                        StockItemId = stockItem.Id,
+
+                        MovementType = StockMovementType.Issue,
+                        MovementDateUtc = request.IssueDateUtc,
+
+                        Quantity = request.Quantity,
+
+                        // Save audit balances
+                        StockBalanceBefore = quantityBefore,
+                        StockBalanceAfter = quantityAfter,
+
+                        UnitCost = unitCost,
+
+                        ReferenceType = "StockIssue",
+                        ReferenceNumber = generatedNumber,
+
+                        Remarks = BuildRemarks(request)
+                    };
+
+                    _dbContext.StockMovements.Add(movement);
+
+                    await _dbContext.SaveChangesAsync(cancellationToken);
+
+                    await _lowStockNotificationService.NotifyIfLowStockAsync(
+                        stockItem.Id,
+                        currentUserId,
+                        cancellationToken);
+
+                    stockMovementId = movement.Id;
+
+                    await transaction.CommitAsync(cancellationToken);
+                }
+                catch
+                {
+                    await transaction.RollbackAsync(
+                        cancellationToken);
+
+                    throw;
+                }
+            });
+
+        return new StockIssueResponse
+        {
+            StockMovementId =
+                stockMovementId,
+
+            StockItemId =
+                await GetStockItemIdAsync(
+                    site.Id,
+                    material.Id,
+                    cancellationToken),
+
+            ConstructionSiteId =
+                site.Id,
+
+            SiteName =
+                site.Name,
+
+            MaterialId =
+                material.Id,
+
+            MaterialCode =
+                material.MaterialCode,
+
+            MaterialName =
+                material.Name,
+
+            UnitOfMeasure =
+                material.UnitOfMeasure,
+
+            QuantityIssued =
+                request.Quantity,
+
+            QuantityOnHandBefore =
+                quantityBefore,
+
+            QuantityOnHandAfter =
+                quantityAfter,
+
+            UnitCost =
+                unitCost,
+
+            TotalCost =
+                request.Quantity * unitCost,
+
+            IssueDateUtc =
+                request.IssueDateUtc,
+
+            ReferenceNumber = generatedNumber,
+
+            IssuedTo =
+                Clean(request.IssuedTo),
+
+            Purpose =
+                Clean(request.Purpose),
+
+            Remarks =
+                Clean(request.Remarks)
+        };
+    }
+
+    private static StockIssueResponse Map(StockMovement movement)
+    {
+        var remarks = movement.Remarks ?? string.Empty;
+
+        string? issuedTo = null;
+        string? purpose = null;
+        string? note = null;
+
+        foreach (var part in remarks.Split(" | ", StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part.StartsWith("Issued To: "))
+            {
+                issuedTo = part["Issued To: ".Length..];
+            }
+            else if (part.StartsWith("Purpose: "))
+            {
+                purpose = part["Purpose: ".Length..];
+            }
+            else
+            {
+                note = part;
+            }
+        }
+
+        return new StockIssueResponse
+        {
+            StockMovementId = movement.Id,
+            StockItemId = movement.StockItemId,
+            ConstructionSiteId = movement.StockItem.ConstructionSiteId,
+            SiteName = movement.StockItem.ConstructionSite.Name,
+            MaterialId = movement.StockItem.MaterialId,
+            MaterialCode = movement.StockItem.Material.MaterialCode,
+            MaterialName = movement.StockItem.Material.Name,
+            UnitOfMeasure = movement.StockItem.Material.UnitOfMeasure,
+            QuantityIssued = movement.Quantity,
+            QuantityOnHandBefore = movement.StockBalanceBefore ?? 0m,
+            QuantityOnHandAfter  = movement.StockBalanceAfter ?? 0m,
+            UnitCost = movement.UnitCost ?? 0m,
+            TotalCost = movement.Quantity * (movement.UnitCost ?? 0m),
+            IssueDateUtc = movement.MovementDateUtc,
+            ReferenceNumber = movement.ReferenceNumber ?? string.Empty,
+            IssuedTo = issuedTo,
+            Purpose = purpose,
+            Remarks = note
+        };
+    }
+
+    private async Task<Guid> GetStockItemIdAsync(
+        Guid constructionSiteId,
+        Guid materialId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.StockItems
+            .AsNoTracking()
+            .Where(
+                x =>
+                    x.ConstructionSiteId ==
+                        constructionSiteId &&
+                    x.MaterialId ==
+                        materialId)
+            .Select(x => x.Id)
+            .SingleAsync(cancellationToken);
+    }
+
+    private async Task<User> GetActorAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Users
+            .IgnoreQueryFilters()
+            .Include(x => x.UserRoles.Where(userRole =>
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted))
+                .ThenInclude(x => x.Role)
+            .SingleOrDefaultAsync(
+                x => x.Id == currentUserId && x.IsActive && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new StockIssueManagementException(
+                "Current user was not found.");
+    }
+
+    private static void ValidateRequest(
+        CreateStockIssueRequest request)
+    {
+        if (request.ConstructionSiteId ==
+            Guid.Empty)
+        {
+            throw new StockIssueManagementException(
+                "Construction site is required.");
+        }
+
+        if (request.MaterialId ==
+            Guid.Empty)
+        {
+            throw new StockIssueManagementException(
+                "Material is required.");
+        }
+
+        if (request.Quantity <= 0m)
+        {
+            throw new StockIssueManagementException(
+                "Issue quantity must be greater than zero.");
+        }
+
+        if (request.IssueDateUtc ==
+            default)
+        {
+            throw new StockIssueManagementException(
+                "Issue date is required.");
+        }
+    }
+
+    private static void EnsureCanRead(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Accountant) ||
+            HasRole(actor, AppRoles.Storekeeper) ||
+            HasRole(actor, AppRoles.ProcurementOfficer) ||
+            HasRole(actor, AppRoles.SiteManager) ||
+            HasRole(actor, AppRoles.Supervisor))
+        {
+            return;
+        }
+
+        throw new StockIssueManagementException(
+            "You are not authorized to view stock issues.");
+    }
+
+    private static void EnsureCanManage(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.Storekeeper) ||
+            HasRole(actor, AppRoles.ProcurementOfficer) ||
+            HasRole(actor, AppRoles.SiteManager))
+        {
+            return;
+        }
+
+        throw new StockIssueManagementException(
+            "You are not authorized to manage stock issues.");
+    }
+
+    private static void EnsureCompanyAccess(
+        User actor,
+        Guid companyId)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        if (!actor.CompanyId.HasValue ||
+            actor.CompanyId.Value != companyId)
+        {
+            throw new StockIssueManagementException(
+                "You are not authorized to access this company stock.");
+        }
+    }
+
+    private async Task EnsureSiteAccessAsync(
+        User actor,
+        Guid constructionSiteId,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        if (!actor.CompanyId.HasValue)
+        {
+            throw new StockIssueManagementException(
+                "Current user is not assigned to a company.");
+        }
+
+        var site = await _dbContext.ConstructionSites
+            .AsNoTracking()
+            .Where(x => x.Id == constructionSiteId && x.IsActive && !x.IsDeleted)
+            .Select(x => new
+            {
+                x.Id,
+                x.CompanyId
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (site == null ||
+            site.CompanyId != actor.CompanyId.Value)
+        {
+            throw new StockIssueManagementException(
+                "You are not authorized to access this construction site.");
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                site.CompanyId,
+                site.Id,
+                cancellationToken))
+        {
+            throw new StockIssueManagementException(
+                "You are not assigned to this construction site.");
+        }
+    }
+
+    private static Guid GetActorCompanyId(
+        User actor)
+    {
+        if (!actor.CompanyId.HasValue)
+        {
+            throw new StockIssueManagementException(
+                "Current user is not assigned to a company.");
+        }
+
+        return actor.CompanyId.Value;
+    }
+
+    private static bool IsSuperAdmin(
+        User actor)
+    {
+        return HasRole(
+            actor,
+            AppRoles.SuperAdmin);
+    }
+
+    private static bool HasRole(
+        User actor,
+        string roleName)
+    {
+        return actor.UserRoles.Any(
+            x =>
+                !x.IsDeleted &&
+                !x.Role.IsDeleted &&
+                string.Equals(
+                    x.Role.Name,
+                    roleName,
+                    StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string? Clean(
+        string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? null
+            : value.Trim();
+    }
+
+    private static string? BuildRemarks(
+        CreateStockIssueRequest request)
+    {
+        var parts = new List<string>();
+
+        var issuedTo =
+            Clean(request.IssuedTo);
+
+        var purpose =
+            Clean(request.Purpose);
+
+        var remarks =
+            Clean(request.Remarks);
+
+        if (issuedTo is not null)
+        {
+            parts.Add(
+                $"Issued To: {issuedTo}");
+        }
+
+        if (purpose is not null)
+        {
+            parts.Add(
+                $"Purpose: {purpose}");
+        }
+
+        if (remarks is not null)
+        {
+            parts.Add(remarks);
+        }
+
+        return parts.Count == 0
+            ? null
+            : string.Join(
+                " | ",
+                parts);
+    }
+}

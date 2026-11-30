@@ -1,0 +1,347 @@
+@page "/hr/payroll"
+@page "/hr/payroll/{Scope}"
+@page "/hr/payroll/site/{SiteId:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+@using CSM.Web.Models.HRM
+@using CSM.Web.Models.Sites
+@using CSM.Web.Services
+
+@inject IPayrollService PayrollService
+@inject IProjectService ProjectService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Payroll</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-1">@PageHeading</h3>
+            <p class="text-muted mb-0">
+                @(_isEmployee
+                    ? "Review your payroll records and payslips."
+                    : "Manage employee payroll records and payment processing.")
+            </p>
+        </div>
+
+        <div>
+            <button class="btn btn-outline-secondary me-2"
+                    @onclick="Back">
+                <i class="bi bi-arrow-left me-1"></i>
+                Back
+            </button>
+
+            @if (_canManagePayroll && !_showSitePicker)
+            {
+                <button class="btn btn-primary"
+                        @onclick="CreatePayroll">
+                    <i class="bi bi-plus-lg me-1"></i>
+                    Create Payroll
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (_showSitePicker)
+    {
+        @if (_loading)
+        {
+            <div class="text-center py-5">
+                <div class="spinner-border" role="status"></div>
+            </div>
+        }
+        else if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+        else if (_sites.Count == 0)
+        {
+            <div class="alert alert-info">No active construction sites found.</div>
+        }
+        else
+        {
+            <div class="row g-3">
+                @foreach (var site in _sites)
+                {
+                    <div class="col-md-6 col-lg-4">
+                        <div class="card h-100 border shadow-sm">
+                            <div class="card-body">
+                                <h5 class="card-title">@site.Name</h5>
+                                <div class="text-muted small mb-2">Site Code: @site.SiteCode</div>
+                                <div class="small mb-3">@site.City, @site.Region</div>
+                                <button class="btn btn-primary w-100"
+                                        @onclick="() => OpenSitePayroll(site.Id)">
+                                    View Payroll
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+    }
+    else
+    {
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">
+            @_error
+        </div>
+    }
+    else if (_payroll.Count == 0)
+    {
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <div class="alert alert-info mb-0">
+                    No payroll records have been created yet.
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Employee</th>
+                                <th>Period</th>
+                                <th>Gross Pay</th>
+                                <th>Deductions</th>
+                                <th>Net Pay</th>
+                                <th>Currency</th>
+                                <th>Status</th>
+                        <th>Payment Recorded</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+                            @foreach (var payroll in _payroll)
+                            {
+                                <tr role="button"
+                                    style="cursor: pointer;"
+                                    @onclick="() => OpenPayroll(payroll.Id)">
+                                    <td>
+                                        <strong>@payroll.EmployeeNumber</strong>
+                                        <div class="text-muted small">
+                                            @payroll.EmployeeName
+                                        </div>
+                                    </td>
+
+                                    <td>
+                                        @payroll.PeriodStart.ToString("yyyy-MM-dd")
+                                        <span class="text-muted">to</span>
+                                        @payroll.PeriodEnd.ToString("yyyy-MM-dd")
+                                    </td>
+
+                                    <td>
+                                        @payroll.GrossPay.ToString("N2")
+                                    </td>
+
+                                    <td>
+                                        @payroll.TotalDeductions.ToString("N2")
+                                    </td>
+
+                                    <td>
+                                        <strong>
+                                            @payroll.NetPay.ToString("N2")
+                                        </strong>
+                                    </td>
+
+                                    <td>
+                                        @payroll.CurrencyCode
+                                    </td>
+
+                                    <td>
+                                        <span class="@GetStatusClass(payroll.Status)">
+                                            @payroll.Status
+                                        </span>
+                                    </td>
+                            <td>
+                                @if (payroll.PaymentRecorded)
+                                {
+                                    <span class="badge bg-success">Yes</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-warning text-dark">No</span>
+                                }
+                            </td>
+
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-outline-primary"
+                                                @onclick:stopPropagation="true"
+                                                @onclick="() => OpenPayroll(payroll.Id)">
+                                            <i class="bi bi-eye me-1"></i>
+                                            Open
+                                        </button>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    }
+    }
+</div>
+
+@code {
+    [Parameter] public string? Scope { get; set; }
+    [Parameter] public Guid? SiteId { get; set; }
+
+    private List<PayrollResponse> _payroll = [];
+    private List<SiteResponse> _sites = [];
+    private bool _loading = true;
+    private bool _isEmployee = true;
+    private bool _canManagePayroll;
+    private bool _accessLoaded;
+    private string? _error;
+
+    private bool _showSitePicker =>
+        !_isEmployee && !SiteId.HasValue &&
+        string.Equals(Scope, "site", StringComparison.OrdinalIgnoreCase);
+
+    private string PageHeading => SiteId.HasValue
+        ? "Site Payroll"
+        : string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase)
+            ? "Company Payroll"
+            : _showSitePicker ? "Site Payroll" : "Payroll";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_accessLoaded)
+        {
+            try
+            {
+                var userScope = await AuthService.GetCurrentUserScopeAsync();
+                _isEmployee = userScope.Roles.Any(role =>
+                    string.Equals(role, "Employee", StringComparison.OrdinalIgnoreCase));
+
+                var permissions = await AuthService.GetPermissionsAsync();
+                _canManagePayroll = permissions.Contains(
+                    "HRM_Payroll_Approve", StringComparer.Ordinal);
+
+                _accessLoaded = true;
+            }
+            catch (Exception ex)
+            {
+                _error = $"Failed to load your access scope: {ex.Message}";
+                _loading = false;
+                return;
+            }
+        }
+
+        if (_isEmployee)
+            await LoadPayroll();
+        else if (SiteId.HasValue)
+            await LoadPayroll("Site", SiteId.Value);
+        else if (string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase))
+            await LoadPayroll("Company");
+        else if (_showSitePicker)
+            await LoadSites();
+        else
+        {
+            _payroll.Clear();
+            _sites.Clear();
+            _error = null;
+            _loading = false;
+            Navigation.NavigateTo("/hr");
+        }
+    }
+
+    private async Task LoadSites()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var sites = await ProjectService.GetSitesAsync();
+            _sites = sites.Where(site => site.IsActive).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load construction sites: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPayroll(string? employeeScope = null, Guid? constructionSiteId = null)
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            var payroll = await PayrollService.GetAllAsync(
+                employeeScope: employeeScope,
+                constructionSiteId: constructionSiteId);
+            _payroll = payroll.ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = $"Failed to load payroll: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OpenCompanyPayroll() =>
+        Navigation.NavigateTo("/hr/payroll/company");
+
+    private void OpenSitePicker() =>
+        Navigation.NavigateTo("/hr/payroll/site");
+
+    private void OpenSitePayroll(Guid siteId) =>
+        Navigation.NavigateTo($"/hr/payroll/site/{siteId}");
+
+    private void CreatePayroll() =>
+        Navigation.NavigateTo("/hr/payroll/create");
+
+    private void OpenPayroll(Guid payrollId)
+    {
+        var returnUrl = SiteId.HasValue
+            ? $"/hr/payroll/site/{SiteId.Value}"
+            : string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase)
+                ? "/hr/payroll/company"
+                : "/hr";
+
+        Navigation.NavigateTo(
+            $"/hr/payroll/edit/{payrollId}?returnUrl={Uri.EscapeDataString(returnUrl)}");
+    }
+
+    private void Back()
+    {
+        if (SiteId.HasValue)
+            Navigation.NavigateTo("/hr/payroll/site");
+        else
+            Navigation.NavigateTo("/hr");
+    }
+
+    private static string GetStatusClass(string status) => status switch
+    {
+        "Draft" => "badge bg-secondary",
+        "Calculated" => "badge bg-info text-dark",
+        "Approved" => "badge bg-success",
+        "Paid" => "badge bg-primary",
+        "Cancelled" => "badge bg-danger",
+        _ => "badge bg-secondary"
+    };
+}

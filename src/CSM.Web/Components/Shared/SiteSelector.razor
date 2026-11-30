@@ -1,0 +1,102 @@
+@using CSM.Web.Models.Sites
+@using CSM.Web.Services
+
+@inject IProjectService ProjectService
+@inject CurrentSiteContext SiteContext
+@inject ILogger<SiteSelector> Logger
+
+<div class="site-selector">
+    <label for="active-site-selector">Active site</label>
+
+    @if (_loading)
+    {
+        <select id="active-site-selector" class="form-select" disabled>
+            <option>Loading sites...</option>
+        </select>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <select id="active-site-selector" class="form-select" disabled>
+            <option>Sites unavailable</option>
+        </select>
+        <small class="text-danger">@_error</small>
+    }
+    else
+    {
+        <select id="active-site-selector"
+                class="form-select"
+                value="@SelectedValue"
+                @onchange="HandleSiteChangedAsync">
+            <option value="">All sites</option>
+
+            @foreach (var site in _sites)
+            {
+                <option value="@site.Id">@site.Name</option>
+            }
+        </select>
+    }
+</div>
+
+@code {
+    private List<SiteResponse> _sites = [];
+    private bool _loading = true;
+    private string? _error;
+
+    private string SelectedValue =>
+        SiteContext.SelectedSiteId?.ToString() ?? "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var sites = await ProjectService.GetSitesAsync();
+
+            _sites = sites
+                .Where(site => site.IsActive)
+                .OrderBy(site => site.Name)
+                .ToList();
+
+            if (SiteContext.SelectedSiteId.HasValue &&
+                !_sites.Any(site => site.Id == SiteContext.SelectedSiteId.Value))
+            {
+                SiteContext.SetSite(null, null);
+            }
+        }
+        catch (Exception exception)
+        {
+            Logger.LogError(exception, "Unable to load sites for the shared site selector.");
+            _error = "Unable to load available sites.";
+        }
+        finally
+        {
+            _loading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private Task HandleSiteChangedAsync(ChangeEventArgs args)
+    {
+        var value = args.Value?.ToString();
+
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            SiteContext.SetSite(null, null);
+            return Task.CompletedTask;
+        }
+
+        if (Guid.TryParse(value, out var siteId))
+        {
+            var site = _sites.FirstOrDefault(item => item.Id == siteId);
+
+            if (site is not null)
+            {
+                SiteContext.SetSite(site.Id, site.Name);
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+}

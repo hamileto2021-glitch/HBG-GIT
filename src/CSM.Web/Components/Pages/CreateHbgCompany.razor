@@ -1,0 +1,66 @@
+@page "/create-hbg-company"
+@using CSM.Web.Services
+@inject CompanyWebService CompanyService
+
+<PageTitle>Create HBG Company</PageTitle>
+
+<h3>Create HBG Company</h3>
+
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <p>@Message</p>
+}
+
+@if (CompanyId.HasValue)
+{
+    <p><strong>Generated Company ID:</strong> @CompanyId</p>
+}
+
+<button class="btn btn-primary"
+        @onclick="CreateCompany"
+        disabled="@IsCreating">
+    @(IsCreating ? "Creating..." : "Create HBG Company")
+</button>
+
+@code {
+    private bool IsCreating;
+    private string? Message;
+    private Guid? CompanyId;
+
+    private async Task CreateCompany()
+    {
+        if (IsCreating || CompanyId.HasValue)
+            return;
+
+        IsCreating = true;
+        Message = null;
+
+        try
+        {
+            var company = await CompanyService.CreateCompanyAsync(
+                new CreateCompanyApiRequest(
+                    "HBG",
+                    "HBG Construction",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "Ethiopia",
+                    "ETB"));
+
+            CompanyId = company.Id;
+            Message = $"Company created successfully: {company.Name}";
+        }
+        catch (Exception ex)
+        {
+            Message = ex.Message;
+        }
+        finally
+        {
+            IsCreating = false;
+        }
+    }
+}

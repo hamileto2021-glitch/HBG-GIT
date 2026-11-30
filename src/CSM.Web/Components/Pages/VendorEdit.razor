@@ -1,0 +1,194 @@
+@page "/vendors/{Id:guid}/edit"
+@rendermode InteractiveServer
+@using CSM.Web.Models.Procurement
+@using CSM.Web.Services
+@inject IVendorService VendorService
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Vendor</PageTitle>
+
+<div class="container py-4">
+    <button class="btn btn-outline-secondary mb-3" @onclick="GoBack">
+        <i class="bi bi-arrow-left"></i> Back
+    </button>
+
+    <h2 class="mb-4">Edit Vendor</h2>
+
+    @if (!string.IsNullOrWhiteSpace(errorMessage))
+    {
+        <div class="alert alert-danger">@errorMessage</div>
+    }
+
+    @if (loading)
+    {
+        <p>Loading vendor...</p>
+    }
+    else if (vendorNotFound)
+    {
+        <div class="alert alert-danger">Vendor not found.</div>
+    }
+    else
+    {
+        <div class="card shadow-sm">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label">Vendor Code *</label>
+                        <input class="form-control" @bind="model.VendorCode" />
+                    </div>
+
+                    <div class="col-md-8">
+                        <label class="form-label">Vendor Name *</label>
+                        <input class="form-control" @bind="model.Name" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Contact Person</label>
+                        <input class="form-control" @bind="model.ContactPerson" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Phone Number</label>
+                        <input class="form-control" @bind="model.PhoneNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Email</label>
+                        <input class="form-control" @bind="model.Email" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Tax Number</label>
+                        <input class="form-control" @bind="model.TaxIdentificationNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Registration Number</label>
+                        <input class="form-control" @bind="model.RegistrationNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Bank Name</label>
+                        <input class="form-control" @bind="model.BankName" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Bank Account</label>
+                        <input class="form-control" @bind="model.BankAccountNumber" />
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label">Address</label>
+                        <textarea class="form-control" rows="3"
+                                  @bind="model.Address"></textarea>
+                    </div>
+
+                    <div class="col-12">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox"
+                                   @bind="model.IsActive" />
+                            <label class="form-check-label">Active Vendor</label>
+                        </div>
+                    </div>
+                </div>
+
+                <hr />
+
+                <div class="d-flex justify-content-end gap-2">
+                    <button class="btn btn-secondary" @onclick="GoBack">
+                        Cancel
+                    </button>
+                    <button class="btn btn-primary" @onclick="Save" disabled="@saving">
+                        @(saving ? "Saving..." : "Save Changes")
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public Guid Id { get; set; }
+
+    private CreateVendorRequest model = new();
+    private bool loading = true;
+    private bool saving;
+    private bool vendorNotFound;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var vendor = await VendorService.GetVendorAsync(Id);
+
+            if (vendor is null)
+            {
+                vendorNotFound = true;
+                return;
+            }
+
+            model = new CreateVendorRequest
+            {
+                VendorCode = vendor.VendorCode,
+                Name = vendor.Name,
+                ContactPerson = vendor.ContactPerson,
+                PhoneNumber = vendor.PhoneNumber,
+                Email = vendor.Email,
+                TaxIdentificationNumber = vendor.TaxNumber,
+                RegistrationNumber = vendor.RegistrationNumber,
+                BankName = vendor.BankName,
+                BankAccountNumber = vendor.BankAccountNumber,
+                Address = vendor.Address,
+                IsActive = vendor.IsActive
+            };
+        }
+        catch
+        {
+            errorMessage = "Unable to load vendor.";
+        }
+        finally
+        {
+            loading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        errorMessage = null;
+
+        if (string.IsNullOrWhiteSpace(model.VendorCode) ||
+            string.IsNullOrWhiteSpace(model.Name))
+        {
+            errorMessage = "Vendor Code and Vendor Name are required.";
+            return;
+        }
+
+        saving = true;
+
+        try
+        {
+            var success = await VendorService.UpdateVendorAsync(Id, model);
+
+            if (success)
+            {
+                Navigation.NavigateTo($"/vendors/{Id}");
+                return;
+            }
+
+            errorMessage = "Unable to update vendor. Check your access and the vendor details.";
+        }
+        catch
+        {
+            errorMessage = "An error occurred while updating the vendor.";
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+
+    private void GoBack()
+        => Navigation.NavigateTo($"/vendors/{Id}");
+}

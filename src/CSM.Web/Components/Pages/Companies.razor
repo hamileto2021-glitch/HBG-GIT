@@ -1,0 +1,106 @@
+@page "/companies"
+@using CSM.Web.Services
+@inject CompanyWebService CompanyService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Companies</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h3>Company Management</h3>
+    <span class="text-muted">@_companies.Count companies</span>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger">@_error</div>
+}
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border"></div>
+        <p class="mt-2 text-muted">Loading companies...</p>
+    </div>
+}
+else if (_companies.Count == 0)
+{
+    <div class="alert alert-info">No companies found.</div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead class="table-light">
+                <tr>
+                    <th>Company</th>
+                    <th>Code</th>
+                    <th>Country</th>
+                    <th>Currency</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var company in _companies)
+                {
+                    <tr>
+                        <td>
+                            <strong>@company.Name</strong>
+                            @if (!string.IsNullOrWhiteSpace(company.LegalName))
+                            {
+                                <br />
+                                <small class="text-muted">@company.LegalName</small>
+                            }
+                        </td>
+                        <td>@company.Code</td>
+                        <td>@(company.Country ?? "—")</td>
+                        <td>@company.BaseCurrencyCode</td>
+                        <td>
+                            @if (company.IsActive)
+                            {
+                                <span class="badge bg-success">Active</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-secondary">Inactive</span>
+                            }
+                        </td>
+                        <td>@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<CompanyApiResponse> _companies = [];
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var userScope = await AuthService.GetCurrentUserScopeAsync();
+
+            if (!userScope.Roles.Contains(
+                "SuperAdmin", StringComparer.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/dashboard", replace: true);
+                return;
+            }
+
+            _companies = (await CompanyService.GetAllCompaniesAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}

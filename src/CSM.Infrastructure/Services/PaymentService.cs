@@ -1,0 +1,1467 @@
+using CSM.Application.Common.Exceptions;
+using CSM.Application.Common.Audit;
+using CSM.Application.Notifications;
+using CSM.Application.Finance.Payments;
+using CSM.Application.Finance.Payments.Dtos;
+using CSM.Domain.Constants;
+using CSM.Domain.Entities.Finance;
+using CSM.Domain.Entities.Identity;
+using CSM.Domain.Entities.Procurement;
+using CSM.Domain.Enums;
+using CSM.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+
+namespace CSM.Infrastructure.Services;
+
+/// <summary>
+/// Payment rules
+///   - A payment is created Pending. Only Completed payments are cash and
+///     only they count toward an invoice's paid amount.
+///   - A payment linked to an invoice follows the invoice: a client invoice
+///     is money in, a vendor bill is money out.
+///   - Every status change goes through ApplyStatusAsync, which also
+///     recalculates the invoice (paid amount and status) and the payroll
+///     record in the SAME save.
+/// </summary>
+public sealed class PaymentService : IPaymentService
+{
+    private const decimal Tolerance = 0.005m;
+
+    private readonly ApplicationDbContext _dbContext;
+    private readonly IAuditService _auditService;
+    private readonly PurchaseOrderPaymentReminderService _purchaseOrderPaymentReminderService;
+    private readonly DocumentNumberGenerator _numberGenerator;
+
+    public PaymentService(
+        ApplicationDbContext dbContext,
+        PurchaseOrderPaymentReminderService purchaseOrderPaymentReminderService,
+        DocumentNumberGenerator numberGenerator,
+        IAuditService auditService)
+    {
+        _dbContext = dbContext;
+        _auditService = auditService;
+        _purchaseOrderPaymentReminderService = purchaseOrderPaymentReminderService;
+        _numberGenerator = numberGenerator;
+    }
+
+    // ------------------------------------------------------------------
+    // Queries
+    // ------------------------------------------------------------------
+
+    public async Task<IReadOnlyCollection<PaymentResponse>> GetAllAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanRead(actor);
+
+        IQueryable<Payment> query = _dbContext.Payments
+            .AsNoTracking()
+            .Include(x => x.Invoice)
+            .ThenInclude(i => i!.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(x => x.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(x => x.PayrollRecord)
+            .ThenInclude(pr => pr!.Employee);
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+
+            query = query.Where(x => x.CompanyId == companyId);
+        }
+
+        // Site managers only see payments of the sites they are assigned to.
+        var visibleSites = await GetVisibleSiteIdsAsync(actor, cancellationToken);
+
+        if (visibleSites is not null)
+        {
+            query = query.Where(x =>
+                (x.Invoice != null
+                    ? x.Invoice.ConstructionSiteId
+                    : x.PurchaseOrder != null
+                        ? x.PurchaseOrder.ConstructionSiteId
+                        : x.ConstructionSiteId) != null &&
+                visibleSites.Contains(
+                    (x.Invoice != null
+                        ? x.Invoice.ConstructionSiteId
+                        : x.PurchaseOrder != null
+                            ? x.PurchaseOrder.ConstructionSiteId
+                            : x.ConstructionSiteId)!.Value));
+        }
+
+        var payments = await query
+            .OrderByDescending(x => x.PaymentDate)
+            .ThenBy(x => x.PaymentNumber)
+            .ToListAsync(cancellationToken);
+
+        return payments.Select(Map).ToArray();
+    }
+
+    public async Task<PaymentResponse> GetByIdAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanRead(actor);
+
+        var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        await EnsureSiteAccess(
+            actor,
+            EffectiveSiteId(payment),
+            cancellationToken);
+
+        return Map(payment);
+    }
+
+    // Company-level payments: not tied to a construction site. The site is
+    // taken from the invoice when there is one, otherwise from the payment.
+    public async Task<IReadOnlyCollection<PaymentResponse>> GetCompanyPaymentsAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanRead(actor);
+
+        // Same rule as EnsureSiteAccess: site managers cannot see
+        // company-level payments.
+        await EnsureSiteAccess(actor, null, cancellationToken);
+
+        var companyPaymentsQuery = _dbContext.Payments
+            .AsNoTracking()
+            .Include(p => p.Invoice)
+            .ThenInclude(i => i!.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(p => p.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(p => p.PayrollRecord)
+            .ThenInclude(pr => pr!.Employee)
+            .Where(p =>
+                !p.IsDeleted &&
+                (p.Invoice != null
+                    ? p.Invoice.ConstructionSiteId
+                    : p.PurchaseOrder != null
+                        ? p.PurchaseOrder.ConstructionSiteId
+                        : p.ConstructionSiteId) == null);
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+            companyPaymentsQuery = companyPaymentsQuery.Where(
+                p => p.CompanyId == companyId);
+        }
+
+        var payments = await companyPaymentsQuery
+            .OrderByDescending(p => p.PaymentDate)
+            .ToListAsync(cancellationToken);
+
+        return payments.Select(Map).ToList();
+    }
+
+    // ------------------------------------------------------------------
+    // Create / update / delete
+    // ------------------------------------------------------------------
+
+    public async Task<PaymentResponse> CreateAsync(
+        Guid currentUserId,
+        CreatePaymentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanModify(actor);
+
+        Guid companyId;
+        if (IsSuperAdmin(actor))
+        {
+            if (!request.CompanyId.HasValue ||
+                request.CompanyId.Value == Guid.Empty)
+            {
+                throw new PaymentManagementException(
+                    "SuperAdmin must select a company to create a payment.");
+            }
+
+            companyId = request.CompanyId.Value;
+
+            var companyExists = await _dbContext.Companies.AnyAsync(
+                x => x.Id == companyId && x.IsActive && !x.IsDeleted,
+                cancellationToken);
+
+            if (!companyExists)
+            {
+                throw new PaymentManagementException(
+                    "The selected company was not found or is inactive.");
+            }
+        }
+        else
+        {
+            companyId = GetActorCompanyId(actor);
+        }
+
+        var paymentYear = request.PaymentDate.Year;
+        var paymentPrefix = $"PAY-{paymentYear}-";
+
+        var existingPaymentNumbers = await _dbContext.Payments
+            .IgnoreQueryFilters()
+            .Where(x =>
+                x.CompanyId == companyId &&
+                x.PaymentNumber.StartsWith(paymentPrefix))
+            .Select(x => x.PaymentNumber)
+            .ToListAsync(cancellationToken);
+
+        long existingMaximum = 0;
+        foreach (var existingNumber in existingPaymentNumbers)
+        {
+            var suffix = existingNumber[paymentPrefix.Length..];
+            if (long.TryParse(suffix, out var parsed) &&
+                parsed > existingMaximum)
+            {
+                existingMaximum = parsed;
+            }
+        }
+
+        var paymentNumber = await _numberGenerator.NextAsync(
+            companyId,
+            "Payment",
+            "PAY",
+            paymentYear,
+            existingMaximum,
+            cancellationToken);
+
+        // Create now runs the same checks as update. Before, it ran none:
+        // wrong directions, zero amounts and other companies' invoices
+        // could be saved.
+        ValidatePayment(
+            request.PaymentDate,
+            request.Amount,
+            request.ExchangeRate,
+            request.Direction);
+
+        await EnsureReferencesAsync(
+            companyId,
+            request.ConstructionSiteId,
+            request.ProjectId,
+            request.InvoiceId,
+            request.VendorId,
+            request.PayrollRecordId,
+            request.PurchaseOrderId,
+            request.Amount,
+            request.Direction,
+            null,
+            cancellationToken);
+
+        var payment = new Payment
+        {
+            CompanyId = companyId,
+            ConstructionSiteId = request.ConstructionSiteId,
+            ProjectId = request.ProjectId,
+            InvoiceId = request.InvoiceId,
+            VendorId = request.VendorId,
+            PayrollRecordId = request.PayrollRecordId,
+            PurchaseOrderId = request.PurchaseOrderId,
+            PaymentNumber = paymentNumber,
+            PaymentDate = request.PaymentDate,
+            Direction = request.Direction,
+            Amount = request.Amount,
+            CurrencyCode = CleanCurrencyCode(request.CurrencyCode),
+            ExchangeRate = request.ExchangeRate,
+            PaymentMethod = Clean(request.PaymentMethod),
+            ReferenceNumber = Clean(request.ReferenceNumber),
+            Notes = Clean(request.Notes),
+            Status = PaymentStatus.Pending
+        };
+
+        _dbContext.Payments.Add(payment);
+
+        _auditService.AddEvent(
+            actor.Id, payment.CompanyId, actor.Email,
+            "Finance", "Create", "Payment", payment.Id.ToString(),
+            $"Created payment {payment.PaymentNumber} for {payment.Amount} {payment.CurrencyCode}.",
+            null);
+
+        // A Pending payment is not cash, so it changes nothing on the
+        // invoice. (It used to trigger a recalculation that reset Draft and
+        // Cancelled invoices to Issued.)
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (payment.InvoiceId.HasValue)
+        {
+            await _dbContext.Entry(payment)
+                .Reference(x => x.Invoice)
+                .LoadAsync(cancellationToken);
+        }
+
+        return Map(payment);
+    }
+
+    public async Task<PaymentResponse> UpdateAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        UpdatePaymentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanModify(actor);
+
+        var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        EnsureEditable(payment);
+
+        ValidatePayment(
+            request.PaymentDate,
+            request.Amount,
+            request.ExchangeRate,
+            request.Direction);
+
+        await EnsureReferencesAsync(
+            payment.CompanyId,
+            request.ConstructionSiteId,
+            request.ProjectId,
+            request.InvoiceId,
+            request.VendorId,
+            request.PayrollRecordId,
+            request.PurchaseOrderId,
+            request.Amount,
+            request.Direction,
+            payment.Id,
+            cancellationToken);
+
+        payment.ConstructionSiteId = request.ConstructionSiteId;
+        payment.ProjectId = request.ProjectId;
+        payment.InvoiceId = request.InvoiceId;
+        payment.VendorId = request.VendorId;
+        payment.PayrollRecordId = request.PayrollRecordId;
+        payment.PurchaseOrderId = request.PurchaseOrderId;
+        payment.PaymentDate = request.PaymentDate;
+        payment.Direction = request.Direction;
+        payment.Amount = request.Amount;
+        payment.CurrencyCode = CleanCurrencyCode(request.CurrencyCode);
+        payment.ExchangeRate = request.ExchangeRate;
+        payment.PaymentMethod = Clean(request.PaymentMethod);
+        payment.ReferenceNumber = Clean(request.ReferenceNumber);
+        payment.Notes = Clean(request.Notes);
+
+        _auditService.AddEvent(
+            actor.Id, payment.CompanyId, actor.Email,
+            "Finance", "Update", "Payment", payment.Id.ToString(),
+            $"Updated payment {payment.PaymentNumber}.",
+            null);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (payment.InvoiceId.HasValue)
+        {
+            await _dbContext.Entry(payment)
+                .Reference(x => x.Invoice)
+                .LoadAsync(cancellationToken);
+        }
+
+        return Map(payment);
+    }
+
+    public async Task DeleteAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanModify(actor);
+
+        var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        if (payment.Status != PaymentStatus.Pending)
+        {
+            throw new PaymentManagementException(
+                "Only recorded payments can be deleted.");
+        }
+
+        // Only Pending payments can be deleted and they are not cash, so
+        // no invoice recalculation is needed.
+        payment.IsDeleted = true;
+        payment.DeletedAtUtc = DateTime.UtcNow;
+
+        _auditService.AddEvent(
+            actor.Id, payment.CompanyId, actor.Email,
+            "Finance", "Delete", "Payment", payment.Id.ToString(),
+            $"Deleted pending payment {payment.PaymentNumber}.",
+            null);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    // ------------------------------------------------------------------
+    // Status changes: ONE path for all three entry points
+    // ------------------------------------------------------------------
+
+    public async Task<PaymentResponse> ChangeStatusAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        ChangePaymentStatusRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var (payment, actor) = await LoadForStatusChangeAsync(
+            currentUserId,
+            paymentId,
+            cancellationToken);
+
+        await ApplyStatusAsync(payment, actor, request.Status, cancellationToken);
+
+        return Map(payment);
+    }
+
+    public async Task CompletePaymentAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var (payment, actor) = await LoadForStatusChangeAsync(
+            currentUserId,
+            paymentId,
+            cancellationToken);
+
+        await ApplyStatusAsync(
+            payment,
+            actor,
+            PaymentStatus.Completed,
+            cancellationToken);
+    }
+
+    public async Task ReversePaymentAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        var (payment, actor) = await LoadForStatusChangeAsync(
+            currentUserId,
+            paymentId,
+            cancellationToken);
+
+        await ApplyStatusAsync(
+            payment,
+            actor,
+            PaymentStatus.Reversed,
+            cancellationToken);
+    }
+
+    private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
+        Guid currentUserId,
+        Guid paymentId,
+        CancellationToken cancellationToken)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        EnsureCanModify(actor);
+
+        var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        return (payment, actor);
+    }
+
+    private async Task ApplyStatusAsync(
+        Payment payment,
+        User actor,
+        PaymentStatus newStatus,
+        CancellationToken cancellationToken)
+    {
+        EnsureValidTransition(payment.Status, newStatus);
+
+        if (newStatus == PaymentStatus.Completed)
+        {
+            await EnsureCanCompleteAsync(payment, cancellationToken);
+        }
+
+        var previousStatus = payment.Status;
+        payment.Status = newStatus;
+        payment.UpdatedAtUtc = DateTime.UtcNow;
+
+        // Payroll follows the payment: paid when completed, back to
+        // Approved when the payment that paid it is reversed.
+        if (payment.PayrollRecordId.HasValue)
+        {
+            if (newStatus == PaymentStatus.Completed)
+            {
+                await MarkPayrollPaidAsync(payment, cancellationToken);
+            }
+            else if (newStatus == PaymentStatus.Reversed)
+            {
+                await RevertPayrollAsync(payment, cancellationToken);
+            }
+        }
+
+        // The invoice is recalculated from its completed payments, counting
+        // this payment at its NEW status, so one save keeps everything
+        // consistent.
+        if (payment.InvoiceId.HasValue)
+        {
+            await RecalculateInvoiceAsync(
+                payment.InvoiceId.Value,
+                payment,
+                cancellationToken);
+        }
+
+        await UpdatePurchaseOrderPaymentReminderAsync(
+            payment, cancellationToken);
+
+        _auditService.AddEvent(
+            actor.Id, payment.CompanyId, actor.Email,
+            "Finance", "Change Status", "Payment", payment.Id.ToString(),
+            $"Changed payment {payment.PaymentNumber} status from {previousStatus} to {newStatus}.",
+            null);
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private Task UpdatePurchaseOrderPaymentReminderAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        return _purchaseOrderPaymentReminderService.RefreshForPaymentChangeAsync(
+            payment,
+            cancellationToken);
+    }
+
+    // The single recalculation. Stages changes only; the caller saves.
+    private async Task RecalculateInvoiceAsync(
+        Guid invoiceId,
+        Payment changing,
+        CancellationToken cancellationToken)
+    {
+        var invoice = await _dbContext.Invoices
+            .SingleOrDefaultAsync(
+                x => x.Id == invoiceId && !x.IsDeleted,
+                cancellationToken);
+
+        if (invoice is null)
+        {
+            return;
+        }
+
+        // Completed payments already saved, except the one being changed...
+        var paid = await _dbContext.Payments
+            .Where(x =>
+                x.InvoiceId == invoiceId &&
+                x.Id != changing.Id &&
+                x.Status == PaymentStatus.Completed &&
+                !x.IsDeleted)
+            .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+        // ...plus that one, at its new status.
+        if (changing.Status == PaymentStatus.Completed && !changing.IsDeleted)
+        {
+            paid += changing.Amount;
+        }
+
+        invoice.PaidAmount = paid;
+
+        // Only invoices that are open for payment are re-statused. A
+        // cancelled or not-yet-issued invoice keeps its status.
+        if (invoice.Status is
+            InvoiceStatus.Issued or
+            InvoiceStatus.PartiallyPaid or
+            InvoiceStatus.Paid)
+        {
+            invoice.Status =
+                paid <= 0m
+                    ? InvoiceStatus.Issued
+                    : paid + Tolerance < invoice.TotalAmount
+                        ? InvoiceStatus.PartiallyPaid
+                        : InvoiceStatus.Paid;
+        }
+
+        invoice.UpdatedAtUtc = DateTime.UtcNow;
+    }
+
+    // A payment cannot be completed against a cancelled invoice, or in a
+    // way that pays more than the invoice total.
+    private async Task EnsureCanCompleteAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        if (payment.PurchaseOrderId.HasValue)
+        {
+            var purchaseOrder = await _dbContext.PurchaseOrders
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.Id == payment.PurchaseOrderId.Value &&
+                        x.CompanyId == payment.CompanyId &&
+                        !x.IsDeleted,
+                    cancellationToken)
+                ?? throw new PaymentManagementException(
+                    "The purchase order for this payment was not found.");
+
+            if (purchaseOrder.Status is not (
+                PurchaseOrderStatus.Approved or
+                PurchaseOrderStatus.SentToVendor or
+                PurchaseOrderStatus.PartiallyDelivered or
+                PurchaseOrderStatus.Delivered))
+            {
+                throw new PaymentManagementException(
+                    $"A payment cannot be completed against a purchase order with status {purchaseOrder.Status}.");
+            }
+
+            var directPoPaid = await _dbContext.Payments
+                .Where(x =>
+                    x.PurchaseOrderId == purchaseOrder.Id &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted)
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var invoicePaid = await _dbContext.Payments
+                .Where(x =>
+                    x.InvoiceId.HasValue &&
+                    _dbContext.Invoices.Any(invoice =>
+                        invoice.Id == x.InvoiceId.Value &&
+                        invoice.PurchaseOrderId == purchaseOrder.Id &&
+                        invoice.CompanyId == purchaseOrder.CompanyId &&
+                        !invoice.IsDeleted) &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted)
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var poPaidByOthers = directPoPaid + invoicePaid;
+
+            var poRemaining = purchaseOrder.TotalAmount - poPaidByOthers;
+
+            if (payment.Amount > poRemaining + Tolerance)
+            {
+                throw new PaymentManagementException(
+                    $"This payment exceeds the purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.");
+            }
+        }
+
+        if (!payment.InvoiceId.HasValue)
+        {
+            return;
+        }
+
+        var invoice = await _dbContext.Invoices
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Id == payment.InvoiceId.Value && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new PaymentManagementException(
+                "The invoice for this payment was not found.");
+
+        if (invoice.Status == InvoiceStatus.Cancelled)
+        {
+            throw new PaymentManagementException(
+                "A payment cannot be completed against a cancelled invoice.");
+        }
+
+        var paidByOthers = await _dbContext.Payments
+            .Where(x =>
+                x.InvoiceId == invoice.Id &&
+                x.Id != payment.Id &&
+                x.Status == PaymentStatus.Completed &&
+                !x.IsDeleted)
+            .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+        var remaining = invoice.TotalAmount - paidByOthers;
+
+        if (payment.Amount > remaining + Tolerance)
+        {
+            throw new PaymentManagementException(
+                $"This payment exceeds the invoice balance. Remaining balance: {Math.Max(0m, remaining):N2}.");
+        }
+        if (invoice.PurchaseOrderId.HasValue)
+        {
+            var linkedPurchaseOrder = await _dbContext.PurchaseOrders
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.Id == invoice.PurchaseOrderId.Value &&
+                        x.CompanyId == payment.CompanyId &&
+                        !x.IsDeleted,
+                    cancellationToken)
+                ?? throw new PaymentManagementException(
+                    "The purchase order linked to this invoice was not found.");
+
+            var directPoPaid = await _dbContext.Payments
+                .Where(x =>
+                    x.PurchaseOrderId == linkedPurchaseOrder.Id &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted)
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var linkedInvoicePaid = await _dbContext.Payments
+                .Where(x =>
+                    x.InvoiceId.HasValue &&
+                    _dbContext.Invoices.Any(i =>
+                        i.Id == x.InvoiceId.Value &&
+                        i.PurchaseOrderId == linkedPurchaseOrder.Id &&
+                        i.CompanyId == linkedPurchaseOrder.CompanyId &&
+                        !i.IsDeleted) &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted)
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var poRemaining = linkedPurchaseOrder.TotalAmount
+                - directPoPaid
+                - linkedInvoicePaid;
+
+            if (payment.Amount > poRemaining + Tolerance)
+            {
+                throw new PaymentManagementException(
+                    $"This invoice payment exceeds the linked purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.");
+            }
+        }
+
+    }
+
+    // ------------------------------------------------------------------
+    // Payroll
+    // ------------------------------------------------------------------
+
+    private async Task MarkPayrollPaidAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        var payroll = await _dbContext.PayrollRecords
+            .SingleOrDefaultAsync(
+                x =>
+                    x.Id == payment.PayrollRecordId!.Value &&
+                    x.CompanyId == payment.CompanyId &&
+                    !x.IsDeleted,
+                cancellationToken);
+
+        if (payroll is null)
+        {
+            throw new PaymentManagementException(
+                "Linked payroll record was not found or does not belong to the current company.");
+        }
+
+        if (payroll.Status != PayrollStatus.Approved &&
+            payroll.Status != PayrollStatus.Paid)
+        {
+            throw new PaymentManagementException(
+                "Linked payroll must be approved or manually marked as paid.");
+        }
+
+        var paidByAnother = await _dbContext.Payments
+            .AnyAsync(
+                x =>
+                    x.PayrollRecordId == payroll.Id &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    !x.IsDeleted,
+                cancellationToken);
+
+        if (paidByAnother)
+        {
+            throw new PaymentManagementException(
+                "This payroll already has another completed payment.");
+        }
+
+        payroll.Status = PayrollStatus.Paid;
+        payroll.PaidAtUtc = DateTime.UtcNow;
+
+        // The payment number, on every path. One path used to store the
+        // word "Completed" here.
+        payroll.PaymentReference = payment.PaymentNumber;
+    }
+
+    private async Task RevertPayrollAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        var payroll = await _dbContext.PayrollRecords
+            .SingleOrDefaultAsync(
+                x =>
+                    x.Id == payment.PayrollRecordId!.Value &&
+                    x.CompanyId == payment.CompanyId &&
+                    !x.IsDeleted,
+                cancellationToken);
+
+        if (payroll is null || payroll.Status != PayrollStatus.Paid)
+        {
+            return;
+        }
+
+        var paidByAnother = await _dbContext.Payments
+            .AnyAsync(
+                x =>
+                    x.PayrollRecordId == payroll.Id &&
+                    x.Id != payment.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    !x.IsDeleted,
+                cancellationToken);
+
+        if (paidByAnother)
+        {
+            return;
+        }
+
+        payroll.Status = PayrollStatus.Approved;
+        payroll.PaidAtUtc = null;
+        payroll.PaymentReference = null;
+    }
+
+    // ------------------------------------------------------------------
+    // Access
+    // ------------------------------------------------------------------
+
+    private async Task<User> GetActorAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Users
+            .IgnoreQueryFilters()
+            .Include(x => x.UserRoles.Where(userRole =>
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted))
+            .ThenInclude(x => x.Role)
+            .SingleOrDefaultAsync(
+                x => x.Id == currentUserId && x.IsActive && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new PaymentManagementException(
+                "Authenticated user was not found.");
+    }
+
+    private static void EnsureCanRead(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Accountant) ||
+            HasRole(actor, AppRoles.SiteManager))
+        {
+            return;
+        }
+
+        throw new PaymentManagementException(
+            "You are not authorized to view payments.");
+    }
+
+    private static void EnsureCanModify(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Accountant))
+        {
+            return;
+        }
+
+        throw new PaymentManagementException(
+            "You are not authorized to manage payments.");
+    }
+
+    private static void EnsureCompanyAccess(
+        User actor,
+        Guid companyId)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        if (!actor.CompanyId.HasValue ||
+            actor.CompanyId.Value != companyId)
+        {
+            throw new PaymentManagementException(
+                "You are not authorized to access this payment.");
+        }
+    }
+
+    // null = sees every site; otherwise only these sites.
+    private async Task<List<Guid>?> GetVisibleSiteIdsAsync(
+        User actor,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return null;
+        }
+
+        var companyId = GetActorCompanyId(actor);
+
+        var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
+
+        if (assignedSiteIds.Count > 0)
+        {
+            return assignedSiteIds;
+        }
+
+        if (UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            return null;
+        }
+
+        return assignedSiteIds;
+    }
+
+    private async Task EnsureSiteAccess(
+        User actor,
+        Guid? siteId,
+        CancellationToken cancellationToken)
+    {
+        // A user with active site assignments cannot access unscoped payments.
+        if (!siteId.HasValue)
+        {
+            var assignedSites = await GetVisibleSiteIdsAsync(
+                actor,
+                cancellationToken);
+
+            if (assignedSites is not null &&
+                (assignedSites.Count > 0 ||
+                 !UserSiteScope.HasCompanyWideSiteAccess(actor)))
+            {
+                throw new PaymentManagementException(
+                    "Company-level payments are outside your assigned site scope.");
+            }
+
+            return;
+        }
+
+        var visibleSites = await GetVisibleSiteIdsAsync(
+            actor,
+            cancellationToken);
+
+        if (visibleSites is not null &&
+            (visibleSites.Count == 0 ||
+             !visibleSites.Contains(siteId.Value)))
+        {
+            throw new PaymentManagementException(
+                "You are not assigned to this site's payment scope.");
+        }
+    }
+
+    // A payment on an invoice belongs to the invoice's site. Otherwise it
+    // belongs to its own site. Reports use the same rule.
+    private static Guid? EffectiveSiteId(Payment payment)
+    {
+        if (payment.Invoice is not null)
+            return payment.Invoice.ConstructionSiteId;
+
+        if (payment.PurchaseOrder is not null)
+            return payment.PurchaseOrder.ConstructionSiteId;
+
+        return payment.ConstructionSiteId;
+    }
+
+    private static Guid GetActorCompanyId(User actor)
+    {
+        if (!actor.CompanyId.HasValue)
+        {
+            throw new PaymentManagementException(
+                "Current user is not assigned to a company.");
+        }
+
+        return actor.CompanyId.Value;
+    }
+
+    private async Task<Payment> GetPaymentAsync(
+        Guid paymentId,
+        CancellationToken cancellationToken)
+    {
+        return await _dbContext.Payments
+            .Include(x => x.Invoice)
+            .ThenInclude(i => i!.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(x => x.PurchaseOrder)
+            .ThenInclude(po => po!.Vendor)
+            .Include(x => x.PayrollRecord)
+            .ThenInclude(pr => pr!.Employee)
+            .SingleOrDefaultAsync(
+                x =>
+                    x.Id == paymentId &&
+                    !x.IsDeleted,
+                cancellationToken)
+            ?? throw new PaymentManagementException(
+                "Payment was not found.");
+    }
+
+    // ------------------------------------------------------------------
+    // Validation
+    // ------------------------------------------------------------------
+
+    private async Task EnsureReferencesAsync(
+        Guid companyId,
+        Guid? constructionSiteId,
+        Guid? projectId,
+        Guid? invoiceId,
+        Guid? vendorId,
+        Guid? payrollRecordId,
+        Guid? purchaseOrderId,
+        decimal amount,
+        PaymentDirection direction,
+        Guid? currentPaymentId,
+        CancellationToken cancellationToken)
+    {
+        if (constructionSiteId.HasValue)
+        {
+            var siteExists = await _dbContext.ConstructionSites
+                .AnyAsync(
+                    x =>
+                        x.Id == constructionSiteId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (!siteExists)
+            {
+                throw new PaymentManagementException(
+                    "Construction site was not found or does not belong to the current company.");
+            }
+        }
+
+        if (projectId.HasValue)
+        {
+            var projectExists = await _dbContext.Projects
+                .AnyAsync(
+                    x =>
+                        x.Id == projectId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (!projectExists)
+            {
+                throw new PaymentManagementException(
+                    "Project was not found or does not belong to the current company.");
+            }
+        }
+
+        if (invoiceId.HasValue)
+        {
+            var invoice = await _dbContext.Invoices
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.Id == invoiceId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (invoice is null)
+            {
+                throw new PaymentManagementException(
+                    "Invoice was not found or does not belong to the current company.");
+            }
+
+            if (invoice.Status is
+                InvoiceStatus.Cancelled or
+                InvoiceStatus.Paid)
+            {
+                throw new PaymentManagementException(
+                    $"Payments cannot be added to an invoice with status {invoice.Status}.");
+            }
+
+            if (invoice.Type == InvoiceType.ClientInvoice &&
+                direction != PaymentDirection.Incoming)
+            {
+                throw new PaymentManagementException(
+                    "Client Invoice payments must use Incoming direction.");
+            }
+
+            if (invoice.Type == InvoiceType.VendorBill &&
+                direction != PaymentDirection.Outgoing)
+            {
+                throw new PaymentManagementException(
+                    "Vendor Bill payments must use Outgoing direction.");
+            }
+
+            if (invoice.Type == InvoiceType.VendorBill)
+            {
+                if (!invoice.VendorId.HasValue)
+                {
+                    throw new PaymentManagementException(
+                        "Vendor Bill does not have an associated vendor.");
+                }
+
+                if (vendorId.HasValue &&
+                    vendorId.Value != invoice.VendorId.Value)
+                {
+                    throw new PaymentManagementException(
+                        "Payment vendor must match the Vendor Bill vendor.");
+                }
+            }
+
+            if (invoice.Type == InvoiceType.ClientInvoice &&
+                vendorId.HasValue)
+            {
+                throw new PaymentManagementException(
+                    "Client Invoice payments must not specify a vendor.");
+            }
+
+            if (invoice.ConstructionSiteId != constructionSiteId)
+            {
+                throw new PaymentManagementException(
+                    "Payment construction site must match the invoice construction site.");
+            }
+
+            if (invoice.ProjectId.HasValue &&
+                projectId.HasValue &&
+                invoice.ProjectId.Value != projectId.Value)
+            {
+                throw new PaymentManagementException(
+                    "Payment project must match the invoice project.");
+            }
+        }
+
+        if (vendorId.HasValue)
+        {
+            var vendorExists = await _dbContext.Vendors
+                .AnyAsync(
+                    x =>
+                        x.Id == vendorId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (!vendorExists)
+            {
+                throw new PaymentManagementException(
+                    "Vendor was not found or does not belong to the current company.");
+            }
+        }
+
+
+        if (purchaseOrderId.HasValue)
+        {
+            if (invoiceId.HasValue || payrollRecordId.HasValue)
+                throw new PaymentManagementException(
+                    "Purchase order payments cannot reference an invoice or payroll record.");
+
+            if (direction != PaymentDirection.Outgoing)
+                throw new PaymentManagementException(
+                    "Purchase order payments must use Outgoing direction.");
+
+            var purchaseOrder = await _dbContext.PurchaseOrders
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.Id == purchaseOrderId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (purchaseOrder is null)
+                throw new PaymentManagementException(
+                    "Purchase order was not found or does not belong to the current company.");
+
+            if (purchaseOrder.Status is not (
+                PurchaseOrderStatus.Approved or
+                PurchaseOrderStatus.SentToVendor or
+                PurchaseOrderStatus.PartiallyDelivered or
+                PurchaseOrderStatus.Delivered))
+                throw new PaymentManagementException(
+                    $"Purchase order payments are not allowed when status is {purchaseOrder.Status}.");
+
+            if (constructionSiteId != purchaseOrder.ConstructionSiteId)
+                throw new PaymentManagementException(
+                    "Payment construction site must match the purchase order site.");
+
+            if (projectId != purchaseOrder.ProjectId)
+                throw new PaymentManagementException(
+                    "Payment project must match the purchase order project.");
+
+            if (vendorId != purchaseOrder.VendorId)
+                throw new PaymentManagementException(
+                    "Payment vendor must match the purchase order vendor.");
+
+            var directCompletedAmount = await _dbContext.Payments
+                .Where(x =>
+                    x.PurchaseOrderId == purchaseOrder.Id &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted &&
+                    (!currentPaymentId.HasValue || x.Id != currentPaymentId.Value))
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var invoiceCompletedAmount = await _dbContext.Payments
+                .Where(x =>
+                    x.InvoiceId.HasValue &&
+                    _dbContext.Invoices.Any(invoice =>
+                        invoice.Id == x.InvoiceId.Value &&
+                        invoice.PurchaseOrderId == purchaseOrder.Id &&
+                        invoice.CompanyId == purchaseOrder.CompanyId &&
+                        !invoice.IsDeleted) &&
+                    x.Status == PaymentStatus.Completed &&
+                    x.Direction == PaymentDirection.Outgoing &&
+                    !x.IsDeleted &&
+                    (!currentPaymentId.HasValue || x.Id != currentPaymentId.Value))
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            var completedAmount = directCompletedAmount + invoiceCompletedAmount;
+
+            var outstanding = purchaseOrder.TotalAmount - completedAmount;
+
+            if (amount - outstanding > Tolerance)
+                throw new PaymentManagementException(
+                    $"Payment amount exceeds the purchase order outstanding balance ({Math.Max(0m, outstanding):N2}).");
+        }
+
+        if (payrollRecordId.HasValue)
+        {
+            if (invoiceId.HasValue || vendorId.HasValue || purchaseOrderId.HasValue)
+                throw new PaymentManagementException(
+                    "Payroll payments cannot specify an invoice, vendor, or purchase order.");
+
+            if (direction != PaymentDirection.Outgoing)
+                throw new PaymentManagementException(
+                    "Payroll payments must use Outgoing direction.");
+
+            var payroll = await _dbContext.PayrollRecords
+                .Include(x => x.Employee)
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.Id == payrollRecordId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (payroll is null)
+                throw new PaymentManagementException(
+                    "Payroll record was not found or does not belong to the current company.");
+
+            if (payroll.Status != PayrollStatus.Approved &&
+                payroll.Status != PayrollStatus.Paid)
+                throw new PaymentManagementException(
+                    "Only approved or manually paid payroll can be paid.");
+
+            if (amount != payroll.NetPay)
+                throw new PaymentManagementException(
+                    $"Payment amount must equal payroll net pay ({payroll.NetPay:N2}).");
+
+            var hasCompletedPayment = await _dbContext.Payments
+                .AnyAsync(
+                    x =>
+                        x.PayrollRecordId == payroll.Id &&
+                        x.Status == PaymentStatus.Completed &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (hasCompletedPayment)
+                throw new PaymentManagementException(
+                    "This payroll already has a completed payment.");
+
+            if (!constructionSiteId.HasValue)
+            {
+                if (payroll.Employee.EmployeeScope != EmployeeScope.Company)
+                    throw new PaymentManagementException(
+                        "Site employee payroll cannot be paid through a company-level payment.");
+            }
+            else
+            {
+                if (payroll.Employee.EmployeeScope != EmployeeScope.Site)
+                    throw new PaymentManagementException(
+                        "Company employee payroll cannot be paid through a site-level payment.");
+
+                var hasMatchingAssignment = await _dbContext.SiteAssignments
+                    .AnyAsync(
+                        a =>
+                            a.EmployeeId == payroll.EmployeeId &&
+                            a.ConstructionSiteId == constructionSiteId.Value &&
+                            a.StartDate <= payroll.PeriodEnd &&
+                            (!a.EndDate.HasValue ||
+                             a.EndDate.Value >= payroll.PeriodStart),
+                        cancellationToken);
+
+                if (!hasMatchingAssignment)
+                    throw new PaymentManagementException(
+                        "The employee was not assigned to this site during the payroll period.");
+            }
+        }
+
+        if (!invoiceId.HasValue &&
+            !vendorId.HasValue &&
+            !payrollRecordId.HasValue &&
+            !purchaseOrderId.HasValue)
+        {
+            throw new PaymentManagementException(
+                "Payment must reference an invoice, vendor, payroll record, or purchase order.");
+        }
+    }
+
+    private static void ValidatePayment(
+        DateOnly paymentDate,
+        decimal amount,
+        decimal exchangeRate,
+        PaymentDirection direction)
+    {
+        if (!Enum.IsDefined(direction))
+        {
+            throw new PaymentManagementException(
+                "Payment direction is invalid.");
+        }
+
+        if (amount <= 0)
+        {
+            throw new PaymentManagementException(
+                "Payment amount must be greater than zero.");
+        }
+
+        if (exchangeRate <= 0)
+        {
+            throw new PaymentManagementException(
+                "Exchange rate must be greater than zero.");
+        }
+
+        if (paymentDate > DateOnly.FromDateTime(DateTime.UtcNow.Date))
+        {
+            throw new PaymentManagementException(
+                "Payment date cannot be in the future.");
+        }
+    }
+
+    private static void EnsureEditable(Payment payment)
+    {
+        if (payment.Status != PaymentStatus.Pending)
+        {
+            throw new PaymentManagementException(
+                $"Payment cannot be modified when status is {payment.Status}.");
+        }
+    }
+
+    private static void EnsureValidTransition(
+        PaymentStatus currentStatus,
+        PaymentStatus requestedStatus)
+    {
+        var valid = currentStatus switch
+        {
+            PaymentStatus.Pending =>
+                requestedStatus is
+                    PaymentStatus.Completed or
+                    PaymentStatus.Failed or
+                    PaymentStatus.Cancelled,
+
+            PaymentStatus.Completed =>
+                requestedStatus is PaymentStatus.Reversed,
+
+            PaymentStatus.Failed => false,
+            PaymentStatus.Cancelled => false,
+            PaymentStatus.Reversed => false,
+
+            _ => false
+        };
+
+        if (!valid)
+        {
+            throw new PaymentManagementException(
+                $"Invalid payment status transition: {currentStatus} -> {requestedStatus}.");
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private static string CleanRequired(
+        string? value,
+        string fieldName)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new PaymentManagementException(
+                $"{fieldName} is required.");
+        }
+
+        return value.Trim();
+    }
+
+    private static string? Clean(string? value)
+    {
+        return string.IsNullOrWhiteSpace(value)
+            ? null
+            : value.Trim();
+    }
+
+    private static string CleanCurrencyCode(string? value)
+    {
+        var currency = CleanRequired(value, "Currency code")
+            .ToUpperInvariant();
+
+        if (currency.Length != 3)
+        {
+            throw new PaymentManagementException(
+                "Currency code must contain exactly 3 characters.");
+        }
+
+        return currency;
+    }
+
+    private static bool IsSuperAdmin(User actor)
+    {
+        return HasRole(actor, AppRoles.SuperAdmin);
+    }
+
+    private static bool HasRole(
+        User actor,
+        string roleName)
+    {
+        return actor.UserRoles.Any(
+            x =>
+                !x.IsDeleted &&
+                !x.Role.IsDeleted &&
+                string.Equals(
+                    x.Role.Name,
+                    roleName,
+                    StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static PaymentResponse Map(Payment payment)
+    {
+        var purchaseOrder = payment.PurchaseOrder
+            ?? payment.Invoice?.PurchaseOrder;
+
+        var payroll = payment.PayrollRecord;
+        var employee = payroll?.Employee;
+
+        return new PaymentResponse(
+            payment.Id,
+            payment.CompanyId,
+            payment.ConstructionSiteId,
+            payment.ProjectId,
+            payment.InvoiceId,
+            payment.Invoice?.InvoiceNumber,
+            payment.VendorId,
+            payment.PayrollRecordId,
+            payment.PurchaseOrderId ?? payment.Invoice?.PurchaseOrderId,
+            payment.PaymentNumber,
+            payment.PaymentDate,
+            payment.Direction,
+            payment.Amount,
+            payment.CurrencyCode,
+            payment.ExchangeRate,
+            payment.PaymentMethod,
+            payment.ReferenceNumber,
+            payment.Notes,
+            payment.Status,
+            payment.CreatedAtUtc,
+            payment.UpdatedAtUtc,
+            purchaseOrder?.PurchaseOrderNumber,
+            purchaseOrder?.Vendor?.Name,
+            employee?.EmployeeNumber,
+            employee is null ? null : $"{employee.FirstName} {employee.LastName}".Trim(),
+            payroll?.PeriodStart,
+            payroll?.PeriodEnd);
+    }
+}
