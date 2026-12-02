@@ -38,7 +38,9 @@ public sealed class DailyMaterialUsagesController : ControllerBase
         }
         catch (DailyMaterialUsageManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return StatusCode(
+                GetStatusCode(ex.ErrorType),
+                new { message = ex.Message });
         }
     }
 
@@ -61,9 +63,22 @@ public sealed class DailyMaterialUsagesController : ControllerBase
         catch (
             DailyMaterialUsageManagementException ex)
         {
-            return BadRequest(
+            return StatusCode(
+                GetStatusCode(ex.ErrorType),
                 new { message = ex.Message });
         }
+    }
+
+    private static int GetStatusCode(ManagementErrorType errorType)
+    {
+        return errorType switch
+        {
+            ManagementErrorType.Validation => StatusCodes.Status400BadRequest,
+            ManagementErrorType.NotFound => StatusCodes.Status404NotFound,
+            ManagementErrorType.Forbidden => StatusCodes.Status403Forbidden,
+            ManagementErrorType.Conflict => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status500InternalServerError
+        };
     }
 
     private Guid GetCurrentUserId()

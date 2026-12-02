@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 @page "/material-requests/{Id:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -249,6 +250,7 @@ else
         try
         {
             await ProcurementService.SubmitMaterialRequestAsync(Id);
+            UiNotifications.Show("Material request submitted for approval.", UiNotificationType.Success);
             await LoadRequestAsync();
         }
         catch (Exception ex)
@@ -305,6 +307,7 @@ else
                     Lines = lines
                 });
 
+            UiNotifications.Show("Material request approved successfully.", UiNotificationType.Success);
             await LoadRequestAsync();
 
             if (request is null)
@@ -345,6 +348,7 @@ else
                     Remarks = rejectionRemarks.Trim()
                 });
 
+            UiNotifications.Show("Material request rejected.", UiNotificationType.Success);
             await LoadRequestAsync();
             rejectionRemarks = string.Empty;
         }
@@ -367,6 +371,7 @@ else
         try
         {
             await ProcurementService.MakeMaterialRequestDraftAsync(Id);
+            UiNotifications.Show("Material request moved to draft.", UiNotificationType.Success);
             await LoadRequestAsync();
         }
         catch (Exception ex)

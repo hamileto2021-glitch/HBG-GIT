@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/invoices/{Id:guid}/lines/create"
 @page "/finance/sites/{SiteId:guid}/invoices/{Id:guid}/lines/create"
 @namespace CSM.Web.Components.Pages.Finance
@@ -171,6 +172,7 @@
         try
         {
             await FinanceService.CreateInvoiceLineAsync(Id, _line);
+            UiNotifications.Show("Invoice line created successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo(InvoiceBase);
         }

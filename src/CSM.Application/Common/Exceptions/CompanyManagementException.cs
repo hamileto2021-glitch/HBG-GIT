@@ -1,9 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class CompanyManagementException : Exception
+public sealed class CompanyManagementException : ManagementException
 {
-    public CompanyManagementException(string message)
-        : base(message)
+    public CompanyManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

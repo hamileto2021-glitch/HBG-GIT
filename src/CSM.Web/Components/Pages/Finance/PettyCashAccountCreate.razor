@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/petty-cash/create"
 @page "/finance/petty-cash/create/{SiteId:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -194,6 +195,7 @@
         };
 
         await FinanceService.CreatePettyCashAccountAsync(request);
+        UiNotifications.Show("Petty cash account created successfully.", UiNotificationType.Success);
         Navigation.NavigateTo(_form.ConstructionSiteId.HasValue
             ? $"/finance/petty-cash/site/{_form.ConstructionSiteId.Value}"
             : "/finance/petty-cash");

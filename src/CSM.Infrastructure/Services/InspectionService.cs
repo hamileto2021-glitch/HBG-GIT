@@ -457,7 +457,7 @@ public sealed class InspectionService : IInspectionService
     private static void EnsureCanManage(User actor)
     {
         if (HasCompliancePermission(actor, GranularPermission.Compliance_Manage)) return;
-        throw new InspectionManagementException("You are not authorized to manage inspections.");
+        throw new InspectionManagementException("You are not authorized to manage inspections.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(

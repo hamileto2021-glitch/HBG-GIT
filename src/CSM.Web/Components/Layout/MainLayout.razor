@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @using CSM.Web.Services
 @inject CurrentSiteContext SiteContext
+@inject UiNotificationService UiNotifications
 
 <div class="page">
     <NavMenu IsNavOpen="_navOpen"
@@ -29,13 +30,68 @@
     </main>
 </div>
 
+<div class="ui-notification-stack" aria-live="polite" aria-atomic="false">
+    @foreach (var notification in _notifications)
+    {
+        <div class="ui-toast @GetNotificationClass(notification.Type)" role="alert">
+            <span class="ui-toast-message">@notification.Message</span>
+            <button type="button"
+                    class="ui-toast-dismiss"
+                    aria-label="Dismiss notification"
+                    @onclick="() => DismissNotification(notification.Id)">
+                &times;
+            </button>
+        </div>
+    }
+</div>
+
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
     <span class="dismiss">🗙</span>
 </div>
 
+@implements IDisposable
+
 @code {
+    private readonly List<UiNotification> _notifications = [];
+
+    protected override void OnInitialized()
+    {
+        UiNotifications.OnNotification += HandleNotification;
+        UiNotifications.OnDismiss += DismissNotification;
+    }
+
+    private void HandleNotification(UiNotification notification)
+    {
+        _ = InvokeAsync(() =>
+        {
+            _notifications.Add(notification);
+            StateHasChanged();
+        });
+    }
+
+    private void DismissNotification(Guid id)
+    {
+        _notifications.RemoveAll(x => x.Id == id);
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private static string GetNotificationClass(UiNotificationType type) =>
+        type switch
+        {
+            UiNotificationType.Success => "success",
+            UiNotificationType.Warning => "warning",
+            UiNotificationType.Info => "info",
+            _ => "error"
+        };
+
+    public void Dispose()
+    {
+        UiNotifications.OnNotification -= HandleNotification;
+        UiNotifications.OnDismiss -= DismissNotification;
+    }
+
     private bool _navOpen;
 
     private void OpenNavigation()

@@ -198,7 +198,7 @@ public sealed class PaymentService : IPaymentService
             if (!companyExists)
             {
                 throw new PaymentManagementException(
-                    "The selected company was not found or is inactive.");
+                    "The selected company was not found or is inactive.", ManagementErrorType.NotFound);
             }
         }
         else
@@ -386,7 +386,7 @@ public sealed class PaymentService : IPaymentService
         if (payment.Status != PaymentStatus.Pending)
         {
             throw new PaymentManagementException(
-                "Only recorded payments can be deleted.");
+                "Only recorded payments can be deleted.", ManagementErrorType.Conflict);
         }
 
         // Only Pending payments can be deleted and they are not cash, so
@@ -604,7 +604,7 @@ public sealed class PaymentService : IPaymentService
                         !x.IsDeleted,
                     cancellationToken)
                 ?? throw new PaymentManagementException(
-                    "The purchase order for this payment was not found.");
+                    "The purchase order for this payment was not found.", ManagementErrorType.NotFound);
 
             if (purchaseOrder.Status is not (
                 PurchaseOrderStatus.Approved or
@@ -613,7 +613,7 @@ public sealed class PaymentService : IPaymentService
                 PurchaseOrderStatus.Delivered))
             {
                 throw new PaymentManagementException(
-                    $"A payment cannot be completed against a purchase order with status {purchaseOrder.Status}.");
+                    $"A payment cannot be completed against a purchase order with status {purchaseOrder.Status}.", ManagementErrorType.Conflict);
             }
 
             var directPoPaid = await _dbContext.Payments
@@ -646,7 +646,7 @@ public sealed class PaymentService : IPaymentService
             if (payment.Amount > poRemaining + Tolerance)
             {
                 throw new PaymentManagementException(
-                    $"This payment exceeds the purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.");
+                    $"This payment exceeds the purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.", ManagementErrorType.Conflict);
             }
         }
 
@@ -661,12 +661,12 @@ public sealed class PaymentService : IPaymentService
                 x => x.Id == payment.InvoiceId.Value && !x.IsDeleted,
                 cancellationToken)
             ?? throw new PaymentManagementException(
-                "The invoice for this payment was not found.");
+                "The invoice for this payment was not found.", ManagementErrorType.NotFound);
 
         if (invoice.Status == InvoiceStatus.Cancelled)
         {
             throw new PaymentManagementException(
-                "A payment cannot be completed against a cancelled invoice.");
+                "A payment cannot be completed against a cancelled invoice.", ManagementErrorType.Conflict);
         }
 
         var paidByOthers = await _dbContext.Payments
@@ -682,7 +682,7 @@ public sealed class PaymentService : IPaymentService
         if (payment.Amount > remaining + Tolerance)
         {
             throw new PaymentManagementException(
-                $"This payment exceeds the invoice balance. Remaining balance: {Math.Max(0m, remaining):N2}.");
+                $"This payment exceeds the invoice balance. Remaining balance: {Math.Max(0m, remaining):N2}.", ManagementErrorType.Conflict);
         }
         if (invoice.PurchaseOrderId.HasValue)
         {
@@ -695,7 +695,7 @@ public sealed class PaymentService : IPaymentService
                         !x.IsDeleted,
                     cancellationToken)
                 ?? throw new PaymentManagementException(
-                    "The purchase order linked to this invoice was not found.");
+                    "The purchase order linked to this invoice was not found.", ManagementErrorType.NotFound);
 
             var directPoPaid = await _dbContext.Payments
                 .Where(x =>
@@ -727,7 +727,7 @@ public sealed class PaymentService : IPaymentService
             if (payment.Amount > poRemaining + Tolerance)
             {
                 throw new PaymentManagementException(
-                    $"This invoice payment exceeds the linked purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.");
+                    $"This invoice payment exceeds the linked purchase order outstanding balance. Remaining balance: {Math.Max(0m, poRemaining):N2}.", ManagementErrorType.Conflict);
             }
         }
 
@@ -752,14 +752,14 @@ public sealed class PaymentService : IPaymentService
         if (payroll is null)
         {
             throw new PaymentManagementException(
-                "Linked payroll record was not found or does not belong to the current company.");
+                "Linked payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
         }
 
         if (payroll.Status != PayrollStatus.Approved &&
             payroll.Status != PayrollStatus.Paid)
         {
             throw new PaymentManagementException(
-                "Linked payroll must be approved or manually marked as paid.");
+                "Linked payroll must be approved or manually marked as paid.", ManagementErrorType.Conflict);
         }
 
         var paidByAnother = await _dbContext.Payments
@@ -774,7 +774,7 @@ public sealed class PaymentService : IPaymentService
         if (paidByAnother)
         {
             throw new PaymentManagementException(
-                "This payroll already has another completed payment.");
+                "This payroll already has another completed payment.", ManagementErrorType.Conflict);
         }
 
         payroll.Status = PayrollStatus.Paid;
@@ -839,7 +839,7 @@ public sealed class PaymentService : IPaymentService
                 x => x.Id == currentUserId && x.IsActive && !x.IsDeleted,
                 cancellationToken)
             ?? throw new PaymentManagementException(
-                "Authenticated user was not found.");
+                "Authenticated user was not found.", ManagementErrorType.NotFound);
     }
 
     private static void EnsureCanRead(User actor)
@@ -853,7 +853,7 @@ public sealed class PaymentService : IPaymentService
         }
 
         throw new PaymentManagementException(
-            "You are not authorized to view payments.");
+            "You are not authorized to view payments.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCanModify(User actor)
@@ -866,7 +866,7 @@ public sealed class PaymentService : IPaymentService
         }
 
         throw new PaymentManagementException(
-            "You are not authorized to manage payments.");
+            "You are not authorized to manage payments.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(
@@ -882,7 +882,7 @@ public sealed class PaymentService : IPaymentService
             actor.CompanyId.Value != companyId)
         {
             throw new PaymentManagementException(
-                "You are not authorized to access this payment.");
+                "You are not authorized to access this payment.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -934,7 +934,7 @@ public sealed class PaymentService : IPaymentService
                  !UserSiteScope.HasCompanyWideSiteAccess(actor)))
             {
                 throw new PaymentManagementException(
-                    "Company-level payments are outside your assigned site scope.");
+                    "Company-level payments are outside your assigned site scope.", ManagementErrorType.Forbidden);
             }
 
             return;
@@ -949,7 +949,7 @@ public sealed class PaymentService : IPaymentService
              !visibleSites.Contains(siteId.Value)))
         {
             throw new PaymentManagementException(
-                "You are not assigned to this site's payment scope.");
+                "You are not assigned to this site's payment scope.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -971,7 +971,7 @@ public sealed class PaymentService : IPaymentService
         if (!actor.CompanyId.HasValue)
         {
             throw new PaymentManagementException(
-                "Current user is not assigned to a company.");
+                "Current user is not assigned to a company.", ManagementErrorType.Forbidden);
         }
 
         return actor.CompanyId.Value;
@@ -995,7 +995,7 @@ public sealed class PaymentService : IPaymentService
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new PaymentManagementException(
-                "Payment was not found.");
+                "Payment was not found.", ManagementErrorType.NotFound);
     }
 
     // ------------------------------------------------------------------
@@ -1028,7 +1028,7 @@ public sealed class PaymentService : IPaymentService
             if (!siteExists)
             {
                 throw new PaymentManagementException(
-                    "Construction site was not found or does not belong to the current company.");
+                    "Construction site was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
 
@@ -1045,7 +1045,7 @@ public sealed class PaymentService : IPaymentService
             if (!projectExists)
             {
                 throw new PaymentManagementException(
-                    "Project was not found or does not belong to the current company.");
+                    "Project was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
 
@@ -1063,7 +1063,7 @@ public sealed class PaymentService : IPaymentService
             if (invoice is null)
             {
                 throw new PaymentManagementException(
-                    "Invoice was not found or does not belong to the current company.");
+                    "Invoice was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
 
             if (invoice.Status is
@@ -1071,21 +1071,21 @@ public sealed class PaymentService : IPaymentService
                 InvoiceStatus.Paid)
             {
                 throw new PaymentManagementException(
-                    $"Payments cannot be added to an invoice with status {invoice.Status}.");
+                    $"Payments cannot be added to an invoice with status {invoice.Status}.", ManagementErrorType.Conflict);
             }
 
             if (invoice.Type == InvoiceType.ClientInvoice &&
                 direction != PaymentDirection.Incoming)
             {
                 throw new PaymentManagementException(
-                    "Client Invoice payments must use Incoming direction.");
+                    "Client Invoice payments must use Incoming direction.", ManagementErrorType.Validation);
             }
 
             if (invoice.Type == InvoiceType.VendorBill &&
                 direction != PaymentDirection.Outgoing)
             {
                 throw new PaymentManagementException(
-                    "Vendor Bill payments must use Outgoing direction.");
+                    "Vendor Bill payments must use Outgoing direction.", ManagementErrorType.Validation);
             }
 
             if (invoice.Type == InvoiceType.VendorBill)
@@ -1093,14 +1093,14 @@ public sealed class PaymentService : IPaymentService
                 if (!invoice.VendorId.HasValue)
                 {
                     throw new PaymentManagementException(
-                        "Vendor Bill does not have an associated vendor.");
+                        "Vendor Bill does not have an associated vendor.", ManagementErrorType.Validation);
                 }
 
                 if (vendorId.HasValue &&
                     vendorId.Value != invoice.VendorId.Value)
                 {
                     throw new PaymentManagementException(
-                        "Payment vendor must match the Vendor Bill vendor.");
+                        "Payment vendor must match the Vendor Bill vendor.", ManagementErrorType.Validation);
                 }
             }
 
@@ -1108,13 +1108,13 @@ public sealed class PaymentService : IPaymentService
                 vendorId.HasValue)
             {
                 throw new PaymentManagementException(
-                    "Client Invoice payments must not specify a vendor.");
+                    "Client Invoice payments must not specify a vendor.", ManagementErrorType.Validation);
             }
 
             if (invoice.ConstructionSiteId != constructionSiteId)
             {
                 throw new PaymentManagementException(
-                    "Payment construction site must match the invoice construction site.");
+                    "Payment construction site must match the invoice construction site.", ManagementErrorType.Validation);
             }
 
             if (invoice.ProjectId.HasValue &&
@@ -1122,7 +1122,7 @@ public sealed class PaymentService : IPaymentService
                 invoice.ProjectId.Value != projectId.Value)
             {
                 throw new PaymentManagementException(
-                    "Payment project must match the invoice project.");
+                    "Payment project must match the invoice project.", ManagementErrorType.Validation);
             }
         }
 
@@ -1139,7 +1139,7 @@ public sealed class PaymentService : IPaymentService
             if (!vendorExists)
             {
                 throw new PaymentManagementException(
-                    "Vendor was not found or does not belong to the current company.");
+                    "Vendor was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
 
@@ -1148,11 +1148,11 @@ public sealed class PaymentService : IPaymentService
         {
             if (invoiceId.HasValue || payrollRecordId.HasValue)
                 throw new PaymentManagementException(
-                    "Purchase order payments cannot reference an invoice or payroll record.");
+                    "Purchase order payments cannot reference an invoice or payroll record.", ManagementErrorType.Validation);
 
             if (direction != PaymentDirection.Outgoing)
                 throw new PaymentManagementException(
-                    "Purchase order payments must use Outgoing direction.");
+                    "Purchase order payments must use Outgoing direction.", ManagementErrorType.Validation);
 
             var purchaseOrder = await _dbContext.PurchaseOrders
                 .AsNoTracking()
@@ -1165,7 +1165,7 @@ public sealed class PaymentService : IPaymentService
 
             if (purchaseOrder is null)
                 throw new PaymentManagementException(
-                    "Purchase order was not found or does not belong to the current company.");
+                    "Purchase order was not found or does not belong to the current company.", ManagementErrorType.NotFound);
 
             if (purchaseOrder.Status is not (
                 PurchaseOrderStatus.Approved or
@@ -1173,19 +1173,19 @@ public sealed class PaymentService : IPaymentService
                 PurchaseOrderStatus.PartiallyDelivered or
                 PurchaseOrderStatus.Delivered))
                 throw new PaymentManagementException(
-                    $"Purchase order payments are not allowed when status is {purchaseOrder.Status}.");
+                    $"Purchase order payments are not allowed when status is {purchaseOrder.Status}.", ManagementErrorType.Conflict);
 
             if (constructionSiteId != purchaseOrder.ConstructionSiteId)
                 throw new PaymentManagementException(
-                    "Payment construction site must match the purchase order site.");
+                    "Payment construction site must match the purchase order site.", ManagementErrorType.Validation);
 
             if (projectId != purchaseOrder.ProjectId)
                 throw new PaymentManagementException(
-                    "Payment project must match the purchase order project.");
+                    "Payment project must match the purchase order project.", ManagementErrorType.Validation);
 
             if (vendorId != purchaseOrder.VendorId)
                 throw new PaymentManagementException(
-                    "Payment vendor must match the purchase order vendor.");
+                    "Payment vendor must match the purchase order vendor.", ManagementErrorType.Validation);
 
             var directCompletedAmount = await _dbContext.Payments
                 .Where(x =>
@@ -1216,18 +1216,18 @@ public sealed class PaymentService : IPaymentService
 
             if (amount - outstanding > Tolerance)
                 throw new PaymentManagementException(
-                    $"Payment amount exceeds the purchase order outstanding balance ({Math.Max(0m, outstanding):N2}).");
+                    $"Payment amount exceeds the purchase order outstanding balance ({Math.Max(0m, outstanding):N2}).", ManagementErrorType.Conflict);
         }
 
         if (payrollRecordId.HasValue)
         {
             if (invoiceId.HasValue || vendorId.HasValue || purchaseOrderId.HasValue)
                 throw new PaymentManagementException(
-                    "Payroll payments cannot specify an invoice, vendor, or purchase order.");
+                    "Payroll payments cannot specify an invoice, vendor, or purchase order.", ManagementErrorType.Validation);
 
             if (direction != PaymentDirection.Outgoing)
                 throw new PaymentManagementException(
-                    "Payroll payments must use Outgoing direction.");
+                    "Payroll payments must use Outgoing direction.", ManagementErrorType.Validation);
 
             var payroll = await _dbContext.PayrollRecords
                 .Include(x => x.Employee)
@@ -1240,16 +1240,16 @@ public sealed class PaymentService : IPaymentService
 
             if (payroll is null)
                 throw new PaymentManagementException(
-                    "Payroll record was not found or does not belong to the current company.");
+                    "Payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
 
             if (payroll.Status != PayrollStatus.Approved &&
                 payroll.Status != PayrollStatus.Paid)
                 throw new PaymentManagementException(
-                    "Only approved or manually paid payroll can be paid.");
+                    "Only approved or manually paid payroll can be paid.", ManagementErrorType.Conflict);
 
             if (amount != payroll.NetPay)
                 throw new PaymentManagementException(
-                    $"Payment amount must equal payroll net pay ({payroll.NetPay:N2}).");
+                    $"Payment amount must equal payroll net pay ({payroll.NetPay:N2}).", ManagementErrorType.Validation);
 
             var hasCompletedPayment = await _dbContext.Payments
                 .AnyAsync(
@@ -1261,19 +1261,19 @@ public sealed class PaymentService : IPaymentService
 
             if (hasCompletedPayment)
                 throw new PaymentManagementException(
-                    "This payroll already has a completed payment.");
+                    "This payroll already has a completed payment.", ManagementErrorType.Conflict);
 
             if (!constructionSiteId.HasValue)
             {
                 if (payroll.Employee.EmployeeScope != EmployeeScope.Company)
                     throw new PaymentManagementException(
-                        "Site employee payroll cannot be paid through a company-level payment.");
+                        "Site employee payroll cannot be paid through a company-level payment.", ManagementErrorType.Validation);
             }
             else
             {
                 if (payroll.Employee.EmployeeScope != EmployeeScope.Site)
                     throw new PaymentManagementException(
-                        "Company employee payroll cannot be paid through a site-level payment.");
+                        "Company employee payroll cannot be paid through a site-level payment.", ManagementErrorType.Validation);
 
                 var hasMatchingAssignment = await _dbContext.SiteAssignments
                     .AnyAsync(
@@ -1287,7 +1287,7 @@ public sealed class PaymentService : IPaymentService
 
                 if (!hasMatchingAssignment)
                     throw new PaymentManagementException(
-                        "The employee was not assigned to this site during the payroll period.");
+                        "The employee was not assigned to this site during the payroll period.", ManagementErrorType.Validation);
             }
         }
 
@@ -1297,7 +1297,7 @@ public sealed class PaymentService : IPaymentService
             !purchaseOrderId.HasValue)
         {
             throw new PaymentManagementException(
-                "Payment must reference an invoice, vendor, payroll record, or purchase order.");
+                "Payment must reference an invoice, vendor, payroll record, or purchase order.", ManagementErrorType.Validation);
         }
     }
 
@@ -1310,25 +1310,25 @@ public sealed class PaymentService : IPaymentService
         if (!Enum.IsDefined(direction))
         {
             throw new PaymentManagementException(
-                "Payment direction is invalid.");
+                "Payment direction is invalid.", ManagementErrorType.Validation);
         }
 
         if (amount <= 0)
         {
             throw new PaymentManagementException(
-                "Payment amount must be greater than zero.");
+                "Payment amount must be greater than zero.", ManagementErrorType.Validation);
         }
 
         if (exchangeRate <= 0)
         {
             throw new PaymentManagementException(
-                "Exchange rate must be greater than zero.");
+                "Exchange rate must be greater than zero.", ManagementErrorType.Validation);
         }
 
         if (paymentDate > DateOnly.FromDateTime(DateTime.UtcNow.Date))
         {
             throw new PaymentManagementException(
-                "Payment date cannot be in the future.");
+                "Payment date cannot be in the future.", ManagementErrorType.Validation);
         }
     }
 
@@ -1337,7 +1337,7 @@ public sealed class PaymentService : IPaymentService
         if (payment.Status != PaymentStatus.Pending)
         {
             throw new PaymentManagementException(
-                $"Payment cannot be modified when status is {payment.Status}.");
+                $"Payment cannot be modified when status is {payment.Status}.", ManagementErrorType.Conflict);
         }
     }
 
@@ -1366,7 +1366,7 @@ public sealed class PaymentService : IPaymentService
         if (!valid)
         {
             throw new PaymentManagementException(
-                $"Invalid payment status transition: {currentStatus} -> {requestedStatus}.");
+                $"Invalid payment status transition: {currentStatus} -> {requestedStatus}.", ManagementErrorType.Conflict);
         }
     }
 
@@ -1381,7 +1381,7 @@ public sealed class PaymentService : IPaymentService
         if (string.IsNullOrWhiteSpace(value))
         {
             throw new PaymentManagementException(
-                $"{fieldName} is required.");
+                $"{fieldName} is required.", ManagementErrorType.Validation);
         }
 
         return value.Trim();
@@ -1402,7 +1402,7 @@ public sealed class PaymentService : IPaymentService
         if (currency.Length != 3)
         {
             throw new PaymentManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Currency code must contain exactly 3 characters.", ManagementErrorType.Validation);
         }
 
         return currency;

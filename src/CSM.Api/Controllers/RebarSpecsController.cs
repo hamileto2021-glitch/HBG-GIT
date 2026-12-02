@@ -36,12 +36,9 @@ public sealed class RebarSpecsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -60,12 +57,9 @@ public sealed class RebarSpecsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,12 +80,9 @@ public sealed class RebarSpecsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

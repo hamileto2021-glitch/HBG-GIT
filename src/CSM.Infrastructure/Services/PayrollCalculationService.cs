@@ -30,7 +30,7 @@ public sealed class PayrollCalculationService : IPayrollCalculationService
                 cancellationToken);
 
         if (employee is null)
-            throw new CompanyManagementException("Employee not found.");
+            throw new CompanyManagementException("Employee not found.", ManagementErrorType.NotFound);
 
         var salary = await _context.SalaryStructures
             .AsNoTracking()

@@ -36,9 +36,9 @@ public sealed class ProjectPhasesController : ControllerBase
 
             return Ok(phases);
         }
-        catch (ProjectPhaseManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -56,9 +56,9 @@ public sealed class ProjectPhasesController : ControllerBase
 
             return Ok(phase);
         }
-        catch (ProjectPhaseManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -79,9 +79,9 @@ public sealed class ProjectPhasesController : ControllerBase
                 new { phaseId = phase.Id },
                 phase);
         }
-        catch (ProjectPhaseManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -101,9 +101,9 @@ public sealed class ProjectPhasesController : ControllerBase
 
             return Ok(phase);
         }
-        catch (ProjectPhaseManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -123,9 +123,9 @@ public sealed class ProjectPhasesController : ControllerBase
 
             return Ok(phase);
         }
-        catch (ProjectPhaseManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

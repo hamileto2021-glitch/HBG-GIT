@@ -102,7 +102,7 @@ public sealed class UserService : IUserService
             if (!actor.CompanyId.HasValue)
             {
                 throw new UserManagementException(
-                    "Company administrator is not assigned to a company.");
+                    "Company administrator is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             if (request.CompanyId != actor.CompanyId)
@@ -499,7 +499,7 @@ public sealed class UserService : IUserService
                 x => x.Id == userId,
                 cancellationToken)
             ?? throw new UserManagementException(
-                "User was not found.");
+                "User was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         EnsureCanManage(actor, user);
 
@@ -578,7 +578,7 @@ public sealed class UserService : IUserService
             if (!actor.CompanyId.HasValue)
             {
                 throw new UserManagementException(
-                    "Company administrator is not assigned to a company.");
+                    "Company administrator is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             query = query.Where(
@@ -632,7 +632,7 @@ public sealed class UserService : IUserService
                      !x.IsDeleted,
                 cancellationToken)
             ?? throw new UserManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private async Task<User> GetUserAsync(
@@ -648,7 +648,7 @@ public sealed class UserService : IUserService
                 x => x.Id == userId,
                 cancellationToken)
             ?? throw new UserManagementException(
-                "User was not found.");
+                "User was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private void EnsureCanManage(
@@ -666,13 +666,13 @@ public sealed class UserService : IUserService
             actor.CompanyId != target.CompanyId)
         {
             throw new UserManagementException(
-                "You cannot manage users outside your company.");
+                "You cannot manage users outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (IsSuperAdmin(target))
         {
             throw new UserManagementException(
-                "Company administrators cannot manage SuperAdmin users.");
+                "Company administrators cannot manage SuperAdmin users.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 
@@ -681,7 +681,7 @@ public sealed class UserService : IUserService
         if (!HasRole(user, AppRoles.CompanyAdmin))
         {
             throw new UserManagementException(
-                "You are not authorized to manage users.");
+                "You are not authorized to manage users.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 

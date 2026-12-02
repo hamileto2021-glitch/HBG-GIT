@@ -4,6 +4,7 @@
 @using CSM.Web.Services
 @inject IVendorService VendorService
 @inject NavigationManager Navigation
+@inject UiNotificationService UiNotifications
 
 <PageTitle>Edit Vendor</PageTitle>
 
@@ -173,6 +174,8 @@
 
             if (success)
             {
+                UiNotifications.Show("Vendor updated successfully.", UiNotificationType.Success);
+                await Task.Delay(2500);
                 Navigation.NavigateTo($"/vendors/{Id}");
                 return;
             }

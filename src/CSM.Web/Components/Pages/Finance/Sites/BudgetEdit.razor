@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/budgets/{Id:guid}/edit"
 @rendermode InteractiveServer
 
@@ -92,6 +93,7 @@ else
         try
         {
             var budget = await FinanceService.GetBudgetAsync(Id);
+            UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 
             _model.Name = budget.Name;
             _model.Description = budget.Description;
@@ -115,6 +117,7 @@ else
         try
         {
             await FinanceService.UpdateBudgetAsync(Id, _model);
+            UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo($"/finance/sites/{SiteId}/budgets/{Id}");
         }

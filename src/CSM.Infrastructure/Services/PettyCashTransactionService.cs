@@ -44,7 +44,7 @@ public sealed class PettyCashTransactionService
             if (!account.ConstructionSiteId.HasValue)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.");
+                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             var hasSiteAccess = await _dbContext.UserSiteAccesses
@@ -59,7 +59,7 @@ public sealed class PettyCashTransactionService
             if (!hasSiteAccess)
             {
                 throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.");
+                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
@@ -95,7 +95,7 @@ public sealed class PettyCashTransactionService
             if (!account.ConstructionSiteId.HasValue)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.");
+                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             var hasSiteAccess = await _dbContext.UserSiteAccesses
@@ -110,14 +110,14 @@ public sealed class PettyCashTransactionService
             if (!hasSiteAccess)
             {
                 throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.");
+                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
         if (request.Amount <= 0)
         {
             throw new PettyCashManagementException(
-                "Amount must be greater than zero.");
+                "Amount must be greater than zero.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         var type = request.TransactionType?.Trim();
@@ -133,7 +133,7 @@ public sealed class PettyCashTransactionService
         else
         {
             throw new PettyCashManagementException(
-                "Transaction type must be CashIn or CashOut.");
+                "Transaction type must be CashIn or CashOut.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         var transaction = new PettyCashTransaction
@@ -202,7 +202,7 @@ public sealed class PettyCashTransactionService
                 x => x.Id == transactionId,
                 cancellationToken)
             ?? throw new PettyCashManagementException(
-                "Petty cash transaction not found.");
+                "Petty cash transaction not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         var account = transaction.PettyCashAccount;
 
@@ -213,7 +213,7 @@ public sealed class PettyCashTransactionService
             if (!account.ConstructionSiteId.HasValue)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to approve this petty cash transaction.");
+                    "You are not authorized to approve this petty cash transaction.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             var hasSiteAccess = await _dbContext.UserSiteAccesses.AnyAsync(
@@ -226,14 +226,14 @@ public sealed class PettyCashTransactionService
             if (!hasSiteAccess)
             {
                 throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.");
+                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
         if (transaction.IsApproved)
         {
             throw new PettyCashManagementException(
-                "This petty cash transaction has already been approved.");
+                "This petty cash transaction has already been approved.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var before = account.CurrentBalance;
@@ -250,13 +250,13 @@ public sealed class PettyCashTransactionService
         else
         {
             throw new PettyCashManagementException(
-                "Invalid petty cash transaction type.");
+                "Invalid petty cash transaction type.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (after < 0)
         {
             throw new PettyCashManagementException(
-                "Insufficient petty cash balance.");
+                "Insufficient petty cash balance.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         account.CurrentBalance = after;
@@ -308,7 +308,7 @@ public sealed class PettyCashTransactionService
         if (actor.CompanyId != companyId)
         {
             throw new PettyCashManagementException(
-                "You are not authorized to access this petty cash account.");
+                "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 

@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/invoices/{InvoiceId:guid}/lines/{LineId:guid}/edit"
 @page "/finance/sites/{SiteId:guid}/invoices/{InvoiceId:guid}/lines/{LineId:guid}/edit"
 @namespace CSM.Web.Components.Pages.Finance
@@ -145,6 +146,7 @@
     protected override async Task OnInitializedAsync()
     {
         var line = await FinanceService.GetInvoiceLineAsync(LineId);
+        UiNotifications.Show("Invoice line updated successfully.", UiNotificationType.Success);
 
         _line.Description = line.Description;
         _line.Quantity = line.Quantity;
@@ -169,6 +171,7 @@
         try
         {
             await FinanceService.UpdateInvoiceLineAsync(LineId, _line);
+            UiNotifications.Show("Invoice line updated successfully.", UiNotificationType.Success);
             Navigation.NavigateTo(InvoiceBase);
         }
         catch (Exception ex)

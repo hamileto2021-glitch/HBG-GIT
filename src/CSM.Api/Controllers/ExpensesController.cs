@@ -40,11 +40,9 @@ public sealed class ExpensesController : ControllerBase
 
             return Ok(expenses);
         }
-        catch (ExpenseManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -64,11 +62,9 @@ public sealed class ExpensesController : ControllerBase
 
             return Ok(expenses);
         }
-        catch (ExpenseManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -87,11 +83,9 @@ public sealed class ExpensesController : ControllerBase
 
             return Ok(expense);
         }
-        catch (ExpenseManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -113,16 +107,10 @@ public sealed class ExpensesController : ControllerBase
                 new { expenseId = expense.Id },
                 expense);
         }
-        catch (ExpenseManagementException ex)
-            {
-                var statusCode = ex.Message.Contains(
-                    "already exists",
-                    StringComparison.OrdinalIgnoreCase)
-                    ? StatusCodes.Status409Conflict
-                    : StatusCodes.Status403Forbidden;
-
-                return StatusCode(statusCode, new { message = ex.Message });
-            }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
             catch (DbUpdateException ex) when (
                 ex.InnerException is PostgresException
                 {
@@ -154,11 +142,9 @@ public sealed class ExpensesController : ControllerBase
 
             return Ok(expense);
         }
-        catch (ExpenseManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -205,11 +191,9 @@ public sealed class ExpensesController : ControllerBase
 
             return Ok(expense);
         }
-        catch (ExpenseManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

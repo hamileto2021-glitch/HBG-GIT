@@ -45,9 +45,9 @@ public sealed class EquipmentAssignmentsController : ControllerBase
 
             return Ok(assignments);
         }
-        catch (EquipmentAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -66,9 +66,9 @@ public sealed class EquipmentAssignmentsController : ControllerBase
 
             return Ok(assignment);
         }
-        catch (EquipmentAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -94,9 +94,9 @@ public sealed class EquipmentAssignmentsController : ControllerBase
                 },
                 assignment);
         }
-        catch (EquipmentAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -118,9 +118,9 @@ public sealed class EquipmentAssignmentsController : ControllerBase
 
             return Ok(assignment);
         }
-        catch (EquipmentAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -143,9 +143,9 @@ public sealed class EquipmentAssignmentsController : ControllerBase
 
             return Ok(assignment);
         }
-        catch (EquipmentAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

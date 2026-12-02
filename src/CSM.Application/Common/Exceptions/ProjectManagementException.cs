@@ -1,9 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class ProjectManagementException : Exception
+public sealed class ProjectManagementException : ManagementException
 {
-    public ProjectManagementException(string message)
-        : base(message)
+    public ProjectManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

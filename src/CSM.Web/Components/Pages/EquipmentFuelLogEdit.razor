@@ -8,6 +8,7 @@
 @inject IEquipmentService EquipmentService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Fuel Entry</PageTitle>
 
@@ -34,13 +35,15 @@
             <div class="spinner-border"></div>
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(errorMessage))
-    {
-        <div class="alert alert-danger">@errorMessage</div>
-    }
     else
     {
-        <EditForm Model="request" OnValidSubmit="SaveAsync">
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger">@errorMessage</div>
+        }
+        @if (_loadedSuccessfully)
+        {
+<EditForm Model="request" OnValidSubmit="SaveAsync">
             <DataAnnotationsValidator />
 
             <div class="card shadow-sm">
@@ -141,6 +144,8 @@
             </div>
         </EditForm>
     }
+        }
+
 
 </div>
 
@@ -150,6 +155,7 @@
     [Parameter] public Guid FuelLogId { get; set; }
 
     private bool loading = true;
+    private bool _loadedSuccessfully;
     private bool saving;
     private string? errorMessage;
     private string siteName = "";
@@ -211,6 +217,10 @@
                    Remarks = log.Remarks
                };
             }
+
+            _loadedSuccessfully = log is not null;
+            if (log is null)
+                errorMessage = "Fuel log was not found.";
         }
         catch (Exception ex)
         {
@@ -235,6 +245,9 @@
             await EquipmentService.UpdateFuelLogAsync(
                 FuelLogId,
                 request);
+
+            UiNotifications.Show("Fuel log updated successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(TimeSpan.FromMilliseconds(2500));
 
             Navigation.NavigateTo(
                 $"/equipment/fuel/site/{SiteId}");

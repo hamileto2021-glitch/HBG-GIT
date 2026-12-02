@@ -89,7 +89,7 @@ public sealed class DailyMaterialUsageService :
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new DailyMaterialUsageManagementException(
-                "Construction site was not found or is inactive.");
+                "Construction site was not found or is inactive.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(
             actor,
@@ -113,7 +113,7 @@ public sealed class DailyMaterialUsageService :
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new DailyMaterialUsageManagementException(
-                "Material was not found or is inactive for this company.");
+                "Material was not found or is inactive for this company.", ManagementErrorType.NotFound);
 
         DailyProgressLog? progressLog = null;
 
@@ -136,7 +136,7 @@ public sealed class DailyMaterialUsageService :
                         !x.IsDeleted,
                     cancellationToken)
                 ?? throw new DailyMaterialUsageManagementException(
-                    "Daily progress log was not found for this company.");
+                    "Daily progress log was not found for this company.", ManagementErrorType.NotFound);
 
             if (progressLog.Project.ConstructionSiteId != site.Id)
             {
@@ -191,7 +191,7 @@ public sealed class DailyMaterialUsageService :
                                     !x.IsDeleted,
                                 cancellationToken)
                         ?? throw new DailyMaterialUsageManagementException(
-                            "Stock item was not found for the selected site and material.");
+                            "Stock item was not found for the selected site and material.", ManagementErrorType.NotFound);
 
 
                     if (!request.StockIssueMovementId.HasValue ||
@@ -214,13 +214,13 @@ public sealed class DailyMaterialUsageService :
                              x.ReferenceType == "StockIssue",
                         cancellationToken)
                         ?? throw new DailyMaterialUsageManagementException(
-                            "Original stock issue was not found for the selected site and material.");
+                            "Original stock issue was not found for the selected site and material.", ManagementErrorType.NotFound);
 
                     if (!await UserSiteScope.HasAccessToSiteAsync(
                             _dbContext, actor, site.CompanyId, site.Id, cancellationToken))
                     {
                         throw new DailyMaterialUsageManagementException(
-                            "You are not assigned to this construction site's stock scope.");
+                            "You are not assigned to this construction site's stock scope.", ManagementErrorType.Forbidden);
                     }
 
                     var allocationsQuery = _dbContext.DailyMaterialUsages.AsQueryable();
@@ -252,7 +252,7 @@ public sealed class DailyMaterialUsageService :
                     if (request.QuantityIssued > availableAllocation)
                     {
                         throw new DailyMaterialUsageManagementException(
-                            $"Issued quantity exceeds the remaining allocation of {Math.Max(0m, availableAllocation)}.");
+                            $"Issued quantity exceeds the remaining allocation of {Math.Max(0m, availableAllocation)}.", ManagementErrorType.Conflict);
                     }
 
                     stockItem.QuantityOnHand +=
@@ -261,7 +261,7 @@ public sealed class DailyMaterialUsageService :
                     if (stockItem.QuantityOnHand < 0m)
                     {
                         throw new DailyMaterialUsageManagementException(
-                            "Daily material usage would result in negative stock.");
+                            "Daily material usage would result in negative stock.", ManagementErrorType.Conflict);
                     }
 
                     var quantityVariance =
@@ -485,7 +485,7 @@ public sealed class DailyMaterialUsageService :
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new DailyMaterialUsageManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", ManagementErrorType.NotFound);
     }
 
     private async Task<string> GetNextUsageNumberAsync(
@@ -651,7 +651,7 @@ public sealed class DailyMaterialUsageService :
         }
 
         throw new DailyMaterialUsageManagementException(
-            "You are not authorized to manage daily material usage.");
+            "You are not authorized to manage daily material usage.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(
@@ -667,7 +667,7 @@ public sealed class DailyMaterialUsageService :
             actor.CompanyId.Value != companyId)
         {
             throw new DailyMaterialUsageManagementException(
-                "You are not authorized to access this company stock.");
+                "You are not authorized to access this company stock.", ManagementErrorType.Forbidden);
         }
     }
 

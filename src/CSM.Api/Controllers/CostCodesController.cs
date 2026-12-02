@@ -35,9 +35,9 @@ public sealed class CostCodesController : ControllerBase
 
             return Ok(costCodes);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -56,9 +56,9 @@ public sealed class CostCodesController : ControllerBase
 
             return Ok(costCode);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -80,9 +80,9 @@ public sealed class CostCodesController : ControllerBase
                 new { costCodeId = costCode.Id },
                 costCode);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -103,9 +103,9 @@ public sealed class CostCodesController : ControllerBase
 
             return Ok(costCode);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -126,9 +126,9 @@ public sealed class CostCodesController : ControllerBase
 
             return Ok(costCode);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -145,9 +145,9 @@ public sealed class CostCodesController : ControllerBase
 
             return Ok(costCodes);
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -179,9 +179,9 @@ public sealed class CostCodesController : ControllerBase
 
             return NoContent();
         }
-        catch (CostCodeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

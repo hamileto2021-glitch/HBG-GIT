@@ -32,12 +32,6 @@
             Loading document category...
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(_errorMessage))
-    {
-        <div class="alert alert-danger">
-            @_errorMessage
-        </div>
-    }
     else if (_request is not null)
     {
         <div class="card shadow-sm">

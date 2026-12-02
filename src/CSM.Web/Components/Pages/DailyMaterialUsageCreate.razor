@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/daily-material-usage/create"
 @page "/daily-material-usage/create/{SiteId:guid?}"
 @rendermode InteractiveServer
@@ -384,7 +385,11 @@ private async Task SaveUsage()
     saving = false;
 
     if (success)
+    {
+        UiNotifications.Show("Daily material usage created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
         Navigation.NavigateTo("/daily-material-usage");
+    }
     else
         errorMessage = "Unable to create daily material usage.";
 }

@@ -6,6 +6,7 @@
 
 @inject IAttendanceService AttendanceService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Attendance Override</PageTitle>
 
@@ -296,6 +297,10 @@
                 $"Override saved. Status: {result.Status}. " +
                 $"Approval required: {result.RequiresApproval}. " +
                 $"Approved: {result.IsApproved}.";
+
+            UiNotifications.Show(
+                "Attendance override saved successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
         }
         catch (Exception ex)
         {

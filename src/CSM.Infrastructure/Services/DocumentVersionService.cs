@@ -194,7 +194,7 @@ public sealed class DocumentVersionService : IDocumentVersionService
                 x => x.Id == documentId && !x.IsDeleted,
                 cancellationToken)
             ?? throw new DocumentManagementException(
-                "Document not found.");
+                "Document not found.", ManagementErrorType.NotFound);
 
         if (currentUser.CompanyId != null &&
             document.CompanyId != currentUser.CompanyId)

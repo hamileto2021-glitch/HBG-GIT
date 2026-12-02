@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class ExpenseManagementException : Exception
+public sealed class ExpenseManagementException : ManagementException
 {
-    public ExpenseManagementException(
-        string message)
-        : base(message)
+    public ExpenseManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

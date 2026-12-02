@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/cost-codes"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -182,6 +183,7 @@ else
             await FinanceService.ChangeCostCodeStatusAsync(
                 item.Id,
                 !item.IsActive);
+            UiNotifications.Show("Cost code status updated successfully.", UiNotificationType.Success);
 
             item.IsActive = !item.IsActive;
         }
@@ -205,6 +207,7 @@ else
         try
         {
             await FinanceService.DeleteCostCodeAsync(id);
+            UiNotifications.Show("Cost code deleted successfully.", UiNotificationType.Success);
 
             // Reload this site's list. The old code reloaded the
             // company-wide list here, so a delete on a site page

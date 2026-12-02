@@ -31,11 +31,9 @@ public sealed class PettyCashAccountsController : ControllerBase
                 GetCurrentUserId(),
                 cancellationToken));
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -51,11 +49,9 @@ public sealed class PettyCashAccountsController : ControllerBase
                 siteId,
                 cancellationToken));
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -71,11 +67,9 @@ public sealed class PettyCashAccountsController : ControllerBase
                 id,
                 cancellationToken));
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -92,11 +86,9 @@ public sealed class PettyCashAccountsController : ControllerBase
                 request,
                 cancellationToken));
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -115,11 +107,9 @@ public sealed class PettyCashAccountsController : ControllerBase
                 request,
                 cancellationToken));
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

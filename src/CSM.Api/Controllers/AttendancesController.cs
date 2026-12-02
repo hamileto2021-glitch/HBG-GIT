@@ -43,10 +43,9 @@ public sealed class AttendancesController : ControllerBase
 
             return Ok(attendances);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -66,10 +65,9 @@ public sealed class AttendancesController : ControllerBase
 
             return Ok(attendance);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -95,10 +93,9 @@ public sealed class AttendancesController : ControllerBase
                 },
                 attendance);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -120,10 +117,9 @@ public sealed class AttendancesController : ControllerBase
 
             return Ok(attendance);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -159,10 +155,9 @@ public sealed class AttendancesController : ControllerBase
 
             return Ok(attendance);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
     [Authorize(Policy = "HRM.Attendance.Override")]
@@ -183,10 +178,9 @@ public sealed class AttendancesController : ControllerBase
 
             return Ok(attendance);
         }
-        catch (AttendanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 }

@@ -7,9 +7,11 @@
 
 @inject IAttendanceService AttendanceService
 @inject IEmployeeService EmployeeService
+@inject CSM.Web.Services.CurrentSiteContext SiteContext
 @inject IProjectService ProjectService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Attendance Check-In</PageTitle>
 
@@ -55,7 +57,55 @@
                     </div>
                 }
 
+                @if (!_isEmployee && _scope is null)
+                {
+                    <h5 class="mb-3">Select Employee Scope</h5>
+                    <div class="d-flex gap-3 flex-wrap mb-4">
+                        <button class="btn btn-outline-primary"
+                                @onclick='() => SelectScopeAsync("Company")'>
+                            Company Employees
+                        </button>
+                        <button class="btn btn-outline-primary"
+                                @onclick='() => SelectScopeAsync("Site")'>
+                            Site Employees
+                        </button>
+                    </div>
+                }
+                else if (!_isEmployee)
+                {
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <strong>@(_scope == "Company" ? "Company Employees" : "Site Employees")</strong>
+                        <button class="btn btn-sm btn-outline-secondary"
+                                @onclick="ResetScope">
+                            Change Scope
+                        </button>
+                    </div>
+                }
+
+                @if (_isEmployee || _scope is not null)
+                {
                 <div class="row g-3">
+
+                    <div class="col-md-6">
+                        <label class="form-label">
+                            Construction Site
+                        </label>
+
+                        <select class="form-select" @bind="_constructionSiteId" @bind:after="LoadEmployeesForSelectedSiteAsync">
+
+                            <option value="">
+                                -- Select Site --
+                            </option>
+
+                            @foreach (var site in _sites)
+                            {
+                                <option value="@site.Id">
+                                    @site.SiteCode - @site.Name
+                                </option>
+                            }
+
+                        </select>
+                    </div>
 
                     <div class="col-md-6">
                         <label class="form-label">
@@ -90,28 +140,6 @@
                                 }
                             </select>
                         }
-                    </div>
-
-                    <div class="col-md-6">
-                        <label class="form-label">
-                            Construction Site
-                        </label>
-
-                        <select class="form-select"
-                                @bind="_constructionSiteId">
-
-                            <option value="">
-                                -- Select Site --
-                            </option>
-
-                            @foreach (var site in _sites)
-                            {
-                                <option value="@site.Id">
-                                    @site.SiteCode - @site.Name
-                                </option>
-                            }
-
-                        </select>
                     </div>
 
                     <div class="col-md-6">
@@ -190,6 +218,7 @@
 
                 </div>
 
+                }
             </div>
         </div>
     }
@@ -203,6 +232,7 @@
 
     private Guid? _employeeId;
     private Guid? _constructionSiteId;
+    private string? _scope;
 
     private DateTime _checkInLocal =
         DateTime.Now;
@@ -217,6 +247,59 @@
     private string? _error;
     private string? _success;
 
+    private async Task SelectScopeAsync(string scope)
+    {
+        _scope = scope;
+        _employeeId = null;
+        _constructionSiteId = null;
+        _employees.Clear();
+        _error = null;
+        _sites = await ProjectService.GetSitesAsync();
+
+        if (scope == "Company")
+        {
+            _employees = (await EmployeeService.GetEmployeesAsync(
+                status: "Active",
+                employeeScope: "Company")).ToList();
+        }
+    }
+
+    private async Task LoadEmployeesForSelectedSiteAsync()
+    {
+        _employeeId = null;
+
+        if (!_constructionSiteId.HasValue)
+        {
+            if (_scope == "Site")
+                _employees.Clear();
+
+            return;
+        }
+
+        if (_isEmployee)
+        {
+            _employees = (await EmployeeService.GetEmployeesAsync(
+                status: "Active")).ToList();
+        }
+        else if (_scope == "Site")
+        {
+            _employees = (await EmployeeService.GetEmployeesAsync(
+                status: "Active",
+                employeeScope: "Site",
+                siteId: _constructionSiteId)).ToList();
+        }
+    }
+
+    private void ResetScope()
+    {
+        _scope = null;
+        _constructionSiteId = null;
+        _employeeId = null;
+        _employees.Clear();
+        _sites.Clear();
+        _error = null;
+    }
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -225,12 +308,11 @@
             _isEmployee = userScope.Roles.Any(role =>
                 string.Equals(role, "Employee", StringComparison.OrdinalIgnoreCase));
 
-            _employees = (
-                await EmployeeService.GetEmployeesAsync("Active")
-            ).ToList();
-
             if (_isEmployee)
             {
+                _employees = (await EmployeeService.GetEmployeesAsync(
+                    status: "Active")).ToList();
+
                 if (_employees.Count != 1)
                 {
                     throw new InvalidOperationException(
@@ -239,10 +321,12 @@
 
                 _employeeId = _employees[0].Id;
                 _sites = await ProjectService.GetMyAssignedSitesAsync();
-            }
-            else
-            {
-                _sites = await ProjectService.GetSitesAsync();
+
+                if (SiteContext.SelectedSiteId.HasValue &&
+                    _sites.Any(site => site.Id == SiteContext.SelectedSiteId.Value))
+                    _constructionSiteId = SiteContext.SelectedSiteId;
+                else if (_sites.Count == 1)
+                    _constructionSiteId = _sites[0].Id;
             }
         }
         catch (Exception ex)
@@ -294,10 +378,18 @@
 
             _success = "Attendance check-in recorded successfully.";
 
+            UiNotifications.Show(
+                "Attendance check-in recorded successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
+
             _employeeId = _isEmployee
                 ? _employees[0].Id
                 : null;
-            _constructionSiteId = null;
+            if (_isEmployee)
+                _constructionSiteId = _sites.Count == 1 ? _sites[0].Id : null;
+            else if (_scope == "Company")
+                _constructionSiteId = null;
+
             _remarks = null;
             _checkInLocal = DateTime.Now;
             _source = "Manual";

@@ -1,3 +1,4 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Infrastructure;
 using CSM.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
@@ -164,6 +165,32 @@ app.Use(async (context, next) =>
     try
     {
         await next();
+    }
+    catch (ManagementException ex)
+    {
+        app.Logger.LogWarning(
+            "Request rejected ({ErrorType}): {Message}",
+            ex.ErrorType,
+            ex.Message);
+
+        if (context.Response.HasStarted)
+        {
+            throw;
+        }
+
+        context.Response.Clear();
+        context.Response.StatusCode = ex.ErrorType switch
+        {
+            ManagementErrorType.Validation => StatusCodes.Status400BadRequest,
+            ManagementErrorType.NotFound => StatusCodes.Status404NotFound,
+            ManagementErrorType.Forbidden => StatusCodes.Status403Forbidden,
+            ManagementErrorType.Conflict => StatusCodes.Status409Conflict,
+            _ => StatusCodes.Status500InternalServerError
+        };
+        context.Response.ContentType = "application/json";
+
+        await context.Response.WriteAsJsonAsync(
+            new { message = ex.Message });
     }
     catch (Exception ex)
     {

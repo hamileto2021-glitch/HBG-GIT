@@ -8,6 +8,7 @@
 @inject AuthService AuthService
 @inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
+@inject UiNotificationService UiNotifications
 
 <PageTitle>New Vendor</PageTitle>
 
@@ -180,7 +181,11 @@
         saving = false;
 
         if (success)
+        {
+            UiNotifications.Show("Vendor created successfully.", UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo("/vendors");
+        }
         else
             errorMessage = "Unable to save vendor.";
     }

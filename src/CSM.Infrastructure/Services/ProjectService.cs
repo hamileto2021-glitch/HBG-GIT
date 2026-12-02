@@ -38,7 +38,7 @@ if (!IsSuperAdmin(actor))
     if (!actor.CompanyId.HasValue)
     {
         throw new ProjectManagementException(
-            "Current user is not assigned to a company.");
+            "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     query = query.Where(
@@ -139,13 +139,13 @@ if (!IsSuperAdmin(actor))
         if (site is null)
         {
             throw new ProjectManagementException(
-                "Construction site was not found.");
+                "Construction site was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         if (!site.IsActive)
         {
             throw new ProjectManagementException(
-                "Cannot create a project for an inactive construction site.");
+                "Cannot create a project for an inactive construction site.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         if (!IsSuperAdmin(actor))
@@ -154,7 +154,7 @@ if (!IsSuperAdmin(actor))
                 actor.CompanyId.Value != site.CompanyId)
             {
                 throw new ProjectManagementException(
-                    "You cannot create a project for a site outside your company.");
+                    "You cannot create a project for a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             if (!HasRole(actor, AppRoles.CompanyAdmin))
@@ -171,7 +171,7 @@ if (!IsSuperAdmin(actor))
                 if (!hasSiteAccess)
                 {
                     throw new ProjectManagementException(
-                        "You are not assigned to this project's site.");
+                        "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
             }
         }
@@ -190,7 +190,7 @@ if (!IsSuperAdmin(actor))
         if (codeExists)
         {
             throw new ProjectManagementException(
-                "A project with this code already exists in the company.");
+                "A project with this code already exists in the company.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var project = new Project
@@ -348,7 +348,7 @@ if (!IsSuperAdmin(actor))
         if (user is null || !user.IsActive)
         {
             throw new ProjectManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         return user;
@@ -378,7 +378,7 @@ if (!IsSuperAdmin(actor))
                 x => x.Id == projectId,
                 cancellationToken)
             ?? throw new ProjectManagementException(
-                "Project was not found.");
+                "Project was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
 
@@ -404,7 +404,7 @@ private void EnsureProjectAccess(
         }
 
         throw new ProjectManagementException(
-            "You are not assigned to this project's site.");
+            "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     if (IsSuperAdmin(actor))
@@ -416,7 +416,7 @@ private void EnsureProjectAccess(
         actor.CompanyId.Value != project.CompanyId)
     {
         throw new ProjectManagementException(
-            "You cannot access a project outside your company.");
+            "You cannot access a project outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     if (HasRole(actor, AppRoles.CompanyAdmin))
@@ -437,7 +437,7 @@ private void EnsureProjectAccess(
     if (!hasSiteAccess)
     {
         throw new ProjectManagementException(
-            "You are not assigned to this project's site.");
+            "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 }
 
@@ -461,7 +461,7 @@ private void EnsureProjectAccess(
         if (phases.Count == 0)
         {
             throw new ProjectManagementException(
-                "The project cannot be completed because it has no project phases.");
+                "The project cannot be completed because it has no project phases.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var incompletePhases = phases
@@ -536,7 +536,7 @@ private void EnsureProjectAccess(
         }
 
         throw new ProjectManagementException(
-            "You are not authorized to create or modify projects.");
+            "You are not authorized to create or modify projects.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static void EnsureProjectRole(User actor)
@@ -550,7 +550,7 @@ private void EnsureProjectAccess(
         }
 
         throw new ProjectManagementException(
-            "You are not authorized to access projects.");
+            "You are not authorized to access projects.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static bool IsSuperAdmin(User user)
@@ -582,19 +582,19 @@ private void EnsureProjectAccess(
         if (string.IsNullOrWhiteSpace(projectCode))
         {
             throw new ProjectManagementException(
-                "Project code is required.");
+                "Project code is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new ProjectManagementException(
-                "Project name is required.");
+                "Project name is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (contractValue < 0)
         {
             throw new ProjectManagementException(
-                "Contract value cannot be negative.");
+                "Contract value cannot be negative.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (plannedStartDate.HasValue &&
@@ -603,7 +603,7 @@ private void EnsureProjectAccess(
             plannedStartDate.Value)
         {
             throw new ProjectManagementException(
-                "Planned end date cannot be earlier than planned start date.");
+                "Planned end date cannot be earlier than planned start date.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 

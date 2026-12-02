@@ -40,9 +40,9 @@ public sealed class LeavesController : ControllerBase
 
             return Ok(leaveRequests);
         }
-        catch (LeaveManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -62,9 +62,9 @@ public sealed class LeavesController : ControllerBase
 
             return Ok(leaveRequest);
         }
-        catch (LeaveManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -90,9 +90,9 @@ public sealed class LeavesController : ControllerBase
                 },
                 leaveRequest);
         }
-        catch (LeaveManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -114,9 +114,9 @@ public sealed class LeavesController : ControllerBase
 
             return Ok(leaveRequest);
         }
-        catch (LeaveManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -138,9 +138,9 @@ public sealed class LeavesController : ControllerBase
 
             return Ok(leaveRequest);
         }
-        catch (LeaveManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

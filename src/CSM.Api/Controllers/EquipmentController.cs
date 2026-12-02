@@ -40,12 +40,9 @@ public sealed class EquipmentController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -63,12 +60,9 @@ public sealed class EquipmentController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -93,12 +87,9 @@ public sealed class EquipmentController : ControllerBase
                 },
                 result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -119,12 +110,9 @@ public sealed class EquipmentController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

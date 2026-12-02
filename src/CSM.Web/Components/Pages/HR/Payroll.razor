@@ -313,7 +313,12 @@
         Navigation.NavigateTo($"/hr/payroll/site/{siteId}");
 
     private void CreatePayroll() =>
-        Navigation.NavigateTo("/hr/payroll/create");
+        Navigation.NavigateTo(
+            SiteId.HasValue
+                ? $"/hr/payroll/create?scope=site&siteId={SiteId.Value}"
+                : string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase)
+                    ? "/hr/payroll/create?scope=company"
+                    : "/hr/payroll/create");
 
     private void OpenPayroll(Guid payrollId)
     {

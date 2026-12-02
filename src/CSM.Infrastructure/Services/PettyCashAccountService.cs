@@ -47,7 +47,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             if (!actor.CompanyId.HasValue)
             {
                 throw new PettyCashManagementException(
-                    "The current user is not associated with a company.");
+                    "The current user is not associated with a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             var companyId = actor.CompanyId.Value;
@@ -98,7 +98,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new PettyCashManagementException(
-                "Construction site not found.");
+                "Construction site not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         if (IsSuperAdmin(actor))
         {
@@ -109,7 +109,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             if (site.CompanyId != actor.CompanyId)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.");
+                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
 
@@ -130,7 +130,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                     !activeSiteIds.Contains(siteId))
                 {
                     throw new PettyCashManagementException(
-                        "You are not assigned to this site's petty cash scope.");
+                        "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
             }
         }
@@ -167,7 +167,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 x => x.Id == accountId,
                 cancellationToken)
             ?? throw new PettyCashManagementException(
-                "Petty cash account not found.");
+                "Petty cash account not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         if (IsSuperAdmin(actor))
         {
@@ -177,7 +177,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
         if (account.CompanyId != actor.CompanyId)
         {
             throw new PettyCashManagementException(
-                "You are not authorized to access this petty cash account.");
+                "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (HasRole(actor, AppRoles.SiteManager))
@@ -185,7 +185,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             if (!account.ConstructionSiteId.HasValue)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.");
+                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             var hasSiteAccess = await _dbContext.UserSiteAccesses
@@ -200,7 +200,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             if (!hasSiteAccess)
             {
                 throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.");
+                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
@@ -228,7 +228,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                         !x.IsDeleted,
                     cancellationToken)
                 ?? throw new PettyCashManagementException(
-                    "Construction site not found.");
+                    "Construction site not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
             companyId = site.CompanyId;
 
@@ -241,7 +241,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (companyId != actor.CompanyId)
                 {
                     throw new PettyCashManagementException(
-                        "You are not authorized to access this petty cash account.");
+                        "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
 
                 if (HasRole(actor, AppRoles.SiteManager))
@@ -258,7 +258,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                     if (!hasSiteAccess)
                     {
                         throw new PettyCashManagementException(
-                            "You are not assigned to this site's petty cash scope.");
+                            "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                     }
                 }
             }
@@ -270,7 +270,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (!request.CompanyId.HasValue)
                 {
                     throw new PettyCashManagementException(
-                        "Select a company before creating a company-level petty cash account.");
+                        "Select a company before creating a company-level petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
                 }
 
                 var companyExists = await _dbContext.Companies
@@ -281,7 +281,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (!companyExists)
                 {
                     throw new PettyCashManagementException(
-                        "Selected company was not found.");
+                        "Selected company was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
                 }
 
                 companyId = request.CompanyId.Value;
@@ -291,13 +291,13 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (!actor.CompanyId.HasValue)
                 {
                     throw new PettyCashManagementException(
-                        "The current user is not associated with a company.");
+                        "The current user is not associated with a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
 
                 if (HasRole(actor, AppRoles.SiteManager))
                 {
                     throw new PettyCashManagementException(
-                        "Site Managers cannot create company-level petty cash accounts.");
+                        "Site Managers cannot create company-level petty cash accounts.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
 
                 companyId = actor.CompanyId.Value;
@@ -383,7 +383,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 x => x.Id == accountId,
                 cancellationToken)
             ?? throw new PettyCashManagementException(
-                "Petty cash account not found.");
+                "Petty cash account not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         if (IsSuperAdmin(actor))
         {
@@ -394,7 +394,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             if (account.CompanyId != actor.CompanyId)
             {
                 throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.");
+                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             if (HasRole(actor, AppRoles.SiteManager))
@@ -402,7 +402,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (!account.ConstructionSiteId.HasValue)
                 {
                     throw new PettyCashManagementException(
-                        "You are not authorized to access this petty cash account.");
+                        "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
 
                 var hasSiteAccess = await _dbContext.UserSiteAccesses
@@ -417,7 +417,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 if (!hasSiteAccess)
                 {
                     throw new PettyCashManagementException(
-                        "You are not assigned to this site's petty cash scope.");
+                        "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
             }
         }

@@ -39,7 +39,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
         if (!actor.CompanyId.HasValue)
         {
             throw new SiteManagementException(
-                "Current user is not assigned to a company.");
+                "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         var companyId = actor.CompanyId.Value;
@@ -107,13 +107,13 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         !actor.EmployeeId.HasValue)
     {
         throw new SiteManagementException(
-            "A linked employee account is required to view assigned sites.");
+            "A linked employee account is required to view assigned sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     if (!actor.CompanyId.HasValue)
     {
         throw new SiteManagementException(
-            "Current user is not assigned to a company.");
+            "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -173,14 +173,14 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         if (IsSuperAdmin(actor))
         {
             if (request.CompanyId == Guid.Empty)
-                throw new SiteManagementException("Company is required.");
+                throw new SiteManagementException("Company is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
 
             companyId = request.CompanyId;
         }
         else
         {
             if (actor.CompanyId is null)
-                throw new SiteManagementException("Your account is not assigned to a company.");
+                throw new SiteManagementException("Your account is not assigned to a company.", ManagementErrorType.Forbidden);
 
             companyId = actor.CompanyId.Value;
         }
@@ -198,10 +198,10 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
             .SingleOrDefaultAsync(x => x.Id == companyId, cancellationToken);
 
         if (company is null)
-            throw new SiteManagementException("Company was not found.");
+            throw new SiteManagementException("Company was not found.", ManagementErrorType.NotFound);
 
         if (!company.IsActive)
-            throw new SiteManagementException("Cannot create a site for an inactive company.");
+            throw new SiteManagementException("Cannot create a site for an inactive company.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
 
         var normalizedSiteCode = request.SiteCode.Trim().ToUpperInvariant();
 
@@ -213,7 +213,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
                 cancellationToken);
 
         if (siteCodeExists)
-            throw new SiteManagementException("A site with this code already exists in the company.");
+            throw new SiteManagementException("A site with this code already exists in the company.", ManagementErrorType.Conflict);
 
         await ValidateBusinessUnitAsync(
             companyId,
@@ -385,7 +385,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
             if (!actor.CompanyId.HasValue)
             {
                 throw new SiteManagementException(
-                    "Current user is not assigned to a company.");
+                    "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
             if (!HasRole(actor, AppRoles.CompanyAdmin) &&
@@ -393,7 +393,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
                 !HasRole(actor, AppRoles.HROfficer))
             {
                 throw new SiteManagementException(
-                    "You are not authorized to access site assignment options.");
+                    "You are not authorized to access site assignment options.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
@@ -433,7 +433,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         if (user is null || !user.IsActive)
         {
             throw new SiteManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         return user;
@@ -448,7 +448,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
                 x => x.Id == siteId,
                 cancellationToken)
             ?? throw new SiteManagementException(
-                "Construction site was not found.");
+                "Construction site was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private void EnsureSiteAccess(
@@ -466,7 +466,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
             actor.CompanyId.Value != site.CompanyId)
         {
             throw new SiteManagementException(
-                "You cannot access a site outside your company.");
+                "You cannot access a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         var activeAssignments = _dbContext.UserSiteAccesses
@@ -485,7 +485,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
             }
 
             throw new SiteManagementException(
-                "You are not assigned to this site.");
+                "You are not assigned to this site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (HasRole(actor, AppRoles.CompanyAdmin) ||
@@ -501,7 +501,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         if (!hasSiteAccess)
         {
             throw new SiteManagementException(
-                "You are not assigned to this site.");
+                "You are not assigned to this site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 
@@ -516,7 +516,7 @@ private static void EnsureCanCreate(User actor)
     }
 
     throw new SiteManagementException(
-        "Only Super Admins and Company Admins can create construction sites.");
+        "Only Super Admins and Company Admins can create construction sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
 }
 
 private void EnsureCanModify(
@@ -534,7 +534,7 @@ private void EnsureCanModify(
         actor.CompanyId.Value != site.CompanyId)
     {
         throw new SiteManagementException(
-            "You cannot modify a site outside your company.");
+            "You cannot modify a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     if (HasRole(actor, AppRoles.CompanyAdmin))
@@ -560,7 +560,7 @@ private void EnsureCanModify(
         }
 
         throw new SiteManagementException(
-            "You are not authorized to access construction sites.");
+            "You are not authorized to access construction sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static bool IsSuperAdmin(User user)
@@ -602,7 +602,7 @@ private void EnsureCanModify(
         if (!valid)
         {
             throw new SiteManagementException(
-                "The selected business unit does not belong to this company.");
+                "The selected business unit does not belong to this company.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 
@@ -618,13 +618,13 @@ private void EnsureCanModify(
         if (string.IsNullOrWhiteSpace(siteCode))
         {
             throw new SiteManagementException(
-                "Site code is required.");
+                "Site code is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (string.IsNullOrWhiteSpace(name))
         {
             throw new SiteManagementException(
-                "Site name is required.");
+                "Site name is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (latitude.HasValue &&
@@ -632,7 +632,7 @@ private void EnsureCanModify(
              latitude.Value > 90))
         {
             throw new SiteManagementException(
-                "Latitude must be between -90 and 90.");
+                "Latitude must be between -90 and 90.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (longitude.HasValue &&
@@ -640,27 +640,27 @@ private void EnsureCanModify(
              longitude.Value > 180))
         {
             throw new SiteManagementException(
-                "Longitude must be between -180 and 180.");
+                "Longitude must be between -180 and 180.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (latitude.HasValue != longitude.HasValue)
         {
             throw new SiteManagementException(
-                "Latitude and longitude must be provided together.");
+                "Latitude and longitude must be provided together.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (geofenceRadiusMeters.HasValue &&
             geofenceRadiusMeters.Value <= 0)
         {
             throw new SiteManagementException(
-                "Geofence radius must be greater than zero.");
+                "Geofence radius must be greater than zero.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (geofenceRadiusMeters.HasValue &&
             (!latitude.HasValue || !longitude.HasValue))
         {
             throw new SiteManagementException(
-                "A geofence requires latitude and longitude.");
+                "A geofence requires latitude and longitude.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (plannedStartDate.HasValue &&
@@ -669,7 +669,7 @@ private void EnsureCanModify(
             plannedStartDate.Value)
         {
             throw new SiteManagementException(
-                "Planned end date cannot be earlier than planned start date.");
+                "Planned end date cannot be earlier than planned start date.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 

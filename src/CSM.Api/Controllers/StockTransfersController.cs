@@ -48,12 +48,9 @@ public sealed class StockTransfersController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockTransferManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class PaymentManagementException : Exception
+public sealed class PaymentManagementException : ManagementException
 {
-    public PaymentManagementException(
-        string message)
-        : base(message)
+    public PaymentManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

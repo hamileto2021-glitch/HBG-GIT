@@ -35,9 +35,9 @@ public sealed class EquipmentFuelLogsController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -55,9 +55,9 @@ public sealed class EquipmentFuelLogsController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -79,9 +79,9 @@ public sealed class EquipmentFuelLogsController : ControllerBase
                 new { equipmentId = result.EquipmentId },
                 result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -101,9 +101,9 @@ public sealed class EquipmentFuelLogsController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

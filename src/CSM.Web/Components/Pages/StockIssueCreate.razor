@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-issues/create"
 @page "/stock-issues/create/{SiteId:guid}"
 
@@ -249,7 +250,11 @@ private async Task SaveIssue()
     saving = false;
 
     if (success)
+    {
+        UiNotifications.Show("Stock issue created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
         Navigation.NavigateTo($"/stock-issues/site/{model.SiteId}");
+    }
     else
         errorMessage = "Unable to create stock issue.";
 }

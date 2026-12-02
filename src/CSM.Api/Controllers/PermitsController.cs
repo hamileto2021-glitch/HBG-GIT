@@ -36,9 +36,9 @@ public sealed class PermitsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PermitManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -58,9 +58,9 @@ public sealed class PermitsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PermitManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -83,9 +83,9 @@ public sealed class PermitsController : ControllerBase
                 new { permitId = result.Id },
                 result);
         }
-        catch (PermitManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -107,9 +107,9 @@ public sealed class PermitsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PermitManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

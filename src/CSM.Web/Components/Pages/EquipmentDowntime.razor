@@ -8,6 +8,7 @@
 @inject IEquipmentService EquipmentService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Equipment Downtime</PageTitle>
 
@@ -451,6 +452,8 @@
                     EndedAtUtc = closeEndedAtUtc,
                     Resolution = closeResolution
                 });
+
+            UiNotifications.Show("Equipment downtime closed successfully.", CSM.Web.Services.UiNotificationType.Success);
 
             showCloseDialog = false;
 

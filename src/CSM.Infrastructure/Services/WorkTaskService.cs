@@ -109,12 +109,12 @@ public sealed class WorkTaskService : IWorkTaskService
                     x => x.Id == request.ProjectPhaseId.Value,
                     cancellationToken)
                 ?? throw new WorkTaskManagementException(
-                    "Project phase was not found.");
+                    "Project phase was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
             if (phase.ProjectId != project.Id)
             {
                 throw new WorkTaskManagementException(
-                    "The selected project phase does not belong to this project.");
+                    "The selected project phase does not belong to this project.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
             }
 
             if (phase.Status is
@@ -149,7 +149,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (numberExists)
         {
             throw new WorkTaskManagementException(
-                "A task with this task number already exists in the project.");
+                "A task with this task number already exists in the project.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var task = new WorkTask
@@ -372,14 +372,14 @@ public sealed class WorkTaskService : IWorkTaskService
             request.ProgressPercentage > 0m)
         {
             throw new WorkTaskManagementException(
-                "Start the task before recording progress.");
+                "Start the task before recording progress.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         if (request.ProgressPercentage < 0m ||
             request.ProgressPercentage >= 100m)
         {
             throw new WorkTaskManagementException(
-                "Task progress must be between 0 and less than 100. Complete the task to set progress to 100.");
+                "Task progress must be between 0 and less than 100. Complete the task to set progress to 100.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         task.ProgressPercentage =
@@ -410,7 +410,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (taskId == request.DependsOnTaskId)
         {
             throw new WorkTaskManagementException(
-                "A task cannot depend on itself.");
+                "A task cannot depend on itself.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         var task = await GetTaskAsync(
@@ -448,13 +448,13 @@ public sealed class WorkTaskService : IWorkTaskService
         if (dependsOnTask.ProjectId != task.ProjectId)
         {
             throw new WorkTaskManagementException(
-                "A task can only depend on another task in the same project.");
+                "A task can only depend on another task in the same project.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (dependsOnTask.CompanyId != task.CompanyId)
         {
             throw new WorkTaskManagementException(
-                "Dependency tasks must belong to the same company.");
+                "Dependency tasks must belong to the same company.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         var exists = await _dbContext.WorkTaskDependencies
@@ -467,7 +467,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (exists)
         {
             throw new WorkTaskManagementException(
-                "This task dependency already exists.");
+                "This task dependency already exists.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var createsCycle = await WouldCreateCycleAsync(
@@ -478,7 +478,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (createsCycle)
         {
             throw new WorkTaskManagementException(
-                "This dependency would create a circular task dependency.");
+                "This dependency would create a circular task dependency.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var dependency = new WorkTaskDependency
@@ -543,7 +543,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (dependency is null)
         {
             throw new WorkTaskManagementException(
-                "Task dependency was not found.");
+                "Task dependency was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         _dbContext.WorkTaskDependencies.Remove(dependency);
@@ -573,7 +573,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (user is null || !user.IsActive)
         {
             throw new WorkTaskManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         return user;
@@ -588,7 +588,7 @@ public sealed class WorkTaskService : IWorkTaskService
                 x => x.Id == projectId,
                 cancellationToken)
             ?? throw new WorkTaskManagementException(
-                "Project was not found.");
+                "Project was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private async Task<WorkTask> GetTaskAsync(
@@ -601,7 +601,7 @@ public sealed class WorkTaskService : IWorkTaskService
                 x => x.Id == taskId,
                 cancellationToken)
             ?? throw new WorkTaskManagementException(
-                "Work task was not found.");
+                "Work task was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private async Task ValidatePhaseAsync(
@@ -618,13 +618,13 @@ public sealed class WorkTaskService : IWorkTaskService
         if (phase is null)
         {
             throw new WorkTaskManagementException(
-                "Project phase was not found.");
+                "Project phase was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         if (phase.ProjectId != projectId)
         {
             throw new WorkTaskManagementException(
-                "The selected project phase does not belong to this project.");
+                "The selected project phase does not belong to this project.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 
@@ -643,20 +643,20 @@ public sealed class WorkTaskService : IWorkTaskService
         if (milestone is null)
         {
             throw new WorkTaskManagementException(
-                "Milestone was not found.");
+                "Milestone was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         if (milestone.ProjectId != projectId)
         {
             throw new WorkTaskManagementException(
-                "The selected milestone does not belong to this project.");
+                "The selected milestone does not belong to this project.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (milestone.ProjectPhaseId.HasValue &&
             milestone.ProjectPhaseId != phaseId)
         {
             throw new WorkTaskManagementException(
-                "The selected milestone does not belong to the selected project phase.");
+                "The selected milestone does not belong to the selected project phase.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 
@@ -918,7 +918,7 @@ public sealed class WorkTaskService : IWorkTaskService
                 x => x.Id == taskId,
                 cancellationToken)
             ?? throw new WorkTaskManagementException(
-                "Work task was not found.");
+                "Work task was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         return Map(task);
     }
@@ -939,7 +939,7 @@ public sealed class WorkTaskService : IWorkTaskService
             actor.CompanyId.Value != project.CompanyId)
         {
             throw new WorkTaskManagementException(
-                "You cannot access a project outside your company.");
+                "You cannot access a project outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
@@ -950,7 +950,7 @@ public sealed class WorkTaskService : IWorkTaskService
                 cancellationToken))
         {
             throw new WorkTaskManagementException(
-                "You are not assigned to this project's site.");
+                "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 
@@ -970,7 +970,7 @@ public sealed class WorkTaskService : IWorkTaskService
             actor.CompanyId.Value != task.CompanyId)
         {
             throw new WorkTaskManagementException(
-                "You cannot access a task outside your company.");
+                "You cannot access a task outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (HasRole(actor, AppRoles.CompanyAdmin))
@@ -990,7 +990,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (!projectSiteId.HasValue)
         {
             throw new WorkTaskManagementException(
-                "The task's project was not found.");
+                "The task's project was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         var hasSiteAccess = await _dbContext.UserSiteAccesses
@@ -1005,7 +1005,7 @@ public sealed class WorkTaskService : IWorkTaskService
         if (!hasSiteAccess)
         {
             throw new WorkTaskManagementException(
-                "You are not assigned to this task's project site.");
+                "You are not assigned to this task's project site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
     private static void EnsureCanModify(User actor)
@@ -1022,7 +1022,7 @@ public sealed class WorkTaskService : IWorkTaskService
         }
 
         throw new WorkTaskManagementException(
-            "You are not authorized to create or modify work tasks.");
+            "You are not authorized to create or modify work tasks.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static void EnsureProjectRole(User actor)
@@ -1035,7 +1035,7 @@ public sealed class WorkTaskService : IWorkTaskService
         }
 
         throw new WorkTaskManagementException(
-            "You are not authorized to access work tasks.");
+            "You are not authorized to access work tasks.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static void EnsureProjectCanBeModified(
@@ -1093,13 +1093,13 @@ public sealed class WorkTaskService : IWorkTaskService
         if (string.IsNullOrWhiteSpace(taskNumber))
         {
             throw new WorkTaskManagementException(
-                "Task number is required.");
+                "Task number is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (string.IsNullOrWhiteSpace(title))
         {
             throw new WorkTaskManagementException(
-                "Task title is required.");
+                "Task title is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (plannedStartDate.HasValue &&
@@ -1107,13 +1107,13 @@ public sealed class WorkTaskService : IWorkTaskService
             plannedEndDate.Value < plannedStartDate.Value)
         {
             throw new WorkTaskManagementException(
-                "Planned end date cannot be earlier than planned start date.");
+                "Planned end date cannot be earlier than planned start date.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (!Enum.IsDefined(priority))
         {
             throw new WorkTaskManagementException(
-                "Invalid task priority.");
+                "Invalid task priority.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 

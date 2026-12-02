@@ -36,12 +36,6 @@
             <div class="mt-2">Loading document...</div>
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(_errorMessage))
-    {
-        <div class="alert alert-danger">
-            @_errorMessage
-        </div>
-    }
     else
     {
         <EditForm Model="_request" OnValidSubmit="Save">
@@ -213,7 +207,7 @@
             </div>
         </EditForm>
     }
-    @if (!_loading && string.IsNullOrWhiteSpace(_errorMessage))
+    @if (!_loading)
     {
         <div class="card shadow-sm mt-4">
             <div class="card-body">
@@ -278,7 +272,7 @@
         </div>
     }
 
-    @if (!_loading && string.IsNullOrWhiteSpace(_errorMessage))
+    @if (!_loading)
     {
         <div class="card shadow-sm mt-4">
             <div class="card-body">

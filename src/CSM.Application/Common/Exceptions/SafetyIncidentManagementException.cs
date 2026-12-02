@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class SafetyIncidentManagementException : Exception
+public sealed class SafetyIncidentManagementException : ManagementException
 {
-    public SafetyIncidentManagementException(
-        string message)
-        : base(message)
+    public SafetyIncidentManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

@@ -43,12 +43,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -68,12 +65,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -99,12 +93,9 @@ public sealed class MaterialRequestsController : ControllerBase
                 },
                 result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -123,9 +114,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -147,12 +138,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -172,12 +160,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -199,12 +184,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -226,12 +208,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -253,12 +232,9 @@ public sealed class MaterialRequestsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialRequestManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

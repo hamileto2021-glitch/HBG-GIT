@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/invoices/{Id:guid}/edit"
 @page "/finance/sites/{SiteId:guid}/invoices/{Id:guid}/edit"
 
@@ -247,6 +248,7 @@ else
         try
         {
             var data = await FinanceService.GetInvoiceAsync(Id);
+            UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
             if (data is null)
             {
@@ -369,6 +371,7 @@ else
             }
 
             await FinanceService.UpdateInvoiceAsync(Id, _invoice);
+            UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
             if (SiteId.HasValue)
                 Navigation.NavigateTo($"/finance/sites/{SiteId.Value}/invoices/{Id}");

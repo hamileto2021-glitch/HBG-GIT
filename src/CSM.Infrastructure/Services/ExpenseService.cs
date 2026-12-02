@@ -100,7 +100,7 @@ public sealed class ExpenseService : IExpenseService
              companyId != GetActorCompanyId(actor)))
         {
             throw new ExpenseManagementException(
-                "Construction site was not found or does not belong to the current company.");
+                "Construction site was not found or does not belong to the current company.", ManagementErrorType.NotFound);
         }
 
         var expenses = await _dbContext.Expenses
@@ -178,12 +178,12 @@ public sealed class ExpenseService : IExpenseService
 
                 if (companyId == Guid.Empty)
                     throw new ExpenseManagementException(
-                        "The selected construction site was not found.");
+                        "The selected construction site was not found.", ManagementErrorType.NotFound);
 
                 if (request.CompanyId.HasValue &&
                     request.CompanyId.Value != companyId)
                     throw new ExpenseManagementException(
-                        "The selected site does not belong to the selected company.");
+                        "The selected site does not belong to the selected company.", ManagementErrorType.NotFound);
             }
             else
             {
@@ -201,7 +201,7 @@ public sealed class ExpenseService : IExpenseService
 
                 if (!companyExists)
                     throw new ExpenseManagementException(
-                        "The selected company was not found or is inactive.");
+                        "The selected company was not found or is inactive.", ManagementErrorType.NotFound);
             }
         }
         else
@@ -528,7 +528,7 @@ public sealed class ExpenseService : IExpenseService
                 x => x.Id == currentUserId && x.IsActive && !x.IsDeleted,
                 cancellationToken)
             ?? throw new ExpenseManagementException(
-                "Authenticated user was not found.");
+                "Authenticated user was not found.", ManagementErrorType.NotFound);
     }
 
     private static void EnsureCanRead(User actor)
@@ -542,7 +542,7 @@ public sealed class ExpenseService : IExpenseService
         }
 
         throw new ExpenseManagementException(
-            "You are not authorized to view expenses.");
+            "You are not authorized to view expenses.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCanModify(User actor)
@@ -556,7 +556,7 @@ public sealed class ExpenseService : IExpenseService
         }
 
         throw new ExpenseManagementException(
-            "You are not authorized to manage expenses.");
+            "You are not authorized to manage expenses.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCanSubmit(User actor)
@@ -570,7 +570,7 @@ public sealed class ExpenseService : IExpenseService
         }
 
         throw new ExpenseManagementException(
-            "You are not authorized to submit expenses.");
+            "You are not authorized to submit expenses.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(
@@ -586,7 +586,7 @@ public sealed class ExpenseService : IExpenseService
             actor.CompanyId.Value != companyId)
         {
             throw new ExpenseManagementException(
-                "You are not authorized to access this expense.");
+                "You are not authorized to access this expense.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -611,7 +611,7 @@ public sealed class ExpenseService : IExpenseService
             !UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             throw new ExpenseManagementException(
-                "You have no active site assignments.");
+                "You have no active site assignments.", ManagementErrorType.Forbidden);
         }
 
         if (!siteId.HasValue)
@@ -619,7 +619,7 @@ public sealed class ExpenseService : IExpenseService
             if (assignedSiteIds.Count > 0)
             {
                 throw new ExpenseManagementException(
-                    "Company-level expenses are outside your assigned site scope.");
+                    "Company-level expenses are outside your assigned site scope.", ManagementErrorType.Forbidden);
             }
 
             return;
@@ -629,7 +629,7 @@ public sealed class ExpenseService : IExpenseService
             !assignedSiteIds.Contains(siteId.Value))
         {
             throw new ExpenseManagementException(
-                "You are not assigned to this site's expense scope.");
+                "You are not assigned to this site's expense scope.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -641,7 +641,7 @@ public sealed class ExpenseService : IExpenseService
         if (!actor.CompanyId.HasValue)
         {
             throw new ExpenseManagementException(
-                "Current user is not assigned to a company.");
+                "Current user is not assigned to a company.", ManagementErrorType.Forbidden);
         }
 
         return actor.CompanyId.Value;
@@ -658,7 +658,7 @@ public sealed class ExpenseService : IExpenseService
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new ExpenseManagementException(
-                "Expense was not found.");
+                "Expense was not found.", ManagementErrorType.NotFound);
     }
 
     private async Task EnsureReferencesBelongToCompanyAsync(
@@ -688,7 +688,7 @@ public sealed class ExpenseService : IExpenseService
             if (!siteExists)
             {
                 throw new ExpenseManagementException(
-                    "Construction site was not found or does not belong to the current company.");
+                    "Construction site was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
 
@@ -703,7 +703,7 @@ public sealed class ExpenseService : IExpenseService
         if (!costCodeExists)
         {
             throw new ExpenseManagementException(
-                "Cost code was not found or does not belong to the current company.");
+                "Cost code was not found or does not belong to the current company.", ManagementErrorType.NotFound);
         }
 
         if (projectId.HasValue)
@@ -726,7 +726,7 @@ public sealed class ExpenseService : IExpenseService
             if (!projectExists)
             {
                 throw new ExpenseManagementException(
-                    "Project was not found, does not belong to the selected construction site, or does not belong to the current company.");
+                    "Project was not found, does not belong to the selected construction site, or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
 
@@ -743,7 +743,7 @@ public sealed class ExpenseService : IExpenseService
             if (!vendorExists)
             {
                 throw new ExpenseManagementException(
-                    "Vendor was not found or does not belong to the current company.");
+                    "Vendor was not found or does not belong to the current company.", ManagementErrorType.NotFound);
             }
         }
     }
@@ -755,7 +755,7 @@ public sealed class ExpenseService : IExpenseService
             expense.Status != ExpenseStatus.Rejected)
         {
             throw new ExpenseManagementException(
-                $"Expense cannot be modified when status is {expense.Status}.");
+                $"Expense cannot be modified when status is {expense.Status}.", ManagementErrorType.Conflict);
         }
     }
 
@@ -795,7 +795,7 @@ public sealed class ExpenseService : IExpenseService
         if (!valid)
         {
             throw new ExpenseManagementException(
-                $"Invalid expense status transition: {currentStatus} -> {requestedStatus}.");
+                $"Invalid expense status transition: {currentStatus} -> {requestedStatus}.", ManagementErrorType.Conflict);
         }
     }
 

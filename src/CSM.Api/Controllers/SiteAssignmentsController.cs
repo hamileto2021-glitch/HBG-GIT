@@ -39,9 +39,9 @@ public sealed class SiteAssignmentsController : ControllerBase
 
             return Ok(assignments);
         }
-        catch (SiteAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -61,9 +61,9 @@ public sealed class SiteAssignmentsController : ControllerBase
 
             return Ok(assignment);
         }
-        catch (SiteAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -89,9 +89,9 @@ public sealed class SiteAssignmentsController : ControllerBase
                 },
                 assignment);
         }
-        catch (SiteAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -113,9 +113,9 @@ public sealed class SiteAssignmentsController : ControllerBase
 
             return Ok(assignment);
         }
-        catch (SiteAssignmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class StockMovementManagementException : Exception
+public sealed class StockMovementManagementException : ManagementException
 {
-    public StockMovementManagementException(
-        string message)
-        : base(message)
+    public StockMovementManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

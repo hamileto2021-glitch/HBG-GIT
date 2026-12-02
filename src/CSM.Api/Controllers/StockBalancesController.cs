@@ -40,12 +40,9 @@ public sealed class StockBalancesController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockBalanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -65,12 +62,9 @@ public sealed class StockBalancesController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockBalanceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

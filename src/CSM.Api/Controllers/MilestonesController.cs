@@ -36,9 +36,9 @@ public sealed class MilestonesController : ControllerBase
 
             return Ok(milestones);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -56,9 +56,9 @@ public sealed class MilestonesController : ControllerBase
 
             return Ok(milestone);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -79,9 +79,9 @@ public sealed class MilestonesController : ControllerBase
                 new { milestoneId = milestone.Id },
                 milestone);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -101,9 +101,9 @@ public sealed class MilestonesController : ControllerBase
 
             return Ok(milestone);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -121,9 +121,9 @@ public sealed class MilestonesController : ControllerBase
 
             return Ok(milestone);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -141,9 +141,9 @@ public sealed class MilestonesController : ControllerBase
 
             return Ok(milestone);
         }
-        catch (MilestoneManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

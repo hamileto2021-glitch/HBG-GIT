@@ -35,11 +35,9 @@ public sealed class PettyCashTransactionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -58,11 +56,9 @@ public sealed class PettyCashTransactionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -82,11 +78,9 @@ public sealed class PettyCashTransactionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (PettyCashManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

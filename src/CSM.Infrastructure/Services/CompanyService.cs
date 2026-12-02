@@ -156,7 +156,7 @@ public sealed class CompanyService : ICompanyService
                 x => x.Id == companyId,
                 cancellationToken)
             ?? throw new CompanyManagementException(
-                "Company was not found.");
+                "Company was not found.", ManagementErrorType.NotFound);
     }
 
     private static void Validate(

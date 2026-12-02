@@ -7,13 +7,18 @@ namespace CSM.Web.Services;
 
 public sealed class InventoryService : IInventoryService
 {
-    private readonly HttpClient _http;
+    private readonly IHttpClientFactory _factory;
     private readonly IAuthService _authService;
+    private readonly UiNotificationService _notifications;
 
-    public InventoryService(HttpClient http, IAuthService authService)
+    public InventoryService(
+        IHttpClientFactory factory,
+        IAuthService authService,
+        UiNotificationService notifications)
     {
-        _http = http;
+        _factory = factory;
         _authService = authService;
+        _notifications = notifications;
     }
 
     public async Task<List<CSM.Web.Models.Procurement.StockBalanceResponse>>
@@ -21,7 +26,8 @@ public sealed class InventoryService : IInventoryService
             Guid? constructionSiteId = null,
             Guid? materialId = null)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
         var url = "StockBalances";
 
         var query = new List<string>();
@@ -35,7 +41,7 @@ public sealed class InventoryService : IInventoryService
         if (query.Count > 0)
             url += "?" + string.Join("&", query);
 
-        var response = await _http.GetAsync(url);
+        var response = await http.GetAsync(url);
 
         var json = await response.Content.ReadAsStringAsync();
 
@@ -68,7 +74,8 @@ public sealed class InventoryService : IInventoryService
         Guid? constructionSiteId = null,
         Guid? materialId = null)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
         var url = "StockMovements";
 
@@ -83,7 +90,7 @@ public sealed class InventoryService : IInventoryService
         if (query.Count > 0)
             url += "?" + string.Join("&", query);
 
-        var response = await _http.GetAsync(url);
+        var response = await http.GetAsync(url);
 
         response.EnsureSuccessStatusCode();
 
@@ -100,9 +107,10 @@ public sealed class InventoryService : IInventoryService
 
     public async Task<StockMovementResponse?> GetStockMovementAsync(Guid id)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<StockMovementResponse>(
+        return await http.GetFromJsonAsync<StockMovementResponse>(
             $"StockMovements/{id}",
             new JsonSerializerOptions
             {
@@ -118,9 +126,10 @@ public sealed class InventoryService : IInventoryService
 
     public async Task<bool> CreateStockTransferAsync(StockTransferCreateRequest request)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        var response = await _http.PostAsJsonAsync("StockTransfers", request);
+        var response = await http.PostAsJsonAsync("StockTransfers", request);
 
         var body = await response.Content.ReadAsStringAsync();
 
@@ -132,18 +141,20 @@ public sealed class InventoryService : IInventoryService
 
     public async Task<List<StockTransferResponse>> GetStockTransfersAsync()
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<List<StockTransferResponse>>(
+        return await http.GetFromJsonAsync<List<StockTransferResponse>>(
             "StockTransfers") ?? [];
     }
 
     public async Task<bool> CreateStockAdjustmentAsync(
         StockAdjustmentCreateRequest request)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        var response = await _http.PostAsJsonAsync(
+        var response = await http.PostAsJsonAsync(
             "StockAdjustments",
             request);
 
@@ -157,26 +168,29 @@ public sealed class InventoryService : IInventoryService
 
     public async Task<List<StockAdjustmentResponse>> GetStockAdjustmentsAsync()
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<List<StockAdjustmentResponse>>(
+        return await http.GetFromJsonAsync<List<StockAdjustmentResponse>>(
             "StockAdjustments") ?? [];
     }
 
     public async Task<List<StockIssueResponse>> GetStockIssuesAsync()
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<List<StockIssueResponse>>(
+        return await http.GetFromJsonAsync<List<StockIssueResponse>>(
             "StockIssues") ?? [];
     }
 
     public async Task<bool> CreateStockIssueAsync(
         CreateStockIssueRequest request)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        var response = await _http.PostAsJsonAsync(
+        var response = await http.PostAsJsonAsync(
             "StockIssues",
             request);
 
@@ -191,11 +205,12 @@ public sealed class InventoryService : IInventoryService
     public async Task<bool> CreateDailyMaterialUsageAsync(
         CreateDailyMaterialUsageRequest request)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
         Console.WriteLine($"DMU REQUEST: {System.Text.Json.JsonSerializer.Serialize(request)}");
 
-        var response = await _http.PostAsJsonAsync(
+        var response = await http.PostAsJsonAsync(
             "DailyMaterialUsages",
             request);
 
@@ -208,26 +223,29 @@ public sealed class InventoryService : IInventoryService
     }
     public async Task<List<DailyMaterialUsageResponse>> GetDailyMaterialUsageAsync()
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<List<DailyMaterialUsageResponse>>(
+        return await http.GetFromJsonAsync<List<DailyMaterialUsageResponse>>(
             "DailyMaterialUsages") ?? [];
     }
 
     public async Task<List<StockReturnResponse>> GetStockReturnsAsync()
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        return await _http.GetFromJsonAsync<List<StockReturnResponse>>(
+        return await http.GetFromJsonAsync<List<StockReturnResponse>>(
             "StockReturns") ?? [];
     }
 
     public async Task<bool> CreateStockReturnAsync(
         CreateStockReturnRequest request)
     {
-        await _authService.ApplyAuthenticationAsync(_http);
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
 
-        var response = await _http.PostAsJsonAsync(
+        var response = await http.PostAsJsonAsync(
             "StockReturns",
             request);
 
@@ -238,6 +256,30 @@ public sealed class InventoryService : IInventoryService
 
         Console.WriteLine(
             $"Stock Return API RESPONSE: {body}");
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var message = $"Stock return failed: {(int)response.StatusCode} {response.StatusCode}.";
+
+            try
+            {
+                using var document = JsonDocument.Parse(body);
+
+                if (document.RootElement.TryGetProperty("message", out var value) &&
+                    value.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(value.GetString()))
+                {
+                    message = value.GetString()!;
+                }
+            }
+            catch (JsonException)
+            {
+                if (!string.IsNullOrWhiteSpace(body) && body.Length <= 1000)
+                    message = body;
+            }
+
+            _notifications.Show(message, UiNotificationType.Error);
+        }
 
         return response.IsSuccessStatusCode;
     }

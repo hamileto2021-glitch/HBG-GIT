@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class BudgetLineManagementException : Exception
+public sealed class BudgetLineManagementException : ManagementException
 {
-    public BudgetLineManagementException(
-        string message)
-        : base(message)
+    public BudgetLineManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

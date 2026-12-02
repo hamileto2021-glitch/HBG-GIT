@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject IAuthService AuthService
 @inject CompanyWebService CompanyWebService
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Create Employee</PageTitle>
 
@@ -315,6 +316,8 @@
 
             await EmployeeService.CreateEmployeeAsync(_model);
 
+            UiNotifications.Show("Employee created successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo(
                 !string.IsNullOrWhiteSpace(ReturnUrl)
                     ? ReturnUrl

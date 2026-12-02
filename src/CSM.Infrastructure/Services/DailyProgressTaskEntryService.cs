@@ -31,7 +31,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .FirstOrDefaultAsync(
                 x => x.Id == request.DailyProgressLogId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Daily log not found.");
+            ?? throw new DailyProgressLogManagementException("Daily log not found.", ManagementErrorType.NotFound);
 
         var task = await _db.WorkTasks
             .Include(x => x.Project)
@@ -40,7 +40,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .FirstOrDefaultAsync(
                 x => x.Id == request.WorkTaskId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task not found.");
+            ?? throw new DailyProgressLogManagementException("Task not found.", ManagementErrorType.NotFound);
 
         if (task.CompanyId != log.CompanyId ||
             task.ProjectId != log.ProjectId)
@@ -119,7 +119,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .SingleOrDefaultAsync(
                 x => x.Id == request.DailyProgressTaskEntryId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task entry not found.");
+            ?? throw new DailyProgressLogManagementException("Task entry not found.", ManagementErrorType.NotFound);
 
         await EnsureProjectAccessAsync(
             actor,
@@ -165,7 +165,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .SingleOrDefaultAsync(
                 x => x.Id == dailyProgressLogId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Daily log not found.");
+            ?? throw new DailyProgressLogManagementException("Daily log not found.", ManagementErrorType.NotFound);
 
         await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
 
@@ -200,7 +200,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .SingleOrDefaultAsync(
                 x => x.Id == taskEntryId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task entry not found.");
+            ?? throw new DailyProgressLogManagementException("Task entry not found.", ManagementErrorType.NotFound);
 
         await EnsureProjectAccessAsync(
             actor,

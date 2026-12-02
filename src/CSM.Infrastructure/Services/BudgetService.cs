@@ -161,7 +161,7 @@ public sealed class BudgetService : IBudgetService
             if (hasActiveSiteAssignment && !IsSuperAdmin(actor))
             {
                 throw new BudgetManagementException(
-                    "You are not authorized to access this budget.");
+                    "You are not authorized to access this budget.", ManagementErrorType.Forbidden);
             }
         }
 
@@ -208,7 +208,7 @@ public sealed class BudgetService : IBudgetService
             if (!selectedCompanyId.HasValue)
             {
                 throw new BudgetManagementException(
-                    "The selected construction site was not found or is inactive.");
+                    "The selected construction site was not found or is inactive.", ManagementErrorType.NotFound);
             }
 
             companyId = selectedCompanyId.Value;
@@ -487,7 +487,7 @@ public sealed class BudgetService : IBudgetService
         if (!hasPermission)
         {
             throw new BudgetManagementException(
-                "You are not authorized to view budgets.");
+                "You are not authorized to view budgets.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -503,7 +503,7 @@ public sealed class BudgetService : IBudgetService
         if (!hasPermission)
         {
             throw new BudgetManagementException(
-                "You are not authorized to manage budgets.");
+                "You are not authorized to manage budgets.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -520,7 +520,7 @@ public sealed class BudgetService : IBudgetService
             actor.CompanyId.Value != companyId)
         {
             throw new BudgetManagementException(
-                "You are not authorized to access this budget.");
+                "You are not authorized to access this budget.", ManagementErrorType.Forbidden);
         }
     }
 
@@ -529,7 +529,7 @@ public sealed class BudgetService : IBudgetService
         if (!actor.CompanyId.HasValue)
         {
             throw new BudgetManagementException(
-                "Current user is not assigned to a company.");
+                "Current user is not assigned to a company.", ManagementErrorType.Forbidden);
         }
 
         return actor.CompanyId.Value;
@@ -549,7 +549,7 @@ public sealed class BudgetService : IBudgetService
 
         if (budget is null)
         {
-            throw new BudgetManagementException("Budget not found.");
+            throw new BudgetManagementException("Budget not found.", ManagementErrorType.NotFound);
         }
 
         return budget;
@@ -570,7 +570,7 @@ public sealed class BudgetService : IBudgetService
         if (budget is null)
         {
             throw new BudgetManagementException(
-                "Budget not found.");
+                "Budget not found.", ManagementErrorType.NotFound);
         }
 
         return budget;
@@ -599,7 +599,7 @@ public sealed class BudgetService : IBudgetService
         if (!siteExists)
         {
             throw new BudgetManagementException(
-                "The selected construction site is invalid or inaccessible.");
+                "The selected construction site is invalid or inaccessible.", ManagementErrorType.NotFound);
         }
 
         var activeSiteIds = await _dbContext.UserSiteAccesses
@@ -617,7 +617,7 @@ public sealed class BudgetService : IBudgetService
             !activeSiteIds.Contains(siteId.Value))
         {
             throw new BudgetManagementException(
-                "You are not assigned to this site's budget scope.");
+                "You are not assigned to this site's budget scope.", ManagementErrorType.Forbidden);
         }
     }
     private async Task EnsureProjectAccess(
@@ -643,7 +643,7 @@ public sealed class BudgetService : IBudgetService
         if (!exists)
         {
             throw new BudgetManagementException(
-                "The selected project is invalid, inaccessible, or belongs to another construction site.");
+                "The selected project is invalid, inaccessible, or belongs to another construction site.", ManagementErrorType.NotFound);
         }
     }
 
@@ -653,7 +653,7 @@ public sealed class BudgetService : IBudgetService
             budget.Status != BudgetStatus.PendingApproval)
         {
             throw new BudgetManagementException(
-                "Only Draft or PendingApproval budgets can be edited.");
+                "Only Draft or PendingApproval budgets can be edited.", ManagementErrorType.Conflict);
         }
     }
 
@@ -664,7 +664,7 @@ public sealed class BudgetService : IBudgetService
         if (current == next)
         {
             throw new BudgetManagementException(
-                $"Budget is already in {next} status.");
+                $"Budget is already in {next} status.", ManagementErrorType.Conflict);
         }
 
         var valid = current switch
@@ -697,7 +697,7 @@ public sealed class BudgetService : IBudgetService
         if (!valid)
         {
             throw new BudgetManagementException(
-                $"Invalid budget status transition from {current} to {next}.");
+                $"Invalid budget status transition from {current} to {next}.", ManagementErrorType.Conflict);
         }
     }
 

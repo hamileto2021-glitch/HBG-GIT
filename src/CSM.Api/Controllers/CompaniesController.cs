@@ -36,9 +36,9 @@ public sealed class CompaniesController : ControllerBase
 
             return Ok(companies);
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -66,9 +66,9 @@ public sealed class CompaniesController : ControllerBase
 
             return Ok(company);
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -89,9 +89,9 @@ public sealed class CompaniesController : ControllerBase
                 new { companyId = company.Id },
                 company);
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -111,9 +111,9 @@ public sealed class CompaniesController : ControllerBase
 
             return Ok(company);
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -131,9 +131,9 @@ public sealed class CompaniesController : ControllerBase
 
             return NoContent();
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -151,9 +151,9 @@ public sealed class CompaniesController : ControllerBase
 
             return NoContent();
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 }

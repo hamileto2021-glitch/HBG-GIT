@@ -36,9 +36,9 @@ public sealed class DocumentVersionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -59,9 +59,9 @@ public sealed class DocumentVersionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,9 +86,9 @@ public sealed class DocumentVersionsController : ControllerBase
                 result.FileName,
                 enableRangeProcessing: true);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

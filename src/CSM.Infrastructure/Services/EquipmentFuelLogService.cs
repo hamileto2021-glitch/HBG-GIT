@@ -155,7 +155,7 @@ public class EquipmentFuelLogService
         var log = await query.SingleOrDefaultAsync(
             x => x.Id == fuelLogId,
             cancellationToken)
-            ?? throw new EquipmentManagementException("Fuel log was not found.");
+            ?? throw new EquipmentManagementException("Fuel log was not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, log.CompanyId);
 
@@ -203,7 +203,7 @@ public class EquipmentFuelLogService
         var log = await query.SingleOrDefaultAsync(
             x => x.Id == fuelLogId,
             cancellationToken)
-            ?? throw new EquipmentManagementException("Fuel log was not found.");
+            ?? throw new EquipmentManagementException("Fuel log was not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, log.CompanyId);
 

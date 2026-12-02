@@ -174,7 +174,7 @@ public sealed class StockIssueService : IStockIssueService
         }
 
         var movement = await query.SingleOrDefaultAsync(cancellationToken)
-            ?? throw new StockIssueManagementException("Stock issue was not found.");
+            ?? throw new StockIssueManagementException("Stock issue was not found.", ManagementErrorType.NotFound);
 
         await EnsureSiteAccessAsync(
             actor,

@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/payments"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -151,6 +152,7 @@ else
             }
 
             var items = await FinanceService.GetPaymentsAsync();
+            UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
             _payments.Clear();
             _payments.AddRange(items);
         }

@@ -47,9 +47,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(projects);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -68,11 +68,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(project);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -94,11 +92,9 @@ public sealed class ProjectsController : ControllerBase
                 new { projectId = project.Id },
                 project);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -119,11 +115,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(project);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -144,11 +138,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(project);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -181,11 +173,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ProjectManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -206,11 +196,9 @@ public sealed class ProjectsController : ControllerBase
 
             return Ok(tasks);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -243,11 +231,9 @@ public sealed class ProjectsController : ControllerBase
 
             return CreatedAtAction(nameof(GetWorkTasks), new { projectId }, task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

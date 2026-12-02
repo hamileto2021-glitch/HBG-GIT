@@ -37,10 +37,10 @@ public async Task<ActionResult<UserPreferencesResponse>> GetAsync(
 
         return Ok(preferences);
     }
-    catch (UserManagementException ex)
-    {
-        return BadRequest(new { message = ex.Message });
-    }
+    catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
 }
 
 [HttpPut]
@@ -62,10 +62,10 @@ public async Task<ActionResult<UserPreferencesResponse>> UpdateAsync(
 
         return Ok(preferences);
     }
-    catch (UserManagementException ex)
-    {
-        return BadRequest(new { message = ex.Message });
-    }
+    catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
 }
 
 private bool TryGetCurrentUserId(out Guid userId)

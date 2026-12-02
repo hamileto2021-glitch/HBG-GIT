@@ -71,11 +71,16 @@ builder.Services.AddScoped(sp =>
     return factory.CreateClient("CSM.Api");
 });
 
+builder.Services.AddTransient<ApiErrorNotificationHandler>();
+
 builder.Services.AddHttpClient("CSM.Api", client =>
 {
     client.BaseAddress = apiUri;
 });
 
+builder.Services.AddScoped<IHttpClientFactory, CircuitScopedHttpClientFactory>();
+
+builder.Services.AddScoped<UiNotificationService>();
 builder.Services.AddScoped<UserPreferencesService>();
 builder.Services.AddScoped<UserSessionsService>();
 builder.Services.AddScoped<LoginHistoryService>();

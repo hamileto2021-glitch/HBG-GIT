@@ -6,6 +6,7 @@
 
 @inject IProcurementService ProcurementService
 @inject NavigationManager Navigation
+@inject UiNotificationService UiNotifications
 
 <PageTitle>Purchase Order Details</PageTitle>
 
@@ -192,6 +193,7 @@ else
             return;
 
         await ProcurementService.SendPurchaseOrderToVendorAsync(order.Id);
+        UiNotifications.Show("Purchase order sent to vendor successfully.", UiNotificationType.Success);
 
         order = await ProcurementService.GetPurchaseOrderAsync(order.Id);
     }
@@ -202,6 +204,7 @@ private async Task SubmitForApproval()
         return;
 
     await ProcurementService.SubmitPurchaseOrderForApprovalAsync(order.Id);
+    UiNotifications.Show("Purchase order submitted for approval successfully.", UiNotificationType.Success);
 
     order = await ProcurementService.GetPurchaseOrderAsync(order.Id);
 }
@@ -212,6 +215,7 @@ private async Task ApprovePurchaseOrder()
         return;
 
     await ProcurementService.ApprovePurchaseOrderAsync(order.Id);
+    UiNotifications.Show("Purchase order approved successfully.", UiNotificationType.Success);
 
     order = await ProcurementService.GetPurchaseOrderAsync(order.Id);
 }

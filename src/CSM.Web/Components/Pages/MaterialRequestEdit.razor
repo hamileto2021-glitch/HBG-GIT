@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 @page "/material-requests/edit/{Id:guid}"
 @rendermode InteractiveServer
@@ -23,12 +24,14 @@
     {
         <p>Loading material request...</p>
     }
-    else if (!string.IsNullOrWhiteSpace(errorMessage))
+    else
     {
-        <div class="alert alert-danger">@errorMessage</div>
-    }
-    else if (request is not null)
-    {
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger">@errorMessage</div>
+        }
+        @if (request is not null)
+        {
         <EditForm Model="request" OnValidSubmit="Save"
                   FormName="MaterialRequestEditForm">
             <DataAnnotationsValidator />
@@ -133,9 +136,9 @@
                 </div>
             </div>
         </EditForm>
+        }
     }
 </div>
-
 @code {
     [Parameter]
     public Guid Id { get; set; }
@@ -232,6 +235,8 @@
             };
 
             await ProcurementService.UpdateMaterialRequestAsync(Id, request);
+            UiNotifications.Show("Material request updated successfully.", UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo($"/material-requests/{Id}");
         }
         catch (Exception ex)

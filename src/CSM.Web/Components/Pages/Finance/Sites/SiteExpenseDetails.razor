@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/expenses/{ExpenseId:guid}"
 @namespace CSM.Web.Components.Pages.Finance.Sites
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -437,7 +438,9 @@ else
         try
         {
             await FinanceService.ChangeExpenseStatusAsync(ExpenseId, status);
+            UiNotifications.Show("Expense status updated successfully.", UiNotificationType.Success);
             var updatedExpense = await FinanceService.GetExpenseAsync(ExpenseId);
+            UiNotifications.Show("Expense updated successfully.", UiNotificationType.Success);
 
             if (updatedExpense is null || updatedExpense.ConstructionSiteId != SiteId)
             {

@@ -147,7 +147,7 @@ public sealed class EquipmentTimesheetService
         var item = await query.SingleOrDefaultAsync(
             x => x.Id == id,
             cancellationToken)
-            ?? throw new EquipmentManagementException("Timesheet not found.");
+            ?? throw new EquipmentManagementException("Timesheet not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, item.CompanyId);
 
@@ -184,7 +184,7 @@ public sealed class EquipmentTimesheetService
         var item = await query.SingleOrDefaultAsync(
             x => x.Id == id,
             cancellationToken)
-            ?? throw new EquipmentManagementException("Timesheet not found.");
+            ?? throw new EquipmentManagementException("Timesheet not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, item.CompanyId);
 

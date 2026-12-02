@@ -33,9 +33,9 @@ public sealed class SitesController : ControllerBase
 
             return Ok(sites);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -52,11 +52,9 @@ public sealed class SitesController : ControllerBase
 
             return Ok(sites);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -75,12 +73,10 @@ public sealed class SitesController : ControllerBase
 
             return Ok(site);
         }
-        catch (SiteManagementException ex)
-{
-    return StatusCode(
-        StatusCodes.Status403Forbidden,
-        new { message = ex.Message });
-}
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
     }
 
     [HttpPost]
@@ -101,9 +97,9 @@ public sealed class SitesController : ControllerBase
                 new { siteId = site.Id },
                 site);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -124,9 +120,9 @@ public sealed class SitesController : ControllerBase
 
             return Ok(site);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -147,9 +143,9 @@ public sealed class SitesController : ControllerBase
 
             return Ok(site);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -169,9 +165,9 @@ public sealed class SitesController : ControllerBase
 
             return NoContent();
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -191,9 +187,9 @@ public sealed class SitesController : ControllerBase
 
             return NoContent();
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -210,9 +206,9 @@ public sealed class SitesController : ControllerBase
 
             return Ok(sites);
         }
-        catch (SiteManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

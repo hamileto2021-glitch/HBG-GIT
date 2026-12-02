@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/invoices/{Id:guid}"
 @page "/finance/sites/{siteId:guid}/invoices/{Id:guid}"
 @namespace CSM.Web.Components.Pages.Finance
@@ -399,6 +400,7 @@ else
     private async Task PrintInvoice()
     {
         var pdf = await FinanceService.DownloadInvoicePdfAsync(Id);
+        UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
         await JS.InvokeVoidAsync(
             "downloadPdf",
@@ -435,6 +437,7 @@ else
     private async Task IssueInvoice()
     {
         await FinanceService.IssueInvoiceAsync(Id);
+        UiNotifications.Show("Invoice issued successfully.", UiNotificationType.Success);
         _invoice = await FinanceService.GetInvoiceAsync(Id);
         StateHasChanged();
     }
@@ -442,6 +445,7 @@ else
     private async Task CancelInvoice()
     {
         await FinanceService.CancelInvoiceAsync(Id);
+        UiNotifications.Show("Invoice cancelled successfully.", UiNotificationType.Success);
         _invoice = await FinanceService.GetInvoiceAsync(Id);
         StateHasChanged();
     }
@@ -449,6 +453,7 @@ else
     private async Task DeleteLine(Guid lineId)
     {
         await FinanceService.DeleteInvoiceLineAsync(lineId);
+        UiNotifications.Show("Invoice line deleted successfully.", UiNotificationType.Success);
 
         _invoice = await FinanceService.GetInvoiceAsync(Id);
         _lines = await FinanceService.GetInvoiceLinesAsync(Id);

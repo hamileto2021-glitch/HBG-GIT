@@ -38,9 +38,9 @@ public sealed class VendorsController : ControllerBase
 
             return Ok(result);
         }
-        catch (VendorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -60,9 +60,9 @@ public sealed class VendorsController : ControllerBase
 
             return Ok(result);
         }
-        catch (VendorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -84,9 +84,9 @@ public sealed class VendorsController : ControllerBase
                 new { vendorId = result.Id },
                 result);
         }
-        catch (VendorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -107,9 +107,9 @@ public sealed class VendorsController : ControllerBase
 
             return Ok(result);
         }
-        catch (VendorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -127,9 +127,9 @@ public sealed class VendorsController : ControllerBase
 
             return NoContent();
         }
-        catch (VendorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

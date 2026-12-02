@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class NotificationManagementException : Exception
+public sealed class NotificationManagementException : ManagementException
 {
-    public NotificationManagementException(
-        string message)
-        : base(message)
+    public NotificationManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

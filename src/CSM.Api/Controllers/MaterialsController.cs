@@ -72,9 +72,9 @@ public sealed class MaterialsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -94,9 +94,9 @@ public sealed class MaterialsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -125,9 +125,9 @@ public sealed class MaterialsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -146,9 +146,9 @@ public sealed class MaterialsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -170,9 +170,9 @@ public sealed class MaterialsController : ControllerBase
                 new { materialId = result.Id },
                 result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -193,9 +193,9 @@ public sealed class MaterialsController : ControllerBase
 
             return Ok(result);
         }
-        catch (MaterialManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

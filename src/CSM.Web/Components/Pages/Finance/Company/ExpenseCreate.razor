@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/company/expenses/create"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -307,6 +308,7 @@
                 _isSuperAdmin ? _companyId : null);
 
             var id = await FinanceService.CreateExpenseAsync(request);
+            UiNotifications.Show("Expense created successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo($"/finance/company/expenses/{id}");
         }

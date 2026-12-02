@@ -36,9 +36,9 @@ public sealed class InvoiceLinesController : ControllerBase
 
             return Ok(lines);
         }
-        catch (InvoiceLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -57,9 +57,9 @@ public sealed class InvoiceLinesController : ControllerBase
 
             return Ok(line);
         }
-        catch (InvoiceLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -83,9 +83,9 @@ public sealed class InvoiceLinesController : ControllerBase
                 new { invoiceLineId = line.Id },
                 line);
         }
-        catch (InvoiceLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -106,9 +106,9 @@ public sealed class InvoiceLinesController : ControllerBase
 
             return Ok(line);
         }
-        catch (InvoiceLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -127,9 +127,9 @@ public sealed class InvoiceLinesController : ControllerBase
 
             return NoContent();
         }
-        catch (InvoiceLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

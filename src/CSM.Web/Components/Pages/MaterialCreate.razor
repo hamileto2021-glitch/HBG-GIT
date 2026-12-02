@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/materials/create"
 @rendermode InteractiveServer
 
@@ -268,6 +269,7 @@
             }
 
             _categories = await ProcurementService.GetCategoriesAsync(_model.CompanyId);
+            UiNotifications.Show("Category created successfully.", UiNotificationType.Success);
             _model.Category = created.Value;
             _newCategoryName = string.Empty;
         }
@@ -313,6 +315,7 @@
             }
 
             _units = await ProcurementService.GetUnitsAsync(_model.CompanyId);
+            UiNotifications.Show("Unit created successfully.", UiNotificationType.Success);
             _model.UnitOfMeasure = created.Value;
             _newUnitName = string.Empty;
         }
@@ -355,6 +358,8 @@
             return;
         }
 
+        UiNotifications.Show("Material created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
         Navigation.NavigateTo("/materials", true);
     }
 

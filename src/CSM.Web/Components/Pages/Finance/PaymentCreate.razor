@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/payments/create"
 @page "/finance/sites/{SiteId:guid}/payments/create"
 @page "/finance/sites/{SiteId:guid}/invoices/{InvoiceId:guid}/payments/create"
@@ -342,6 +343,7 @@ else
             }
 
             var invoice = await FinanceService.GetInvoiceAsync(InvoiceId.Value);
+            UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
             if (invoice is null)
             {
@@ -444,6 +446,7 @@ else
         if (_paymentSource == "Invoice" && InvoiceId.HasValue)
         {
             var invoice = await FinanceService.GetInvoiceAsync(InvoiceId.Value);
+            UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
             if (invoice is null)
             {
                 _error = "Invoice not found.";
@@ -607,6 +610,7 @@ else
             _payment.PaymentNumber = _paymentNumber.Trim();
 
             var paymentId = await FinanceService.CreatePaymentAsync(_payment);
+            UiNotifications.Show("Payment created successfully.", UiNotificationType.Success);
 
             if (SiteId.HasValue)
                 Navigation.NavigateTo($"/finance/sites/{SiteId.Value}/payments/{paymentId}");

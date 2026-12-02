@@ -37,9 +37,9 @@ public sealed class ContractorsController : ControllerBase
 
             return Ok(contractors);
         }
-        catch (ContractorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -59,9 +59,9 @@ public sealed class ContractorsController : ControllerBase
 
             return Ok(contractor);
         }
-        catch (ContractorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -87,9 +87,9 @@ public sealed class ContractorsController : ControllerBase
                 },
                 contractor);
         }
-        catch (ContractorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -111,9 +111,9 @@ public sealed class ContractorsController : ControllerBase
 
             return Ok(contractor);
         }
-        catch (ContractorManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

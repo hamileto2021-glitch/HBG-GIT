@@ -43,9 +43,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -65,9 +65,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -90,9 +90,9 @@ public sealed class PurchaseOrdersController : ControllerBase
                 new { purchaseOrderId = result.Id },
                 result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -114,9 +114,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -136,9 +136,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -158,9 +158,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -180,9 +180,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -202,9 +202,9 @@ public sealed class PurchaseOrdersController : ControllerBase
 
             return Ok(result);
         }
-        catch (PurchaseOrderManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

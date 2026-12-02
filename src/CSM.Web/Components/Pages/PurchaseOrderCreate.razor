@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/purchase-orders/create/{SiteId:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -225,6 +226,8 @@ else
         try
         {
             await ProcurementService.CreatePurchaseOrderAsync(request);
+            UiNotifications.Show("Purchase order created successfully.", UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo($"/purchase-orders/site/{SiteId}", true);
         }
         catch (Exception ex)

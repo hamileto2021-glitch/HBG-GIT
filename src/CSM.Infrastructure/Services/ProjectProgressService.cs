@@ -38,7 +38,7 @@ public sealed class ProjectProgressService : IProjectProgressService
                      !x.IsDeleted,
                 cancellationToken)
             ?? throw new ProjectManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         var project = await _context.Projects
             .AsNoTracking()
@@ -57,7 +57,7 @@ public sealed class ProjectProgressService : IProjectProgressService
                 cancellationToken))
         {
             throw new ProjectManagementException(
-                "You are not assigned to this project's site.");
+                "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         var tasks = await _context.WorkTasks
@@ -142,7 +142,7 @@ public sealed class ProjectProgressService : IProjectProgressService
         if (actor is null || !actor.IsActive)
         {
             throw new ProjectManagementException(
-                "Current user was not found or is inactive.");
+                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
         var project = await _context.Projects
@@ -158,7 +158,7 @@ public sealed class ProjectProgressService : IProjectProgressService
                 cancellationToken))
         {
             throw new ProjectManagementException(
-                "You are not assigned to this project's site.");
+                "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         var totalTasks = await _context.WbsTasks

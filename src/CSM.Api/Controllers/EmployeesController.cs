@@ -31,6 +31,7 @@ public sealed class EmployeesController : ControllerBase
         ActionResult<IReadOnlyCollection<EmployeeResponse>>> GetAll(
         [FromQuery] EmployeeStatus? status,
         [FromQuery] EmployeeScope? employeeScope,
+        [FromQuery] Guid? siteId,
         CancellationToken cancellationToken)
     {
         try
@@ -40,15 +41,14 @@ public sealed class EmployeesController : ControllerBase
                     GetCurrentUserId(),
                     status,
                     employeeScope,
-                    null,
+                    siteId,
                     cancellationToken);
 
             return Ok(employees);
         }
-        catch (EmployeeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -68,10 +68,9 @@ public sealed class EmployeesController : ControllerBase
 
             return Ok(employee);
         }
-        catch (EmployeeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -106,10 +105,9 @@ public sealed class EmployeesController : ControllerBase
                 new { employeeId = employee.Id },
                 employee);
         }
-        catch (EmployeeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -143,10 +141,9 @@ public sealed class EmployeesController : ControllerBase
 
             return Ok(employee);
         }
-        catch (EmployeeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -180,10 +177,9 @@ public sealed class EmployeesController : ControllerBase
 
             return Ok(employee);
         }
-        catch (EmployeeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

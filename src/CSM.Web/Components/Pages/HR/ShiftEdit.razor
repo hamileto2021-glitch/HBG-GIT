@@ -6,6 +6,7 @@
 
 @inject IShiftService ShiftService
 @inject NavigationManager Navigation
+@inject UiNotificationService UiNotifications
 
 <PageTitle>Edit Shift</PageTitle>
 
@@ -240,6 +241,8 @@
 
             await ShiftService.UpdateAsync(ShiftId, _model);
 
+            UiNotifications.Show("Shift updated successfully.", UiNotificationType.Success);
+            await Task.Delay(TimeSpan.FromMilliseconds(2500));
             Navigation.NavigateTo("/hr/shifts");
         }
         catch (Exception ex)

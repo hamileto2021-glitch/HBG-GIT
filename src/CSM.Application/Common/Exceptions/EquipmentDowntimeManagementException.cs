@@ -1,11 +1,10 @@
 namespace CSM.Application.Common.Exceptions;
 
 public sealed class EquipmentDowntimeManagementException
-    : Exception
+    : ManagementException
 {
-    public EquipmentDowntimeManagementException(
-        string message)
-        : base(message)
+    public EquipmentDowntimeManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

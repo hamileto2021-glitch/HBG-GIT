@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/petty-cash/edit/{Id:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -144,6 +145,7 @@
         {
             _account =
                 await FinanceService.GetPettyCashAccountAsync(Id);
+                UiNotifications.Show("Petty cash account updated successfully.", UiNotificationType.Success);
 
             _form.AccountName =
                 _account.AccountName;
@@ -167,6 +169,7 @@
         await FinanceService.UpdatePettyCashAccountAsync(
             Id,
             request);
+        UiNotifications.Show("Petty cash account updated successfully.", UiNotificationType.Success);
 
         Navigation.NavigateTo("/finance/petty-cash");
     }

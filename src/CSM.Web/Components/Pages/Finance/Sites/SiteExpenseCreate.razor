@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/expenses/create"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -342,6 +343,7 @@
                     : _receiptDocumentUrl.Trim());
 
             await FinanceService.CreateExpenseAsync(request);
+            UiNotifications.Show("Expense created successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo(
                 $"/finance/sites/{SiteId}/expenses");

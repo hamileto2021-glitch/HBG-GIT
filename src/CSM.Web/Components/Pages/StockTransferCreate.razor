@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-transfers/create"
 @page "/stock-transfers/create/{SiteId:guid}"
 @rendermode InteractiveServer
@@ -279,6 +280,8 @@ private async Task SaveTransfer()
 
     if (success)
     {
+        UiNotifications.Show("Stock transfer created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
        Navigation.NavigateTo($"/stock-transfers/site/{model.FromSiteId}");
     }
     else

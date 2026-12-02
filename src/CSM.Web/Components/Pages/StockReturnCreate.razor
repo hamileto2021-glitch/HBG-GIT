@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-returns/create/{SiteId:guid}"
 @rendermode InteractiveServer
 
@@ -215,6 +216,8 @@ private async Task SaveReturn()
 
     if (success)
     {
+        UiNotifications.Show("Stock return created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
         Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
     }
     else

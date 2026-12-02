@@ -6,6 +6,7 @@
 @inject IAuthService AuthService
 @inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Create Contractor</PageTitle>
 
@@ -173,6 +174,12 @@
                 StringComparison.OrdinalIgnoreCase);
 
             await ContractorService.CreateContractorAsync(_request);
+
+            UiNotifications.Show(
+                "Contractor created successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
+
+            await Task.Delay(2500);
             Navigation.NavigateTo("/hr/contractors");
         }
         catch (Exception ex)

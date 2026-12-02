@@ -33,9 +33,9 @@ public sealed class UsersController : ControllerBase
 
             return Ok(users);
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -53,9 +53,9 @@ public sealed class UsersController : ControllerBase
 
             return Ok(user);
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -77,9 +77,9 @@ public sealed class UsersController : ControllerBase
                 new { userId = user.Id },
                 user);
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -100,9 +100,9 @@ public sealed class UsersController : ControllerBase
 
             return Ok(user);
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -123,9 +123,9 @@ public sealed class UsersController : ControllerBase
 
             return NoContent();
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -145,9 +145,9 @@ public sealed class UsersController : ControllerBase
 
             return NoContent();
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -166,9 +166,9 @@ public sealed class UsersController : ControllerBase
 
             return NoContent();
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -187,9 +187,9 @@ public sealed class UsersController : ControllerBase
 
             return NoContent();
         }
-        catch (UserManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -223,9 +223,9 @@ public sealed class UsersController : ControllerBase
                 userId,
                 cancellationToken));
         }
-        catch (UserManagementException)
+        catch (ManagementException ex)
         {
-            return NotFound();
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -242,9 +242,9 @@ public sealed class UsersController : ControllerBase
                 currentUserId,
                 cancellationToken));
         }
-        catch (UserManagementException)
+        catch (ManagementException ex)
         {
-            return Forbid();
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

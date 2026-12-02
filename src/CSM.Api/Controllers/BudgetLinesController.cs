@@ -37,9 +37,9 @@ public sealed class BudgetLinesController : ControllerBase
 
             return Ok(lines);
         }
-        catch (BudgetLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -58,9 +58,9 @@ public sealed class BudgetLinesController : ControllerBase
 
             return Ok(line);
         }
-        catch (BudgetLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -82,9 +82,9 @@ public sealed class BudgetLinesController : ControllerBase
                 new { budgetLineId = line.Id },
                 line);
         }
-        catch (BudgetLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -105,9 +105,9 @@ public sealed class BudgetLinesController : ControllerBase
 
             return Ok(line);
         }
-        catch (BudgetLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -126,9 +126,9 @@ public sealed class BudgetLinesController : ControllerBase
 
             return NoContent();
         }
-        catch (BudgetLineManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

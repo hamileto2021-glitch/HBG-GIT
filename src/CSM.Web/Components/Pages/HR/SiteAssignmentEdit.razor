@@ -6,6 +6,7 @@
 
 @inject ISiteAssignmentService SiteAssignmentService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Site Assignment</PageTitle>
 
@@ -231,6 +232,8 @@
                 return;
             }
 
+            UiNotifications.Show("Site assignment updated successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo("/hr/site-assignments");
         }
         catch (Exception ex)

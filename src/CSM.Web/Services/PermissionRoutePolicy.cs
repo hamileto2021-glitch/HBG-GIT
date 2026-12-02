@@ -365,7 +365,7 @@ public static class PermissionRoutePolicy
             return ["Equipment_View", "Procurement_Inventory_View"];
         }
 
-        if (path is "inventory" or "daily-material-usage" ||
+        if (path is "inventory" or "stock-items" or "daily-material-usage" ||
             path.StartsWith("inventory/", StringComparison.Ordinal) ||
             path.StartsWith("daily-material-usage/", StringComparison.Ordinal) ||
             path.StartsWith("stock-", StringComparison.Ordinal) ||

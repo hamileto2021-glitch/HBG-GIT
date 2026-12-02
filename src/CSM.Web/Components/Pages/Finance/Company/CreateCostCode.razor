@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/company/cost-codes/create"
 @rendermode InteractiveServer
 
@@ -189,6 +190,7 @@
         if (isOnline)
         {
             await FinanceService.CreateCostCodeAsync(_model);
+            UiNotifications.Show("Cost code created successfully.", UiNotificationType.Success);
         }
         else
         {

@@ -112,12 +112,9 @@ public sealed class EquipmentUtilizationController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

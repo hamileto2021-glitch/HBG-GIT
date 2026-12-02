@@ -6,7 +6,8 @@ public interface IEmployeeService
 {
     Task<IReadOnlyList<EmployeeResponse>> GetEmployeesAsync(
         string? status = null,
-        string? employeeScope = null);
+        string? employeeScope = null,
+        Guid? siteId = null);
 
     Task<EmployeeResponse> GetEmployeeAsync(
         Guid employeeId);

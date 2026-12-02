@@ -1,11 +1,10 @@
 namespace CSM.Application.Common.Exceptions;
 
 public sealed class StockBalanceManagementException
-    : Exception
+    : ManagementException
 {
-    public StockBalanceManagementException(
-        string message)
-        : base(message)
+    public StockBalanceManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

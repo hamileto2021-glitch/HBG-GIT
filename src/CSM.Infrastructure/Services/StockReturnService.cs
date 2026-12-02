@@ -96,7 +96,7 @@ public sealed class StockReturnService : IStockReturnService
         }
 
         var movement = await query.SingleOrDefaultAsync(cancellationToken)
-            ?? throw new StockReturnManagementException("Stock return was not found.");
+            ?? throw new StockReturnManagementException("Stock return was not found.", ManagementErrorType.NotFound);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,

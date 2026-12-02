@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class EquipmentAssignmentManagementException : Exception
+public sealed class EquipmentAssignmentManagementException : ManagementException
 {
-    public EquipmentAssignmentManagementException(
-        string message)
-        : base(message)
+    public EquipmentAssignmentManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

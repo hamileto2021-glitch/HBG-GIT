@@ -36,9 +36,9 @@ public sealed class InspectionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (InspectionManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -58,9 +58,9 @@ public sealed class InspectionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (InspectionManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -83,9 +83,9 @@ public sealed class InspectionsController : ControllerBase
                 new { inspectionId = result.Id },
                 result);
         }
-        catch (InspectionManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -107,9 +107,9 @@ public sealed class InspectionsController : ControllerBase
 
             return Ok(result);
         }
-        catch (InspectionManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

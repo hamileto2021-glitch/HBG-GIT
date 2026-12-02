@@ -126,7 +126,7 @@ public sealed class DocumentService : IDocumentService
             .SingleOrDefaultAsync(
                 x => x.Id == documentId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DocumentManagementException("Document was not found.");
+            ?? throw new DocumentManagementException("Document was not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, document.CompanyId);
         await EnsureDocumentSiteScopeAsync(
@@ -309,7 +309,7 @@ public sealed class DocumentService : IDocumentService
             .SingleOrDefaultAsync(
                 x => x.Id == documentId && !x.IsDeleted,
                 cancellationToken)
-            ?? throw new DocumentManagementException("Document was not found.");
+            ?? throw new DocumentManagementException("Document was not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, document.CompanyId);
         await EnsureDocumentSiteScopeAsync(
@@ -418,7 +418,7 @@ public async Task<DocumentVersionResponse> UploadVersionAsync(
         .SingleOrDefaultAsync(
             x => x.Id == documentId && !x.IsDeleted,
             cancellationToken)
-        ?? throw new DocumentManagementException("Document not found.");
+        ?? throw new DocumentManagementException("Document not found.", ManagementErrorType.NotFound);
 
     EnsureCompanyAccess(actor, document.CompanyId);
     await EnsureDocumentSiteScopeAsync(

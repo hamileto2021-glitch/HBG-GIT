@@ -1,9 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class SiteManagementException : Exception
+public sealed class SiteManagementException : ManagementException
 {
-    public SiteManagementException(string message)
-        : base(message)
+    public SiteManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

@@ -2,11 +2,14 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.HRM
+@using CSM.Web.Models.Sites
 @using CSM.Web.Services
 
 @inject ILeaveService LeaveService
 @inject IEmployeeService EmployeeService
+@inject IProjectService ProjectService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Create Leave Request</PageTitle>
 
@@ -34,6 +37,54 @@
     }
     else
     {
+        @if (_scope is null)
+        {
+            <div class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <h5>Select Employee Scope</h5>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <button type="button" class="btn btn-outline-primary"
+                                @onclick='() => SelectScopeAsync("Company")'>
+                            Company Employees
+                        </button>
+                        <button type="button" class="btn btn-outline-primary"
+                                @onclick='() => SelectScopeAsync("Site")'>
+                            Site Employees
+                        </button>
+                    </div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <strong>@(_scope == "Company" ? "Company Employees" : "Site Employees")</strong>
+                <button type="button" class="btn btn-sm btn-outline-secondary"
+                        @onclick="ResetScope">
+                    Change Scope
+                </button>
+            </div>
+
+            @if (_scope == "Site")
+            {
+                <div class="mb-3">
+                    <label class="form-label">Construction Site</label>
+                    <InputSelect TValue="Guid?" class="form-select"
+                                 Value="_selectedSiteId"
+                                 ValueChanged="SelectSiteAsync"
+                                 ValueExpression="@(() => _selectedSiteId)">
+                        <option value="">-- Select Site --</option>
+                        @foreach (var site in _sites)
+                        {
+                            <option value="@site.Id">@site.SiteCode - @site.Name</option>
+                        }
+                    </InputSelect>
+                </div>
+            }
+        }
+
+        @if (_scope == "Company" || (_scope == "Site" && _selectedSiteId.HasValue))
+        {
         <EditForm Model="_model"
                   OnValidSubmit="SaveAsync">
 
@@ -153,6 +204,7 @@
             </div>
 
         </EditForm>
+        }
     }
 
 </div>
@@ -165,14 +217,52 @@
     };
 
     private List<EmployeeResponse> _employees = [];
+    private List<SiteResponse> _sites = [];
+    private string? _scope;
+    private Guid? _selectedSiteId;
 
     private bool _loading = true;
     private bool _saving;
     private string? _error;
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync()
     {
-        await LoadEmployeesAsync();
+        _loading = false;
+        return Task.CompletedTask;
+    }
+
+    private async Task SelectScopeAsync(string scope)
+    {
+        _scope = scope;
+        _selectedSiteId = null;
+        _model.EmployeeId = Guid.Empty;
+        _employees.Clear();
+        _error = null;
+
+        if (scope == "Company")
+            await LoadEmployeesAsync();
+        else
+            _sites = await ProjectService.GetSitesAsync();
+    }
+
+    private async Task SelectSiteAsync(Guid? siteId)
+    {
+        _selectedSiteId = siteId;
+        _model.EmployeeId = Guid.Empty;
+        _employees.Clear();
+
+        if (siteId.HasValue)
+            await LoadEmployeesAsync();
+    }
+
+    private void ResetScope()
+    {
+        _scope = null;
+        _selectedSiteId = null;
+        _model.EmployeeId = Guid.Empty;
+        _employees.Clear();
+        _sites.Clear();
+        _error = null;
     }
 
     private async Task LoadEmployeesAsync()
@@ -182,9 +272,14 @@
 
         try
         {
-            var employees =
-                await EmployeeService.GetEmployeesAsync(
-                    status: "Active");
+            var employees = _scope == "Company"
+                ? await EmployeeService.GetEmployeesAsync(
+                    status: "Active",
+                    employeeScope: "Company")
+                : await EmployeeService.GetEmployeesAsync(
+                    status: "Active",
+                    employeeScope: "Site",
+                    siteId: _selectedSiteId);
 
             _employees = employees.ToList();
         }
@@ -207,6 +302,11 @@
         {
             await LeaveService.CreateAsync(_model);
 
+            UiNotifications.Show(
+                "Leave request submitted successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
+
+            await Task.Delay(2500);
             Navigation.NavigateTo("/hr/leave");
         }
         catch (Exception ex)

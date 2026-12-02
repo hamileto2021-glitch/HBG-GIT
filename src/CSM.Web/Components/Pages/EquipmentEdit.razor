@@ -3,6 +3,7 @@
 @using CSM.Web.Services
 @inject IEquipmentService EquipmentService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Equipment</PageTitle>
 
@@ -231,6 +232,9 @@
         saving = true;
 
         await EquipmentService.UpdateEquipmentAsync(Id, model);
+
+        UiNotifications.Show("Equipment updated successfully.", CSM.Web.Services.UiNotificationType.Success);
+        await Task.Delay(TimeSpan.FromMilliseconds(2500));
 
         Navigation.NavigateTo($"/equipment/{Id}");
     }

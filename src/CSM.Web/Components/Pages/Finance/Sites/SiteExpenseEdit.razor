@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/expenses/{ExpenseId:guid}/edit"
 @namespace CSM.Web.Components.Pages.Finance.Sites
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -440,6 +441,7 @@ else
             await FinanceService.UpdateExpenseAsync(
                 ExpenseId,
                 request);
+            UiNotifications.Show("Expense updated successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo(
                 $"/finance/sites/{SiteId}/expenses/{ExpenseId}");

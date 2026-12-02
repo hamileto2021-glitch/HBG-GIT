@@ -31,9 +31,9 @@ public sealed class CompanySettingsController : ControllerBase
                 GetCurrentUserId(),
                 cancellationToken));
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -49,9 +49,9 @@ public sealed class CompanySettingsController : ControllerBase
                 request,
                 cancellationToken));
         }
-        catch (CompanyManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

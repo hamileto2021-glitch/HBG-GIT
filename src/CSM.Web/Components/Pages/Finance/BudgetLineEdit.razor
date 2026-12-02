@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/budgets/{BudgetId:guid}/lines/{BudgetLineId:guid}/edit"
 @page "/finance/company/budgets/{BudgetId:guid}/lines/{BudgetLineId:guid}/edit"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -124,6 +125,7 @@ else
             var line =
                 await FinanceService.GetBudgetLineAsync(
                     BudgetLineId);
+            UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
 
             _model.CostCodeId = line.CostCodeId;
             _model.Description = line.Description;
@@ -155,6 +157,7 @@ else
             await FinanceService.UpdateBudgetLineAsync(
                 BudgetLineId,
                 _model);
+            UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
 
             if (SiteId.HasValue)
             {

@@ -38,9 +38,9 @@ public sealed class DocumentCategoriesController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentCategoryManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -60,9 +60,9 @@ public sealed class DocumentCategoriesController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentCategoryManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -85,9 +85,9 @@ public sealed class DocumentCategoriesController : ControllerBase
                 new { documentCategoryId = result.Id },
                 result);
         }
-        catch (DocumentCategoryManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -109,9 +109,9 @@ public sealed class DocumentCategoriesController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentCategoryManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

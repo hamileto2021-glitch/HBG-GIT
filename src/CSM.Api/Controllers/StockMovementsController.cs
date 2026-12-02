@@ -47,12 +47,9 @@ public sealed class StockMovementsController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockMovementManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -72,12 +69,9 @@ public sealed class StockMovementsController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockMovementManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

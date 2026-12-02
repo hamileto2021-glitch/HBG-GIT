@@ -41,9 +41,9 @@ public sealed class DailyProgressLogsController : ControllerBase
 
             return Ok(logs);
         }
-        catch (DailyProgressLogManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -62,9 +62,9 @@ public sealed class DailyProgressLogsController : ControllerBase
 
             return Ok(log);
         }
-        catch (DailyProgressLogManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,9 +86,9 @@ public sealed class DailyProgressLogsController : ControllerBase
                 new { logId = log.Id },
                 log);
         }
-        catch (DailyProgressLogManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -109,9 +109,9 @@ public sealed class DailyProgressLogsController : ControllerBase
 
             return Ok(log);
         }
-        catch (DailyProgressLogManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

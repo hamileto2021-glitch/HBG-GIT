@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/budgets/{Id:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -356,6 +357,7 @@ else
             await FinanceService.ChangeBudgetStatusAsync(
                 Id,
                 status);
+            UiNotifications.Show("Budget status updated successfully.", UiNotificationType.Success);
 
             _budget = await FinanceService.GetBudgetAsync(Id);
         }
@@ -373,9 +375,11 @@ else
 
             await FinanceService.DeleteBudgetLineAsync(
                 budgetLineId);
+            UiNotifications.Show("Budget line deleted successfully.", UiNotificationType.Success);
 
             _budgetLines =
                 await FinanceService.GetBudgetLinesAsync(Id);
+                UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
         }
         catch (Exception ex)
         {

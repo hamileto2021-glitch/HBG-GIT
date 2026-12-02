@@ -7,6 +7,7 @@
 
 @inject IProcurementService ProcurementService
 @inject NavigationManager Navigation
+@inject UiNotificationService UiNotifications
 
 <PageTitle>New Goods Receipt</PageTitle>
 
@@ -22,9 +23,8 @@
         @errorMessage
     </div>
 }
-else
-{
-    <EditForm Model="@request"
+
+<EditForm Model="@request"
               OnValidSubmit="@Save"
               FormName="GoodsReceiptCreateForm">
 
@@ -156,7 +156,6 @@ else
         </div>
 
     </EditForm>
-}
 
 @code {
     [Parameter] public Guid SiteId { get; set; }
@@ -298,6 +297,8 @@ else
         }
 
         await ProcurementService.CreateGoodsReceiptAsync(request);
+        UiNotifications.Show("Goods receipt created successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
 
         Navigation.NavigateTo($"/goods-receipts/site/{SiteId}", true);
     }

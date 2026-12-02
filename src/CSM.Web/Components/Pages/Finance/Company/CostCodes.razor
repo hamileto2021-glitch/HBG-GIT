@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/company/cost-codes"
 @rendermode InteractiveServer
 
@@ -155,6 +156,7 @@
         try
         {
             await FinanceService.DeleteCostCodeAsync(id);
+            UiNotifications.Show("Cost code deleted successfully.", UiNotificationType.Success);
             _items = (await FinanceService.GetCostCodesAsync()).ToList();
         }
         catch (Exception ex)
@@ -190,6 +192,7 @@
             await FinanceService.ChangeCostCodeStatusAsync(
                 item.Id,
                 isActive);
+            UiNotifications.Show("Cost code status updated successfully.", UiNotificationType.Success);
         }
         else
         {

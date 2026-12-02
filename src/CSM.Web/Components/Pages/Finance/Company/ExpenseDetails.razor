@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/company/expenses/{id:guid}"
 @namespace CSM.Web.Components.Pages.Finance.Company
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -425,6 +426,7 @@ else
         try
         {
             await FinanceService.ChangeExpenseStatusAsync(id, status);
+            UiNotifications.Show("Expense status updated successfully.", UiNotificationType.Success);
             _expense = await FinanceService.GetExpenseAsync(id);
         }
         catch (Exception ex)

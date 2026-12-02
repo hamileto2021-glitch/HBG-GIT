@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/invoices/create"
 @namespace CSM.Web.Components.Pages.Finance
 @rendermode InteractiveServer
@@ -272,6 +273,7 @@
             RecalculateTotal();
 
             var id = await FinanceService.CreateInvoiceAsync(_invoice);
+            UiNotifications.Show("Invoice created successfully.", UiNotificationType.Success);
 
             Navigation.NavigateTo(
                 $"/finance/sites/{SiteId}/invoices/{id}");

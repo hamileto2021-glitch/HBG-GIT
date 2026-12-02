@@ -38,9 +38,9 @@ public sealed class PaymentsController : ControllerBase
 
             return Ok(payments);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -59,11 +59,9 @@ public sealed class PaymentsController : ControllerBase
 
             return Ok(payment);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -85,9 +83,9 @@ public sealed class PaymentsController : ControllerBase
                 new { paymentId = payment.Id },
                 payment);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
         catch (Exception ex)
         {
@@ -116,9 +114,9 @@ public sealed class PaymentsController : ControllerBase
 
             return Ok(payment);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -139,9 +137,9 @@ public sealed class PaymentsController : ControllerBase
 
             return Ok(payment);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -191,11 +189,9 @@ public sealed class PaymentsController : ControllerBase
 
             return Ok(payments);
         }
-        catch (PaymentManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

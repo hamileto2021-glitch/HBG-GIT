@@ -41,9 +41,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(timesheets);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -63,9 +63,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(timesheet);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -88,9 +88,9 @@ public sealed class TimesheetsController : ControllerBase
                 new { timesheetId = timesheet.Id },
                 timesheet);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -112,9 +112,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(timesheet);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -136,9 +136,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(timesheet);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -161,9 +161,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(timesheet);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -183,9 +183,9 @@ public sealed class TimesheetsController : ControllerBase
 
             return Ok(result);
         }
-        catch (TimesheetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

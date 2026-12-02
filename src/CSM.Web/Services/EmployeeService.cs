@@ -39,7 +39,8 @@ public sealed class EmployeeService : IEmployeeService
     public async Task<IReadOnlyList<EmployeeResponse>>
         GetEmployeesAsync(
             string? status = null,
-            string? employeeScope = null)
+            string? employeeScope = null,
+        Guid? siteId = null)
     {
         var client = await ClientAsync();
 
@@ -55,6 +56,11 @@ public sealed class EmployeeService : IEmployeeService
         {
             query.Add(
                 $"employeeScope={Uri.EscapeDataString(employeeScope)}");
+        }
+
+        if (siteId.HasValue)
+        {
+            query.Add($"siteId={siteId.Value}");
         }
 
         var url = "Employees";

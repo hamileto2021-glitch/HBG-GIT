@@ -10,6 +10,7 @@
 @inject IAuthService AuthService
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Payroll Details</PageTitle>
 
@@ -39,20 +40,26 @@
             </div>
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(_error))
-    {
-        <div class="alert alert-danger">
-            @_error
-        </div>
-    }
+
     else if (_payroll is null)
     {
-        <div class="alert alert-warning">
-            Payroll record was not found.
-        </div>
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+        else
+        {
+            <div class="alert alert-warning">
+                Payroll record was not found.
+            </div>
+        }
     }
     else
     {
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
         <div class="row g-4">
 
             <div class="col-lg-8">
@@ -473,6 +480,8 @@
                     _approveModel);
 
             _approveModel = new();
+
+            UiNotifications.Show("Payroll approved successfully.", CSM.Web.Services.UiNotificationType.Success);
         }
         catch (Exception ex)
         {
@@ -505,6 +514,8 @@
                     _paidModel);
 
             _paidModel = new();
+
+            UiNotifications.Show("Payroll marked as paid successfully.", CSM.Web.Services.UiNotificationType.Success);
         }
         catch (Exception ex)
         {

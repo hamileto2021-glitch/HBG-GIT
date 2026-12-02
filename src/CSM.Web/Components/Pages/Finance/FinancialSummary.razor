@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/summary"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -265,6 +266,7 @@
         {
             _summary =
                 await FinanceService.GetCompanyFinancialSummaryAsync();
+                UiNotifications.Show("Finance record updated successfully.", UiNotificationType.Success);
         }
         catch (Exception ex)
         {

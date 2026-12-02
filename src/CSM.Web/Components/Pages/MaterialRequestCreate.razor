@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/material-requests/create"
 @page "/material-requests/create/{SiteId:guid}"
 @rendermode InteractiveServer
@@ -7,6 +8,7 @@
 @using CSM.Web.Services
 
 @inject IProcurementService ProcurementService
+@inject IInventoryService InventoryService
 @inject IProjectService ProjectService
 @inject CurrentSiteContext SiteContext
 @inject NavigationManager Navigation
@@ -52,8 +54,10 @@
 
                     <div class="col-md-6">
                         <label class="form-label">Site</label>
-                        <InputSelect class="form-select"
-                                     @bind-Value="request.ConstructionSiteId">
+                        <InputSelect TValue="Guid" class="form-select"
+                                     Value="request.ConstructionSiteId"
+                                     ValueChanged="OnSiteChanged"
+                                     ValueExpression="@(() => request.ConstructionSiteId)">
                             <option value="">-- Select Site --</option>
 
                             @foreach (var site in sites)
@@ -98,12 +102,43 @@
            readonly />
 </div>
 
+<div class="col-12">
+    @if (_stockLoading)
+    {
+        <div class="text-muted small">Loading available stock...</div>
+    }
+    else if (request.ConstructionSiteId != Guid.Empty &&
+             request.Lines[0].MaterialId != Guid.Empty)
+    {
+        <div class="alert alert-info mb-0">
+            <strong>Current stock:</strong>
+            On hand: @(_stockBalance?.QuantityOnHand ?? 0)
+            @SelectedMaterialUnit
+            |
+            Reserved: @(_stockBalance?.QuantityReserved ?? 0)
+            @SelectedMaterialUnit
+            |
+            <strong>Available: @AvailableQuantity @SelectedMaterialUnit</strong>
+            @if (_stockBalance is null)
+            {
+                <div class="small mt-1">No stock record exists for this material at the selected site.</div>
+            }
+        </div>
+    }
+</div>
 
-                    <div class="col-md-3">
-                        <label class="form-label">Quantity</label>
-                        <InputNumber class="form-control"
-                                     @bind-Value="request.Lines[0].RequestedQuantity" />
-                    </div>
+<div class="col-md-3">
+    <label class="form-label">Quantity</label>
+    <InputNumber class="form-control"
+                 @bind-Value="request.Lines[0].RequestedQuantity"
+                 min="0.01"
+                 max="@AvailableQuantity"
+                 step="0.01"
+                 disabled="@(_stockLoading || _stockBalance is null)" />
+    <small class="text-muted">
+        Maximum request quantity: @AvailableQuantity @SelectedMaterialUnit
+    </small>
+</div>
 
                     <div class="col-12">
                         <label class="form-label">Remarks</label>
@@ -157,13 +192,58 @@
     };
 
 
+private CSM.Web.Models.Procurement.StockBalanceResponse? _stockBalance;
+private bool _stockLoading;
+
+private decimal AvailableQuantity =>
+    _stockBalance?.AvailableQuantity ?? 0m;
+
 private string SelectedMaterialUnit =>
     materials.FirstOrDefault(m => m.Id == request.Lines[0].MaterialId)
         ?.UnitOfMeasure ?? string.Empty;
 
-private void OnMaterialChanged(Guid materialId)
+private async Task OnSiteChanged(Guid siteId)
+{
+    request.ConstructionSiteId = siteId;
+    await LoadSelectedStockAsync();
+}
+
+private async Task OnMaterialChanged(Guid materialId)
 {
     request.Lines[0].MaterialId = materialId;
+    await LoadSelectedStockAsync();
+}
+
+private async Task LoadSelectedStockAsync()
+{
+    _stockBalance = null;
+
+    var siteId = request.ConstructionSiteId;
+    var materialId = request.Lines[0].MaterialId;
+
+    if (siteId == Guid.Empty || materialId == Guid.Empty)
+        return;
+
+    _stockLoading = true;
+
+    try
+    {
+        _stockBalance = await InventoryService.GetStockBalanceAsync(
+            siteId,
+            materialId);
+
+        if (request.Lines[0].RequestedQuantity > AvailableQuantity)
+            request.Lines[0].RequestedQuantity = AvailableQuantity;
+    }
+    catch (Exception ex)
+    {
+        errorMessage = $"Unable to load available stock: {ex.Message}";
+    }
+    finally
+    {
+        _stockLoading = false;
+        await InvokeAsync(StateHasChanged);
+    }
 }
 
 
@@ -189,6 +269,8 @@ private void OnMaterialChanged(Guid materialId)
 
             if (request.Lines.Count == 0)
                 request.Lines.Add(new MaterialRequestLineRequest());
+
+            await LoadSelectedStockAsync();
         }
         catch (Exception ex)
         {
@@ -202,6 +284,20 @@ private void OnMaterialChanged(Guid materialId)
 
     async Task Save()
     {
+        if (_stockLoading)
+            return;
+
+        if (_stockBalance is null ||
+            request.Lines[0].RequestedQuantity <= 0 ||
+            request.Lines[0].RequestedQuantity > AvailableQuantity)
+        {
+            errorMessage =
+                $"Requested quantity must be greater than zero and cannot exceed available stock ({AvailableQuantity} {SelectedMaterialUnit}).";
+            return;
+        }
+
+        errorMessage = null;
+        _error = null;
         saving = true;
 
         try
@@ -209,6 +305,8 @@ private void OnMaterialChanged(Guid materialId)
             var createdRequest =
                 await ProcurementService.CreateMaterialRequestAsync(request);
 
+            UiNotifications.Show("Material request created successfully.", UiNotificationType.Success);
+            await Task.Delay(2500);
             Navigation.NavigateTo(
                 $"/material-requests/{createdRequest.Id}",
                 forceLoad: true);

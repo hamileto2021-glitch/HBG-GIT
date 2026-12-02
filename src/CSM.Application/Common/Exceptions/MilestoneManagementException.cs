@@ -1,9 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class MilestoneManagementException : Exception
+public sealed class MilestoneManagementException : ManagementException
 {
-    public MilestoneManagementException(string message)
-        : base(message)
+    public MilestoneManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

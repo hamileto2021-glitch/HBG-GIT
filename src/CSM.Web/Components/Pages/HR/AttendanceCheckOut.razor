@@ -6,6 +6,7 @@
 
 @inject IAttendanceService AttendanceService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Attendance Check-Out</PageTitle>
 
@@ -221,7 +222,11 @@
             _success =
                 "Attendance check-out recorded successfully.";
 
-            await Task.Delay(700);
+            UiNotifications.Show(
+                "Attendance check-out recorded successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
+
+            await Task.Delay(2500);
 
             Navigation.NavigateTo("/hr/attendance");
         }

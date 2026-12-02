@@ -39,9 +39,9 @@ public sealed class DocumentsController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -61,9 +61,9 @@ public sealed class DocumentsController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,9 +86,9 @@ public sealed class DocumentsController : ControllerBase
                 new { documentId = result.Id },
                 result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -110,9 +110,9 @@ public sealed class DocumentsController : ControllerBase
 
             return Ok(result);
         }
-        catch (DocumentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
     [HttpPost("{id:guid}/upload-version")]

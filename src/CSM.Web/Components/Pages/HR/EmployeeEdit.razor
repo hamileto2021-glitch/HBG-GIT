@@ -6,6 +6,7 @@
 
 @inject IEmployeeService EmployeeService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Employee</PageTitle>
 
@@ -33,14 +34,16 @@
             <div class="mt-2">Loading employee...</div>
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(_error))
-    {
-        <div class="alert alert-danger">
-            @_error
-        </div>
-    }
     else
     {
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">
+                @_error
+            </div>
+        }
+        @if (_loadedSuccessfully)
+        {
         <div class="card shadow-sm">
             <div class="card-body">
 
@@ -245,6 +248,7 @@
 
             </div>
         </div>
+        }
     }
 </div>
 
@@ -259,6 +263,7 @@
 
     private bool _loading = true;
     private bool _saving;
+    private bool _loadedSuccessfully;
     private string? _error;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -274,6 +279,7 @@
     private async Task LoadEmployee()
     {
         _loading = true;
+        _loadedSuccessfully = false;
         _error = null;
 
         try
@@ -315,6 +321,7 @@
 
             _model.EmergencyContactPhone =
                 employee.EmergencyContactPhone;
+            _loadedSuccessfully = true;
         }
         catch (Exception ex)
         {
@@ -339,8 +346,9 @@
                 EmployeeId,
                 _model);
 
-            Navigation.NavigateTo(
-                $"/hr/employees/details/{EmployeeId}");
+            UiNotifications.Show("Employee updated successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(2500);
+            Navigation.NavigateTo($"/hr/employees/details/{EmployeeId}");
         }
         catch (Exception ex)
         {

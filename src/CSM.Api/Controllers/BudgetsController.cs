@@ -35,9 +35,9 @@ public sealed class BudgetsController : ControllerBase
 
             return Ok(budgets);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -56,11 +56,9 @@ public sealed class BudgetsController : ControllerBase
 
             return Ok(budgets);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -79,9 +77,9 @@ public sealed class BudgetsController : ControllerBase
 
             return Ok(budget);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -104,9 +102,9 @@ public sealed class BudgetsController : ControllerBase
                 new { id = budget.Id },
                 budget);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -127,11 +125,9 @@ public sealed class BudgetsController : ControllerBase
 
             return Ok(budget);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -152,11 +148,9 @@ public sealed class BudgetsController : ControllerBase
 
             return Ok(budget);
         }
-        catch (BudgetManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

@@ -41,9 +41,9 @@ public sealed class ReportsController : ControllerBase
                 result,
                 cancellationToken));
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -61,9 +61,9 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,9 +86,9 @@ public sealed class ReportsController : ControllerBase
                 result,
                 cancellationToken));
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -109,9 +109,9 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -131,12 +131,9 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -156,9 +153,9 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
-        catch (ReportingManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

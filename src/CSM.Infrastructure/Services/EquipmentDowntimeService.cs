@@ -123,7 +123,7 @@ public sealed class EquipmentDowntimeService
                 cancellationToken))
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not assigned to this downtime record's site.");
+                "You are not assigned to this downtime record's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         return Map(downtime);
@@ -169,7 +169,7 @@ public sealed class EquipmentDowntimeService
                 x => x.Id == request.EquipmentId,
                 cancellationToken)
             ?? throw new EquipmentDowntimeManagementException(
-                "Equipment was not found.");
+                "Equipment was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(
             actor,
@@ -206,7 +206,7 @@ public sealed class EquipmentDowntimeService
         if (!equipment.IsActive)
         {
             throw new EquipmentDowntimeManagementException(
-                "Inactive equipment cannot have downtime recorded.");
+                "Inactive equipment cannot have downtime recorded.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         if (request.ConstructionSiteId.HasValue)
@@ -225,7 +225,7 @@ public sealed class EquipmentDowntimeService
                 cancellationToken))
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not assigned to this site's equipment downtime scope.");
+                "You are not assigned to this site's equipment downtime scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (!request.EndedAtUtc.HasValue)
@@ -242,7 +242,7 @@ public sealed class EquipmentDowntimeService
             if (openDowntime)
             {
                 throw new EquipmentDowntimeManagementException(
-                    "This equipment already has an open downtime record.");
+                    "This equipment already has an open downtime record.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
             }
         }
 
@@ -306,7 +306,7 @@ public sealed class EquipmentDowntimeService
                 cancellationToken))
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not assigned to this downtime record's site.");
+                "You are not assigned to this downtime record's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (request.ConstructionSiteId.HasValue)
@@ -325,14 +325,14 @@ public sealed class EquipmentDowntimeService
                 cancellationToken))
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not assigned to the selected downtime site.");
+                "You are not assigned to the selected downtime site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (request.EndedAtUtc.HasValue &&
             request.EndedAtUtc.Value < request.StartedAtUtc)
         {
             throw new EquipmentDowntimeManagementException(
-                "Downtime end time cannot be earlier than start time.");
+                "Downtime end time cannot be earlier than start time.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         downtime.ConstructionSiteId =
@@ -385,13 +385,13 @@ public sealed class EquipmentDowntimeService
                 cancellationToken))
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not assigned to this downtime record's site.");
+                "You are not assigned to this downtime record's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         if (downtime.EndedAtUtc.HasValue)
         {
             throw new EquipmentDowntimeManagementException(
-                "This downtime record is already closed.");
+                "This downtime record is already closed.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         var normalizedEndedAtUtc = endedAtUtc.Kind == DateTimeKind.Utc
@@ -401,7 +401,7 @@ public sealed class EquipmentDowntimeService
         if (normalizedEndedAtUtc < downtime.StartedAtUtc)
         {
             throw new EquipmentDowntimeManagementException(
-                "Downtime end time cannot be earlier than start time.");
+                "Downtime end time cannot be earlier than start time.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         downtime.EndedAtUtc = normalizedEndedAtUtc;
@@ -424,7 +424,7 @@ public sealed class EquipmentDowntimeService
                 x => x.Id == downtimeId,
                 cancellationToken)
             ?? throw new EquipmentDowntimeManagementException(
-                "Equipment downtime record was not found.");
+                "Equipment downtime record was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private async Task EnsureConstructionSiteAccess(
@@ -442,7 +442,7 @@ public sealed class EquipmentDowntimeService
         if (!exists)
         {
             throw new EquipmentDowntimeManagementException(
-                "Construction site was not found in the equipment company.");
+                "Construction site was not found in the equipment company.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
     }
 
@@ -458,33 +458,33 @@ public sealed class EquipmentDowntimeService
             if (string.IsNullOrWhiteSpace(downtimeNumber))
             {
                 throw new EquipmentDowntimeManagementException(
-                    "Downtime number is required.");
+                    "Downtime number is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
             }
 
             if (downtimeNumber.Trim().Length > 30)
             {
                 throw new EquipmentDowntimeManagementException(
-                    "Downtime number cannot exceed 30 characters.");
+                    "Downtime number cannot exceed 30 characters.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
             }
         }
 
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new EquipmentDowntimeManagementException(
-                "Downtime reason is required.");
+                "Downtime reason is required.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (reason.Trim().Length > 500)
         {
             throw new EquipmentDowntimeManagementException(
-                "Downtime reason cannot exceed 500 characters.");
+                "Downtime reason cannot exceed 500 characters.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
 
         if (endedAtUtc.HasValue &&
             endedAtUtc.Value < startedAtUtc)
         {
             throw new EquipmentDowntimeManagementException(
-                "Downtime end time cannot be earlier than start time.");
+                "Downtime end time cannot be earlier than start time.", CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
         }
     }
 
@@ -502,7 +502,7 @@ public sealed class EquipmentDowntimeService
                 x => x.Id == currentUserId && x.IsActive && !x.IsDeleted,
                 cancellationToken)
             ?? throw new EquipmentDowntimeManagementException(
-                "Authenticated user was not found.");
+                "Authenticated user was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
     private static void EnsureCanManage(User actor)
@@ -515,7 +515,7 @@ public sealed class EquipmentDowntimeService
         }
 
         throw new EquipmentDowntimeManagementException(
-            "You are not authorized to manage equipment downtime.");
+            "You are not authorized to manage equipment downtime.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(
@@ -531,7 +531,7 @@ public sealed class EquipmentDowntimeService
             actor.CompanyId.Value != companyId)
         {
             throw new EquipmentDowntimeManagementException(
-                "You are not authorized to access this equipment downtime record.");
+                "You are not authorized to access this equipment downtime record.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 
@@ -540,7 +540,7 @@ public sealed class EquipmentDowntimeService
         if (!actor.CompanyId.HasValue)
         {
             throw new EquipmentDowntimeManagementException(
-                "Current user is not assigned to a company.");
+                "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
         return actor.CompanyId.Value;

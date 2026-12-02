@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/payments/{Id:guid}/edit"
 @page "/finance/sites/{SiteId:guid}/payments/{Id:guid}/edit"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -189,6 +190,7 @@ else
         try
         {
             var data = await FinanceService.GetPaymentAsync(Id);
+            UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
 
             _payment.PaymentNumber = data.PaymentNumber;
             _payment.PaymentDate = data.PaymentDate;
@@ -243,6 +245,7 @@ else
             }
 
             await FinanceService.UpdatePaymentAsync(Id, _payment);
+            UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
 
             if (SiteId.HasValue)
                 Navigation.NavigateTo($"/finance/sites/{SiteId.Value}/payments/{Id}");

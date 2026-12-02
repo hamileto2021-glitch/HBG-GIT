@@ -50,9 +50,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(records);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -72,9 +72,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(records);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -94,9 +94,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -118,9 +118,9 @@ public sealed class PayrollController : ControllerBase
                 new { payrollRecordId = record.Id },
                 record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -141,9 +141,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -177,9 +177,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -213,9 +213,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -248,9 +248,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -271,9 +271,9 @@ public sealed class PayrollController : ControllerBase
 
             return Ok(record);
         }
-        catch (PayrollManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
     [HttpGet("{payrollRecordId:guid}/payslip")]

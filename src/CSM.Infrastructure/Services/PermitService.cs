@@ -333,7 +333,7 @@ public sealed class PermitService : IPermitService
     private static void EnsureCanManage(User actor)
     {
         if (HasCompliancePermission(actor, GranularPermission.Compliance_Manage)) return;
-        throw new PermitManagementException("You are not authorized to manage permits.");
+        throw new PermitManagementException("You are not authorized to manage permits.", ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(

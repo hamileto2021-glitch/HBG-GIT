@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/materials/{Id:guid}/edit"
 @rendermode InteractiveServer
 
@@ -200,6 +201,7 @@ else
             }
 
             _categories = await ProcurementService.GetCategoriesAsync(_materialCompanyId);
+            UiNotifications.Show("Category created successfully.", UiNotificationType.Success);
             _model.Category = created.Value;
             _newCategoryName = string.Empty;
         }
@@ -230,6 +232,8 @@ else
             return;
         }
 
+        UiNotifications.Show("Material updated successfully.", UiNotificationType.Success);
+        await Task.Delay(2500);
         Navigation.NavigateTo("/materials", true);
     }
 

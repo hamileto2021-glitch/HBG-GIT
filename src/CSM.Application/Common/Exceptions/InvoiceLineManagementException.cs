@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class InvoiceLineManagementException : Exception
+public sealed class InvoiceLineManagementException : ManagementException
 {
-    public InvoiceLineManagementException(
-        string message)
-        : base(message)
+    public InvoiceLineManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

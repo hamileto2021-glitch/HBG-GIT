@@ -6,6 +6,7 @@
 
 @inject IContractorService ContractorService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Contractor</PageTitle>
 
@@ -38,14 +39,16 @@
             </div>
         </div>
     }
-    else if (!string.IsNullOrWhiteSpace(_errorMessage))
-    {
-        <div class="alert alert-danger">
-            @_errorMessage
-        </div>
-    }
     else
     {
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <div class="alert alert-danger">
+                @_errorMessage
+            </div>
+        }
+        @if (_loadedSuccessfully)
+        {
         <div class="card shadow-sm">
             <div class="card-body">
 
@@ -169,6 +172,7 @@
 
             </div>
         </div>
+        }
     }
 
 </div>
@@ -181,6 +185,7 @@
 
     private bool _loading = true;
     private bool _saving;
+    private bool _loadedSuccessfully;
     private string? _errorMessage;
     private string _status = "true";
 
@@ -211,6 +216,7 @@
             _status = contractor.IsActive
                 ? "true"
                 : "false";
+            _loadedSuccessfully = true;
         }
         catch (Exception ex)
         {
@@ -252,8 +258,9 @@
                 contractorId,
                 _request);
 
-            Navigation.NavigateTo(
-                $"/hr/contractors/details/{contractorId}");
+            UiNotifications.Show("Contractor updated successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(2500);
+            Navigation.NavigateTo($"/hr/contractors/details/{contractorId}");
         }
         catch (Exception ex)
         {

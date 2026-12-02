@@ -8,6 +8,7 @@
 @inject IEquipmentService EquipmentService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>New Hour Meter Entry</PageTitle>
 
@@ -204,6 +205,9 @@
             request.LogDateUtc = logDate;
 
             await EquipmentService.CreateHourLogAsync(request);
+
+            UiNotifications.Show("Hour-meter reading recorded successfully.", CSM.Web.Services.UiNotificationType.Success);
+            await Task.Delay(TimeSpan.FromMilliseconds(2500));
 
             Navigation.NavigateTo(
                 $"/equipment/hourmeter/site/{SiteId}");

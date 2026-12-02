@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/petty-cash/account/{AccountId:guid}/transactions"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
@@ -171,6 +172,7 @@
         try
         {
             await FinanceService.ApprovePettyCashTransactionAsync(transactionId);
+            UiNotifications.Show("Petty cash transaction approved successfully.", UiNotificationType.Success);
             _items = await FinanceService.GetPettyCashTransactionsAsync(AccountId);
             _account = await FinanceService.GetPettyCashAccountAsync(AccountId);
         }

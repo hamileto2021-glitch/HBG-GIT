@@ -1,3 +1,4 @@
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/payments/{Id:guid}"
 @page "/finance/sites/{SiteId:guid}/payments/{Id:guid}"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
@@ -249,6 +250,7 @@ else
     private async Task CompletePayment()
     {
         await FinanceService.ChangePaymentStatusAsync(Id, 2);
+        UiNotifications.Show("Payment status updated successfully.", UiNotificationType.Success);
 
         _payment = await FinanceService.GetPaymentAsync(Id);
 
@@ -258,6 +260,7 @@ else
     private async Task ReversePayment()
     {
         await FinanceService.ReversePaymentAsync(Id);
+        UiNotifications.Show("Payment reversed successfully.", UiNotificationType.Success);
 
         _payment = await FinanceService.GetPaymentAsync(Id);
 
@@ -284,6 +287,7 @@ else
             return;
 
         await FinanceService.DeletePaymentAsync(Id);
+        UiNotifications.Show("Payment deleted successfully.", UiNotificationType.Success);
 
         if (SiteId.HasValue)
             Navigation.NavigateTo($"/finance/sites/{SiteId.Value}/payments");
@@ -294,6 +298,7 @@ else
     private async Task PrintReceipt()
     {
         var pdf = await FinanceService.DownloadPaymentReceiptPdfAsync(Id);
+        UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
 
         await JS.InvokeVoidAsync(
             "downloadPdf",

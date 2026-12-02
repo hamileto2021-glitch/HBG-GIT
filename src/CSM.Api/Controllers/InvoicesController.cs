@@ -65,9 +65,9 @@ public sealed class InvoicesController : ControllerBase
 
             return Ok(invoice);
         }
-        catch (InvoiceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -89,9 +89,9 @@ public sealed class InvoicesController : ControllerBase
                 new { invoiceId = invoice.Id },
                 invoice);
         }
-        catch (InvoiceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -112,9 +112,9 @@ public sealed class InvoicesController : ControllerBase
 
             return Ok(invoice);
         }
-        catch (InvoiceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -135,9 +135,9 @@ public sealed class InvoicesController : ControllerBase
 
             return Ok(invoice);
         }
-        catch (InvoiceManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

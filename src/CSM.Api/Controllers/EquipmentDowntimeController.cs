@@ -39,9 +39,9 @@ public sealed class EquipmentDowntimeController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentDowntimeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -59,9 +59,9 @@ public sealed class EquipmentDowntimeController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentDowntimeManagementException ex)
+        catch (ManagementException ex)
         {
-            return NotFound(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -83,9 +83,9 @@ public sealed class EquipmentDowntimeController : ControllerBase
                 new { id = result.Id },
                 result);
         }
-        catch (EquipmentDowntimeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -106,9 +106,9 @@ public sealed class EquipmentDowntimeController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentDowntimeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -130,9 +130,9 @@ public sealed class EquipmentDowntimeController : ControllerBase
 
             return Ok(result);
         }
-        catch (EquipmentDowntimeManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

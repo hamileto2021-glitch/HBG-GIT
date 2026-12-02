@@ -1,9 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class PayrollManagementException : Exception
+public sealed class PayrollManagementException : ManagementException
 {
-    public PayrollManagementException(string message)
-        : base(message)
+    public PayrollManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

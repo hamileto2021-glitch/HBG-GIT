@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class MaterialRequestManagementException : Exception
+public sealed class MaterialRequestManagementException : ManagementException
 {
-    public MaterialRequestManagementException(
-        string message)
-        : base(message)
+    public MaterialRequestManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

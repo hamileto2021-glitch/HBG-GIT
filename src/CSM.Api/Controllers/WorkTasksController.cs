@@ -37,11 +37,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(tasks);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -60,11 +58,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -86,11 +82,9 @@ public sealed class WorkTasksController : ControllerBase
                 new { taskId = task.Id },
                 task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -111,11 +105,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -136,11 +128,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -161,11 +151,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -186,11 +174,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 
@@ -211,11 +197,9 @@ public sealed class WorkTasksController : ControllerBase
 
             return Ok(task);
         }
-        catch (WorkTaskManagementException ex)
+        catch (ManagementException ex)
         {
-            return StatusCode(
-                StatusCodes.Status403Forbidden,
-                new { message = ex.Message });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

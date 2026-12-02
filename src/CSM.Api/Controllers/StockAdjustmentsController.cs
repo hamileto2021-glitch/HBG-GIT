@@ -49,12 +49,9 @@ public sealed class StockAdjustmentsController : ControllerBase
 
             return Ok(result);
         }
-        catch (StockAdjustmentManagementException ex)
+        catch (ManagementException ex)
         {
-            return BadRequest(new
-            {
-                message = ex.Message
-            });
+            return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
 

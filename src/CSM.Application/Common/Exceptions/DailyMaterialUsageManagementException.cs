@@ -1,10 +1,11 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class DailyMaterialUsageManagementException : Exception
+public sealed class DailyMaterialUsageManagementException : ManagementException
 {
     public DailyMaterialUsageManagementException(
-        string message)
-        : base(message)
+        string message,
+        ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }

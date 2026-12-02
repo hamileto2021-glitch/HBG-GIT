@@ -1,10 +1,9 @@
 namespace CSM.Application.Common.Exceptions;
 
-public sealed class PurchaseOrderManagementException : Exception
+public sealed class PurchaseOrderManagementException : ManagementException
 {
-    public PurchaseOrderManagementException(
-        string message)
-        : base(message)
+    public PurchaseOrderManagementException(string message, ManagementErrorType errorType = ManagementErrorType.Validation)
+        : base(message, errorType)
     {
     }
 }
