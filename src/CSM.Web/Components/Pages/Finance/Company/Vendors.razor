@@ -5,6 +5,7 @@
 @using CSM.Web.Services
 
 @inject IVendorService VendorService
+@inject AuthService AuthService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 
@@ -26,11 +27,14 @@
             </div>
         </div>
 
+        @if (_canManage)
+        {
         <button class="btn btn-primary"
                 @onclick="CreateVendor">
             <i class="bi bi-plus-lg"></i>
             New Vendor
         </button>
+        }
     </div>
 
     @if (_loading)
@@ -89,6 +93,8 @@
                                 </td>
 
                                 <td>
+                                    @if (_canManage)
+                                    {
                                     <button class="btn btn-sm btn-outline-primary me-1"
                                             @onclick="() => EditVendor(vendor.Id)">
                                         Edit
@@ -97,6 +103,7 @@
                                             @onclick="() => DeleteVendor(vendor.Id)">
                                         Delete
                                     </button>
+                                        }
                                 </td>
 
                             </tr>
@@ -115,11 +122,19 @@
 @code {
 
     private bool _loading = true;
+    private bool _canManage;
 
     private List<VendorResponse> _vendors = [];
 
     protected override async Task OnInitializedAsync()
     {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        _canManage = scope.Roles.Any(role =>
+            role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("SiteManager", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("Accountant", StringComparison.OrdinalIgnoreCase));
+
         _vendors = (await VendorService.GetVendorsAsync()).ToList();
 
         _loading = false;

@@ -69,7 +69,7 @@ public sealed class GoodsReceiptsController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Policy = "Procurement.Inventory.Adjust")]
+    [Authorize(Policy = "Procurement.PurchaseOrder.Manage")]
     public async Task<ActionResult<GoodsReceiptResponse>> Create(
         [FromBody] CreateGoodsReceiptRequest request,
         CancellationToken cancellationToken)

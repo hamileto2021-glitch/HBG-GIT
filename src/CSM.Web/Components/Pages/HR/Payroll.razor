@@ -32,7 +32,7 @@
                 Back
             </button>
 
-            @if (_canManagePayroll && !_showSitePicker)
+            @if (_canManagePayroll && !_showSitePicker && !_showScopePicker)
             {
                 <button class="btn btn-primary"
                         @onclick="CreatePayroll">
@@ -43,7 +43,30 @@
         </div>
     </div>
 
-    @if (_showSitePicker)
+    @if (_showScopePicker)
+    {
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="card h-100 shadow-sm"><div class="card-body">
+                    <h5 class="card-title">Company Payroll</h5>
+                    <p class="text-muted">View payroll for company-level employees.</p>
+                    <button class="btn btn-primary w-100" @onclick="OpenCompanyPayroll">
+                        <i class="bi bi-building me-2"></i>Company Payroll
+                    </button>
+                </div></div>
+            </div>
+            <div class="col-md-6">
+                <div class="card h-100 shadow-sm"><div class="card-body">
+                    <h5 class="card-title">Site Payroll</h5>
+                    <p class="text-muted">Choose a construction site to view its payroll.</p>
+                    <button class="btn btn-outline-primary w-100" @onclick="OpenSitePicker">
+                        <i class="bi bi-geo-alt me-2"></i>Choose Site
+                    </button>
+                </div></div>
+            </div>
+        </div>
+    }
+    else if (_showSitePicker)
     {
         @if (_loading)
         {
@@ -202,18 +225,24 @@
 @code {
     [Parameter] public string? Scope { get; set; }
     [Parameter] public Guid? SiteId { get; set; }
+    [SupplyParameterFromQuery(Name = "showSitePicker")] public bool ShowSitePicker { get; set; }
 
     private List<PayrollResponse> _payroll = [];
     private List<SiteResponse> _sites = [];
     private bool _loading = true;
     private bool _isEmployee = true;
+    private bool _hasActiveSiteAccess;
     private bool _canManagePayroll;
     private bool _accessLoaded;
     private string? _error;
 
+    private bool _showScopePicker =>
+        !_isEmployee && !_hasActiveSiteAccess && !SiteId.HasValue &&
+        string.IsNullOrWhiteSpace(Scope);
+
     private bool _showSitePicker =>
         !_isEmployee && !SiteId.HasValue &&
-        string.Equals(Scope, "site", StringComparison.OrdinalIgnoreCase);
+        (ShowSitePicker || string.Equals(Scope, "site", StringComparison.OrdinalIgnoreCase));
 
     private string PageHeading => SiteId.HasValue
         ? "Site Payroll"
@@ -230,6 +259,7 @@
                 var userScope = await AuthService.GetCurrentUserScopeAsync();
                 _isEmployee = userScope.Roles.Any(role =>
                     string.Equals(role, "Employee", StringComparison.OrdinalIgnoreCase));
+                _hasActiveSiteAccess = userScope.HasActiveSiteAccess;
 
                 var permissions = await AuthService.GetPermissionsAsync();
                 _canManagePayroll = permissions.Contains(
@@ -251,15 +281,17 @@
             await LoadPayroll("Site", SiteId.Value);
         else if (string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase))
             await LoadPayroll("Company");
+        else if (_showScopePicker)
+            _loading = false;
         else if (_showSitePicker)
             await LoadSites();
+        else if (_hasActiveSiteAccess)
+        {
+            Navigation.NavigateTo("/hr/payroll/site", replace: true);
+        }
         else
         {
-            _payroll.Clear();
-            _sites.Clear();
-            _error = null;
-            _loading = false;
-            Navigation.NavigateTo("/hr");
+            await LoadPayroll("Company");
         }
     }
 
@@ -336,8 +368,12 @@
     {
         if (SiteId.HasValue)
             Navigation.NavigateTo("/hr/payroll/site");
+        else if (string.Equals(Scope, "site", StringComparison.OrdinalIgnoreCase))
+            Navigation.NavigateTo("/hr/payroll?showSitePicker=true");
+        else if (string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase))
+            Navigation.NavigateTo("/hr/payroll");
         else
-            Navigation.NavigateTo("/hr");
+            Navigation.NavigateTo("/dashboard");
     }
 
     private static string GetStatusClass(string status) => status switch

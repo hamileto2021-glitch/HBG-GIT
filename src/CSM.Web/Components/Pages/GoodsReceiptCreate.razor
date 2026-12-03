@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IProcurementService ProcurementService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 @inject UiNotificationService UiNotifications
 
@@ -24,6 +25,8 @@
     </div>
 }
 
+@if (canManageGoodsReceipts)
+{
 <EditForm Model="@request"
               OnValidSubmit="@Save"
               FormName="GoodsReceiptCreateForm">
@@ -146,21 +149,30 @@
                     Cancel
                 </button>
 
-                <button class="btn btn-success"
+                <PermissionView AnyOf="@GoodsReceiptManagePermission">
+<button class="btn btn-success"
                         type="submit">
                     Save Goods Receipt
                 </button>
+</PermissionView>
 
             </div>
 
         </div>
 
     </EditForm>
+}
+else if (!loading)
+{
+    <div class="alert alert-warning">You are not authorized to manage goods receipts.</div>
+}
 
 @code {
+    private static readonly string[] GoodsReceiptManagePermission = ["Procurement_PurchaseOrder_Manage"];
     [Parameter] public Guid SiteId { get; set; }
 
     private bool loading = true;
+    private bool canManageGoodsReceipts;
 
 
 
@@ -210,6 +222,23 @@
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+        canManageGoodsReceipts =
+            scope.Roles.Any(role =>
+                role == "SuperAdmin" ||
+                role == "CompanyAdmin" ||
+                role == "SiteManager" ||
+                role == "Accountant") &&
+            permissions.Contains("Procurement_PurchaseOrder_Manage");
+
+        if (!canManageGoodsReceipts)
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
 
         var all = await ProcurementService.GetPurchaseOrdersAsync();
 

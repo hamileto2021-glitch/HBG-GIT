@@ -38,9 +38,11 @@ else
                 <div class="text-muted">Material Master Catalogue</div>
             </div>
 
-            <button class="btn btn-primary" @onclick="NewMaterial">
-                + New Material
-            </button>
+            <PermissionView AnyOf="@MaterialCreatePermission">
+                <button class="btn btn-primary" @onclick="NewMaterial">
+                    + New Material
+                </button>
+            </PermissionView>
         </div>
 
         <div class="card shadow-sm">
@@ -55,14 +57,15 @@ else
                             <th>Unit</th>
                             <th>Type</th>
                             <th>Status</th>
+                            <th>Actions</th>
                         </tr>
                     </thead>
 
                     <tbody>
                         @foreach (var material in _materials)
                         {
-                            <tr style="cursor:pointer"
-                                @onclick='() => Edit(material.Id)'>
+                            <tr
+                                >
                                 <td>@material.MaterialCode</td>
                                 <td>@material.Name</td>
                                 <td>@material.Category</td>
@@ -72,6 +75,11 @@ else
                                     <span class="badge @(material.IsActive ? "bg-success" : "bg-secondary")">
                                         @(material.IsActive ? "Active" : "Inactive")
                                     </span>
+                                </td>
+                                <td>
+                                    <PermissionView AnyOf="@MaterialCreatePermission">
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => Edit(material.Id)">Edit</button>
+                                    </PermissionView>
                                 </td>
                             </tr>
                         }
@@ -86,6 +94,8 @@ else
 }
 
 @code {
+    private static readonly string[] MaterialCreatePermission = ["Procurement_Inventory_Adjust"];
+
     private List<MaterialResponse> _materials = [];
     private bool _loading = true;
     private string? _error;

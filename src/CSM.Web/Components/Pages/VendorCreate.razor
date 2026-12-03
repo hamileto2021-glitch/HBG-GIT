@@ -118,11 +118,14 @@
                     Cancel
                 </button>
 
+                @if (_canManage)
+                {
                 <button class="btn btn-primary"
                         @onclick="Save"
                         disabled="@saving">
                     @(saving ? "Saving..." : "Save Vendor")
                 </button>
+                }
             </div>
 
         </div>
@@ -138,11 +141,18 @@
 
     private IReadOnlyList<CompanyLookupApiResponse> _companies = [];
     private bool _isSuperAdmin;
+    private bool _canManage;
     private bool saving;
 
     protected override async Task OnInitializedAsync()
     {
         var scope = await AuthService.GetCurrentUserScopeAsync();
+        _canManage = scope.Roles.Any(role =>
+            role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("SiteManager", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("Accountant", StringComparison.OrdinalIgnoreCase));
+
         _isSuperAdmin = scope.Roles.Any(
             role => string.Equals(
                 role,

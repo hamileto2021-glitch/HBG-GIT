@@ -63,12 +63,29 @@ else
     private bool _loading = true;
     private bool _isAllowed;
     private bool _permissionCheckFailed;
+    private bool _permissionCheckPending = true;
 
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
     {
         _loading = true;
         _isAllowed = false;
         _permissionCheckFailed = false;
+        _permissionCheckPending = true;
+        return Task.CompletedTask;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_permissionCheckPending)
+            return;
+
+        _permissionCheckPending = false;
+        await CheckPermissionsAsync();
+        StateHasChanged();
+    }
+
+    private async Task CheckPermissionsAsync()
+    {
         var path = Navigation.ToBaseRelativePath(Navigation.Uri);
         var required =
             PermissionRoutePolicy.GetRequiredPermissions(path);
@@ -164,6 +181,8 @@ else
 
     private async Task RetryPermissionCheckAsync()
     {
-        await OnParametersSetAsync();
+        _loading = true;
+        _permissionCheckFailed = false;
+        await CheckPermissionsAsync();
     }
 }

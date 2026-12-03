@@ -94,10 +94,12 @@ else
                         </button>
 
                         <div style="width: 220px;">
-                            <input class="form-control"
-                                   placeholder="Reason for rejection (required)"
-                                   @bind="rejectionRemarks"
-                                   disabled="@processing" />
+                            <PermissionView AnyOf="@MaterialRequestApprovePermission">
+                                            <input class="form-control"
+                                                   placeholder="Reason for rejection (required)"
+                                                   @bind="rejectionRemarks"
+                                                   disabled="@processing" />
+                                        </PermissionView>
                         </div>
 
                         <button class="btn btn-danger material-request-action"
@@ -194,13 +196,15 @@ else
                                     @if (string.Equals(request.Status, "Submitted",
                                         StringComparison.OrdinalIgnoreCase))
                                     {
-                                        <input type="number"
-                                               class="form-control form-control-sm text-end"
-                                               min="0"
-                                               max="@line.RequestedQuantity"
-                                               step="0.01"
-                                               @bind="line.ApprovedQuantity"
-                                               disabled="@processing" />
+                                        <PermissionView AnyOf="@MaterialRequestApprovePermission">
+                                            <input type="number"
+                                                   class="form-control form-control-sm text-end"
+                                                   min="0"
+                                                   max="@line.RequestedQuantity"
+                                                   step="0.01"
+                                                   @bind="line.ApprovedQuantity"
+                                                   disabled="@processing" />
+                                        </PermissionView>
                                     }
                                     else
                                     {

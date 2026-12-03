@@ -33,10 +33,11 @@ else
                 </div>
             </div>
 
-            <button class="btn btn-primary"
-                    @onclick="NewRequest">
-                + New Request
-            </button>
+            <PermissionView AnyOf="@MaterialRequestCreatePermission">
+                <button class="btn btn-primary" @onclick="NewRequest">
+                    + New Request
+                </button>
+            </PermissionView>
         </div>
 
         @if (requests.Count == 0)
@@ -72,6 +73,8 @@ else
 }
 
 @code {
+    private static readonly string[] MaterialRequestCreatePermission = ["Procurement_MaterialRequest_Submit"];
+
     [Parameter]
     public Guid SiteId { get; set; }
 

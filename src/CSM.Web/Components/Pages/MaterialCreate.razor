@@ -158,9 +158,11 @@
                 </div>
 
                 <div class="d-flex gap-2">
-                    <button class="btn btn-primary px-4" type="submit">
+                    <PermissionView AnyOf="@MaterialManagePermission">
+<button class="btn btn-primary px-4" type="submit">
                         Save Material
                     </button>
+</PermissionView>
 
                     <button class="btn btn-outline-secondary"
                             type="button"
@@ -176,6 +178,7 @@
 </div>
 
 @code {
+    private static readonly string[] MaterialManagePermission = ["Procurement_Inventory_Adjust"];
     private CreateMaterialRequest _model = new()
     {
         IsActive = true

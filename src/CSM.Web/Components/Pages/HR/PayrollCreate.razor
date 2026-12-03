@@ -286,7 +286,7 @@
         _selectedSiteId = null;
         _selectedSiteName = null;
         _model.EmployeeId = Guid.Empty;
-        await LoadEmployees("Company");
+        await LoadEmployees(null);
     }
 
     private async Task LoadSites()
@@ -322,7 +322,7 @@
         await LoadEmployees("Site", siteId);
     }
 
-    private async Task LoadEmployees(string employeeScope, Guid? siteId = null)
+    private async Task LoadEmployees(string? employeeScope, Guid? siteId = null)
     {
         _loadingEmployees = true;
         _error = null;

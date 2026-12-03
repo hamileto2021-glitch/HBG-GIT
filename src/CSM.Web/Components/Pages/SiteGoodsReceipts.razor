@@ -5,6 +5,7 @@
 @using CSM.Web.Services
 
 @inject IProcurementService ProcurementService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Goods Receipts</PageTitle>
@@ -30,10 +31,15 @@ else
                 <div class="text-muted">Selected construction site</div>
             </div>
 
-            <button class="btn btn-primary"
-                    @onclick="NewReceipt">
-                + New Goods Receipt
-            </button>
+            @if (canManageGoodsReceipts)
+            {
+            <PermissionView AnyOf="@GoodsReceiptCreatePermission">
+                        <button class="btn btn-primary"
+                                @onclick="NewReceipt">
+                            + New Goods Receipt
+                        </button>
+                    </PermissionView>
+            }
         </div>
 
         @if (receipts.Count == 0)
@@ -69,16 +75,29 @@ else
 }
 
 @code {
+    private static readonly string[] GoodsReceiptCreatePermission = ["Procurement_PurchaseOrder_Manage"];
+
     [Parameter]
     public Guid SiteId { get; set; }
 
     private bool loading = true;
+    private bool canManageGoodsReceipts;
 
     private List<GoodsReceiptResponse> receipts = [];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+        canManageGoodsReceipts =
+            scope.Roles.Any(role =>
+                role == "SuperAdmin" ||
+                role == "CompanyAdmin" ||
+                role == "SiteManager" ||
+                role == "Accountant") &&
+            permissions.Contains("Procurement_PurchaseOrder_Manage");
 
         var all = await ProcurementService.GetGoodsReceiptsAsync();
 

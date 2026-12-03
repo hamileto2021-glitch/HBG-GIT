@@ -5,6 +5,7 @@
 @using CSM.Web.Services
 
 @inject IVendorService VendorService
+@inject AuthService AuthService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject UiNotificationService UiNotifications
@@ -36,6 +37,8 @@
                 <h2>@vendor.Name</h2>
             </div>
 
+            @if (_canManage)
+            {
             <div class="d-flex align-items-center gap-2">
                 <button class="btn btn-outline-primary"
                         @onclick="EditVendor">
@@ -46,6 +49,7 @@
                     Delete
                 </button>
             </div>
+            }
 
             <span class="badge @(vendor.IsActive ? "bg-success" : "bg-secondary")">
                 @(vendor.IsActive ? "Active" : "Inactive")
@@ -121,9 +125,17 @@
 
     private VendorResponse? vendor;
     private bool loading = true;
+    private bool _canManage;
 
     protected override async Task OnInitializedAsync()
     {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        _canManage = scope.Roles.Any(role =>
+            role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("SiteManager", StringComparison.OrdinalIgnoreCase) ||
+            role.Equals("Accountant", StringComparison.OrdinalIgnoreCase));
+
         vendor = await VendorService.GetVendorAsync(Id);
         loading = false;
     }

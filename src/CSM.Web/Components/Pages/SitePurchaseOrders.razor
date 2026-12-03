@@ -30,10 +30,11 @@ else
                 <div class="text-muted">Selected construction site</div>
             </div>
 
-            <button class="btn btn-primary"
-                    @onclick="NewPurchaseOrder">
-                + New Purchase Order
-            </button>
+            <PermissionView AnyOf="@PurchaseOrderCreatePermission">
+                <button class="btn btn-primary" @onclick="NewPurchaseOrder">
+                    + New Purchase Order
+                </button>
+            </PermissionView>
         </div>
 
         @if (orders.Count == 0)
@@ -72,6 +73,8 @@ else
 }
 
 @code {
+    private static readonly string[] PurchaseOrderCreatePermission = ["Procurement_PurchaseOrder_Manage"];
+
     [Parameter]
     public Guid SiteId { get; set; }
 

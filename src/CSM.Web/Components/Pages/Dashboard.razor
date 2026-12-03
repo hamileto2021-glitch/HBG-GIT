@@ -432,7 +432,9 @@
         HasPermission(permissions, "Projects_View") ||
         HasPermission(permissions, "HRM_Employee_View") ||
         HasPermission(permissions, "Compliance_View") ||
-        HasPermission(permissions, "Procurement_Inventory_View");
+        HasPermission(permissions, "Procurement_Inventory_View") ||
+        HasPermission(permissions, "Finance_Payment_View") ||
+        HasPermission(permissions, "Procurement_PurchaseOrder_View");
 
     private static string Money(decimal? value) =>
         value.HasValue ? $"ETB {value.Value:N0}" : "Not available";

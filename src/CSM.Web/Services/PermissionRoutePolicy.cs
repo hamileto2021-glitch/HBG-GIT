@@ -256,7 +256,7 @@ public static class PermissionRoutePolicy
 
                 return IsMutationRoute(path)
                     ? ["HRM_Payroll_Approve"]
-                    : ["HRM_Payroll_View", "HRM_Payroll_Approve"];
+                    : ["HRM_Payroll_View"];
             }
 
             if (path.Contains("employee", StringComparison.Ordinal))

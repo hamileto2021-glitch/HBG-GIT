@@ -158,11 +158,13 @@ else
 
                 <div class="card-footer text-end">
 
-                    <button type="submit"
+                    <PermissionView AnyOf="@PurchaseOrderManagePermission">
+<button type="submit"
                             class="btn btn-success"
                             disabled="@saving">
                         @(saving ? "Saving..." : "Save Purchase Order")
                     </button>
+</PermissionView>
 
                 </div>
 
@@ -174,6 +176,7 @@ else
 }
 
 @code {
+    private static readonly string[] PurchaseOrderManagePermission = ["Procurement_PurchaseOrder_Manage"];
     [Parameter] public Guid SiteId { get; set; }
 
     private bool _loaded;

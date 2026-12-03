@@ -135,11 +135,13 @@
                     Cancel
                 </button>
 
-                <button class="btn btn-primary"
-                        @onclick="SaveTransfer"
-                        disabled="@saving">
-                    @(saving ? "Saving..." : "Save Transfer")
-                </button>
+                <PermissionView AnyOf="@InventoryAdjustPermission">
+                    <button class="btn btn-primary"
+                            @onclick="SaveTransfer"
+                            disabled="@saving">
+                        @(saving ? "Saving..." : "Save Transfer")
+                    </button>
+                </PermissionView>
             </div>
 
         </div>
@@ -148,6 +150,8 @@
 </div>
 
 @code {
+    private static readonly string[] InventoryAdjustPermission = ["Procurement_Inventory_Adjust"];
+
     [Parameter]
     public Guid? SiteId { get; set; }
     private StockTransferCreateModel model = new();

@@ -174,11 +174,13 @@
                     Cancel
                 </button>
 
-                <button class="btn btn-primary"
+                <PermissionView AnyOf="@InventoryAdjustPermission">
+<button class="btn btn-primary"
                         @onclick="SaveUsage"
                         disabled="@saving">
                     @(saving ? "Saving..." : "Save Usage")
                 </button>
+</PermissionView>
 
             </div>
 
@@ -188,6 +190,7 @@
 </div>
 
 @code {
+    private static readonly string[] InventoryAdjustPermission = ["Procurement_Inventory_Adjust"];
     [Parameter]
         public Guid? SiteId { get; set; }
 
