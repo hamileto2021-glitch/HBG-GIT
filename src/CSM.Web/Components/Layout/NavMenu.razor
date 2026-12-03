@@ -79,18 +79,6 @@
                 </div>
             }
 
-            @if (HasPermission("Sites_View") || HasPermission("Sites_Manage"))
-            {
-                <div class="nav-item">
-                    <NavLink class="nav-link"
-                             href="/sites-management"
-                             Match="NavLinkMatch.Prefix">
-                        <span class="bi bi-geo-alt nav-icon" aria-hidden="true"></span>
-                        <span class="nav-label">Construction Sites</span>
-                    </NavLink>
-                </div>
-            }
-
             <!-- Procurement -->
             @if (HasPermission("Procurement_MaterialRequest_View") ||
                  HasPermission("Procurement_PurchaseOrder_View") ||
