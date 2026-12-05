@@ -139,7 +139,8 @@
                         Cancel
                     </button>
 
-                    <button type="submit"
+                    <PermissionView AnyOf="@ShiftSubmitPermission">
+<button type="submit"
                             class="btn btn-primary"
                             disabled="@_saving">
 
@@ -156,6 +157,7 @@
                         }
 
                     </button>
+</PermissionView>
 
                 </div>
 
@@ -167,6 +169,7 @@
 </div>
 
 @code {
+    private static readonly string[] ShiftSubmitPermission = ["HRM_Shift_Submit"];
     private string _startTime = "08:00";
     private string _endTime = "17:00";
 

@@ -2129,7 +2129,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ConstructionSiteId")
+                    b.Property<Guid?>("ConstructionSiteId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -2200,6 +2200,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasIndex("ConstructionSiteId");
 
                     b.HasIndex("ShiftId");
+
+                    b.HasIndex("EmployeeId", "AttendanceDate")
+                        .IsUnique()
+                        .HasFilter("\"ConstructionSiteId\" IS NULL");
 
                     b.HasIndex("EmployeeId", "ConstructionSiteId", "AttendanceDate")
                         .IsUnique();
@@ -6793,8 +6797,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasOne("CSM.Domain.Entities.Organization.ConstructionSite", "ConstructionSite")
                         .WithMany("Attendances")
                         .HasForeignKey("ConstructionSiteId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.HRM.Employee", "Employee")
                         .WithMany("Attendances")

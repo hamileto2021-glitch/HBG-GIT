@@ -216,7 +216,8 @@
                         Cancel
                     </button>
 
-                    <button type="submit"
+                    <PermissionView AnyOf="@EmployeeManagePermission">
+<button type="submit"
                             class="btn btn-primary"
                             disabled="@_saving">
                         @if (_saving)
@@ -230,6 +231,7 @@
                             <span>Create Employee</span>
                         }
                     </button>
+</PermissionView>
                 </div>
             </EditForm>
         </div>
@@ -237,6 +239,7 @@
 </div>
 
 @code {
+    private static readonly string[] EmployeeManagePermission = ["HRM_Employee_Manage"];
     [Parameter]
     [SupplyParameterFromQuery]
     public Guid? SiteId { get; set; }

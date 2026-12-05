@@ -58,7 +58,7 @@
     else
     {
         <section class="equipment-grid" aria-label="Equipment management options">
-            @if (_canViewEquipment || _canViewInventory)
+            @if (_canViewInventory)
             {
                 <NavigationCard Href="/equipment/list"
                                 Title="Equipment"
@@ -67,7 +67,7 @@
                                 Tone="NavigationCardTone.Blue" />
             }
 
-            @if (_canManageEquipment)
+            @if (_canViewEquipment && _canViewInventory)
             {
                 <NavigationCard Href="/equipment/sites"
                                 Title="Assignments"
@@ -104,11 +104,14 @@
                                 IconClass="bi bi-stopwatch"
                                 Tone="NavigationCardTone.Violet" />
 
-                <NavigationCard Href="/equipment/utilization-sites"
+                @if (_canViewInventory)
+                {
+                    <NavigationCard Href="/equipment/utilization-sites"
                                 Title="Utilization"
                                 Description="View equipment hours, fuel usage, downtime, and maintenance cost."
                                 IconClass="bi bi-graph-up-arrow"
                                 Tone="NavigationCardTone.Green" />
+                }
 
                 <NavigationCard Href="/equipment/timesheet-sites"
                                 Title="Daily Timesheets"

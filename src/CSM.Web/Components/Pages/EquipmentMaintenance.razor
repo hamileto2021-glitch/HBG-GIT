@@ -7,6 +7,7 @@
 @using CSM.Web.Services
 
 @inject IEquipmentService EquipmentService
+@inject IAuthService AuthService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
@@ -15,7 +16,7 @@
 
 <div class="container py-4">
 
-    <div class="d-flex align-items-center justify-content-between mb-4">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
 
         <div class="d-flex align-items-center">
 
@@ -35,10 +36,12 @@
 
         </div>
 
-        <button class="btn btn-primary"
-                @onclick="NewMaintenance">
-            + New Maintenance
-        </button>
+        @if (_canManage)
+        {
+            <button class="btn btn-primary" @onclick="NewMaintenance">
+                + New Maintenance
+            </button>
+        }
 
     </div>
 
@@ -46,6 +49,12 @@
     {
         <div class="text-center py-5">
             <div class="spinner-border"></div>
+        </div>
+    }
+    else if (!_canView)
+    {
+        <div class="alert alert-warning">
+            You do not have permission to view equipment maintenance.
         </div>
     }
     else if (!string.IsNullOrWhiteSpace(errorMessage))
@@ -68,7 +77,7 @@
 
                 <div class="card-body">
 
-                    <div class="d-flex justify-content-between">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
 
                         <div>
                             <h5 class="mb-1">
@@ -80,7 +89,7 @@
                             </div>
                         </div>
 
-                        <div class="text-end">
+                        <div class="d-flex flex-wrap align-items-center justify-content-end gap-2">
                             @if (item.CompletedAtUtc.HasValue)
                             {
                                 <span class="badge bg-success">Completed</span>
@@ -89,21 +98,27 @@
                             {
                                 <span class="badge bg-warning text-dark">In Progress</span>
 
-                                <button class="btn btn-sm btn-success ms-2"
-                                        disabled="@saving"
-                                        @onclick="() => CompleteMaintenanceAsync(item)">
-                                    Complete
-                                </button>
+                                @if (_canManage)
+                                {
+                                    <button class="btn btn-sm btn-success"
+                                            disabled="@saving"
+                                            @onclick="() => CompleteMaintenanceAsync(item)">
+                                        Complete
+                                    </button>
+                                }
                             }
                             else
                             {
                                 <span class="badge bg-secondary">Scheduled</span>
 
-                                <button class="btn btn-sm btn-primary ms-2"
-                                        disabled="@saving"
-                                        @onclick="() => StartMaintenanceAsync(item)">
-                                    Start
-                                </button>
+                                @if (_canManage)
+                                {
+                                    <button class="btn btn-sm btn-primary"
+                                            disabled="@saving"
+                                            @onclick="() => StartMaintenanceAsync(item)">
+                                        Start
+                                    </button>
+                                }
                             }
                         </div>
 
@@ -178,6 +193,8 @@
     private List<EquipmentMaintenanceResponse> records = [];
 
     private bool loading = true;
+    private bool _canView;
+    private bool _canManage;
 
     private string? errorMessage;
 
@@ -188,6 +205,13 @@
 
         try
         {
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canView = permissions.Contains("Equipment_View");
+            _canManage = permissions.Contains("Equipment_Manage");
+
+            if (!_canView)
+                return;
+
             var sites =
                 await ProjectService.GetSitesAsync();
 
@@ -255,7 +279,7 @@
         DateTime? startedAtUtc,
         DateTime? completedAtUtc)
     {
-        if (saving)
+        if (saving || !_canManage)
             return;
 
         saving = true;

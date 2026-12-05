@@ -106,6 +106,7 @@ public sealed class EquipmentUtilizationController : ControllerBase
             }
 
             var result = await _service.GetAllAsync(
+                userId,
                 isSuperAdmin ? null : user.CompanyId,
                 authorizedSiteIds,
                 cancellationToken);

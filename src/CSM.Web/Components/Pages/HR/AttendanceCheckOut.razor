@@ -115,7 +115,8 @@
 
                     <div class="mt-4 d-flex gap-2">
 
-                        <button class="btn btn-primary"
+                        <PermissionView AnyOf="@AttendanceSubmitPermission">
+<button class="btn btn-primary"
                                 disabled="@_saving"
                                 @onclick="CheckOut">
 
@@ -130,6 +131,7 @@
                             }
 
                         </button>
+</PermissionView>
 
                         <button class="btn btn-outline-secondary"
                                 disabled="@_saving"
@@ -146,6 +148,7 @@
 </div>
 
 @code {
+    private static readonly string[] AttendanceSubmitPermission = ["HRM_Attendance_Submit"];
 
     [Parameter]
     public Guid AttendanceId { get; set; }

@@ -6,6 +6,7 @@ using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -14,13 +15,16 @@ public sealed class EmployeeService : IEmployeeService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public EmployeeService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EmployeeResponse>> GetAllAsync(
@@ -165,6 +169,7 @@ if (siteId.HasValue)
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         Guid companyId;
 
@@ -347,6 +352,7 @@ if (siteId.HasValue)
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var employee = await GetEmployeeAsync(
             actor,
@@ -445,6 +451,7 @@ if (siteId.HasValue)
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var employee = await GetEmployeeAsync(
             actor,
@@ -674,6 +681,22 @@ if (siteId.HasValue)
         {
             throw new EmployeeManagementException(
                 "You are only authorized to access your own employee record.");
+        }
+    }
+
+    private async Task EnsureCanManageAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Employee_Manage.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new EmployeeManagementException(
+                "You are not authorized to manage employees.");
         }
     }
 

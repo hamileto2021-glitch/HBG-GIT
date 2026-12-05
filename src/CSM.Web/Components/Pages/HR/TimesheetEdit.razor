@@ -184,11 +184,13 @@
                                                    @bind-Value="_submitModel.Remarks" />
                                 </div>
 
-                                <button type="submit"
+                                <PermissionView AnyOf="@TimesheetSubmitPermission">
+<button type="submit"
                                         class="btn btn-primary w-100"
                                         disabled="@_processing">
                                     Submit Timesheet
                                 </button>
+</PermissionView>
 
                             </EditForm>
                         }
@@ -209,19 +211,23 @@
 
                                 <div class="d-grid gap-2">
 
-                                    <button type="button"
+                                    <PermissionView AnyOf="@TimesheetApprovePermission">
+<button type="button"
                                             class="btn btn-success"
                                             @onclick="ApproveAsync"
                                             disabled="@_processing">
                                         Approve
                                     </button>
+</PermissionView>
 
-                                    <button type="button"
+                                    <PermissionView AnyOf="@TimesheetApprovePermission">
+<button type="button"
                                             class="btn btn-danger"
                                             @onclick="RejectAsync"
                                             disabled="@_processing">
                                         Reject
                                     </button>
+</PermissionView>
 
                                 </div>
 
@@ -244,12 +250,14 @@
                                                        @bind-Value="_cancelModel.Remarks" />
                                     </div>
 
-                                    <button type="button"
+                                    <PermissionView AnyOf="@TimesheetSubmitPermission">
+<button type="button"
                                             class="btn btn-outline-danger w-100"
                                             @onclick="CancelAsync"
                                             disabled="@_processing">
                                         Cancel Timesheet
                                     </button>
+</PermissionView>
 
                                 </EditForm>
                             </div>
@@ -266,6 +274,8 @@
 </div>
 
 @code {
+    private static readonly string[] TimesheetApprovePermission = ["HRM_Timesheet_Approve"];
+    private static readonly string[] TimesheetSubmitPermission = ["HRM_Timesheet_Submit"];
     [Parameter]
     public Guid TimesheetId { get; set; }
 

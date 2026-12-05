@@ -25,11 +25,13 @@
                 Back
             </button>
 
-            <button class="btn btn-primary"
+            <PermissionView AnyOf="@ShiftSubmitPermission">
+<button class="btn btn-primary"
                     @onclick="CreateShift">
                 <i class="bi bi-plus-lg me-1"></i>
                 Add Shift
             </button>
+</PermissionView>
         </div>
     </div>
 
@@ -134,13 +136,16 @@
                                     </td>
 
                                     <td class="text-end">
-                                        <button class="btn btn-sm btn-outline-primary me-1"
+                                        <PermissionView AnyOf="@ShiftSubmitPermission">
+<button class="btn btn-sm btn-outline-primary me-1"
                                                 @onclick="() => EditShift(shift.Id)">
                                             <i class="bi bi-pencil me-1"></i>
                                             Edit
                                         </button>
+</PermissionView>
 
-                                        <button class="btn btn-sm @(shift.IsActive ? "btn-outline-danger" : "btn-outline-success")"
+                                        <PermissionView AnyOf="@ShiftSubmitPermission">
+<button class="btn btn-sm @(shift.IsActive ? "btn-outline-danger" : "btn-outline-success")"
                                                 @onclick="() => ChangeActiveStatus(shift)">
                                             @if (shift.IsActive)
                                             {
@@ -153,6 +158,7 @@
                                                 <span>Activate</span>
                                             }
                                         </button>
+</PermissionView>
                                     </td>
                                 </tr>
                             }
@@ -165,6 +171,7 @@
 </div>
 
 @code {
+    private static readonly string[] ShiftSubmitPermission = ["HRM_Shift_Submit"];
     private List<ShiftResponse> _shifts = [];
     private bool _loading;
     private string? _error;

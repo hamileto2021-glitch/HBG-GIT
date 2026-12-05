@@ -5,12 +5,13 @@
 @using CSM.Web.Services
 
 @inject IEquipmentService EquipmentService
+@inject IAuthService AuthService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
 
 <div class="container py-4">
 
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
 
         <div>
             <h2 class="mb-0">Daily Equipment Report</h2>
@@ -45,6 +46,10 @@
     <div class="text-center py-5">
         <div class="spinner-border"></div>
     </div>
+}
+else if (!_canView)
+{
+    <div class="alert alert-warning">You do not have permission to view equipment timesheets.</div>
 }
 else
 {
@@ -121,6 +126,7 @@ else
     private DateTime reportDate = DateTime.Today;
 
     private bool loading = true;
+    private bool _canView;
 
     private List<EquipmentTimesheetResponse> report = [];
 
@@ -145,6 +151,15 @@ else
         if (!firstRender)
             return;
 
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canView = permissions.Contains("Equipment_View", StringComparer.Ordinal);
+        if (!_canView)
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+
         var site = (await ProjectService.GetSitesAsync())
             .FirstOrDefault(x => x.Id == SiteId);
 
@@ -157,6 +172,9 @@ else
 
     private async Task LoadReport()
     {
+        if (!_canView)
+            return;
+
         loading = true;
 
         var data = await EquipmentService.GetTimesheetsAsync();

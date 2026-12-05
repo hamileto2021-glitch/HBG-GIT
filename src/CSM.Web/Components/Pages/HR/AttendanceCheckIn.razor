@@ -61,10 +61,13 @@
                 {
                     <h5 class="mb-3">Select Employee Scope</h5>
                     <div class="d-flex gap-3 flex-wrap mb-4">
-                        <button class="btn btn-outline-primary"
-                                @onclick='() => SelectScopeAsync("Company")'>
+                        @if (!_hasActiveSiteAccess)
+                        {
+                            <button class="btn btn-outline-primary"
+                            @onclick='() => SelectScopeAsync("Company")'>
                             Company Employees
-                        </button>
+                            </button>
+                        }
                         <button class="btn btn-outline-primary"
                                 @onclick='() => SelectScopeAsync("Site")'>
                             Site Employees
@@ -86,7 +89,9 @@
                 {
                 <div class="row g-3">
 
-                    <div class="col-md-6">
+                    @if (_isEmployee || _scope == "Site")
+            {
+<div class="col-md-6">
                         <label class="form-label">
                             Construction Site
                         </label>
@@ -106,6 +111,8 @@
 
                         </select>
                     </div>
+
+                                }
 
                     <div class="col-md-6">
                         <label class="form-label">
@@ -194,7 +201,8 @@
 
                 <div class="mt-4 d-flex gap-2">
 
-                    <button class="btn btn-primary"
+                    <PermissionView AnyOf="@AttendanceSubmitPermission">
+<button class="btn btn-primary"
                             disabled="@_saving"
                             @onclick="CheckIn">
 
@@ -209,6 +217,7 @@
                         }
 
                     </button>
+</PermissionView>
 
                     <button class="btn btn-outline-secondary"
                             disabled="@_saving"
@@ -226,6 +235,7 @@
 </div>
 
 @code {
+    private static readonly string[] AttendanceSubmitPermission = ["HRM_Attendance_Submit"];
 
     private List<EmployeeResponse> _employees = [];
     private List<SiteResponse> _sites = [];
@@ -243,6 +253,7 @@
     private bool _loading = true;
     private bool _saving;
     private bool _isEmployee;
+    private bool _hasActiveSiteAccess;
 
     private string? _error;
     private string? _success;
@@ -307,6 +318,7 @@
             var userScope = await AuthService.GetCurrentUserScopeAsync();
             _isEmployee = userScope.Roles.Any(role =>
                 string.Equals(role, "Employee", StringComparison.OrdinalIgnoreCase));
+            _hasActiveSiteAccess = userScope.HasActiveSiteAccess;
 
             if (_isEmployee)
             {
@@ -320,6 +332,11 @@
                 }
 
                 _employeeId = _employees[0].Id;
+            }
+
+            if (_isEmployee || _hasActiveSiteAccess)
+            {
+                _scope = "Site";
                 _sites = await ProjectService.GetMyAssignedSitesAsync();
 
                 if (SiteContext.SelectedSiteId.HasValue &&
@@ -327,6 +344,9 @@
                     _constructionSiteId = SiteContext.SelectedSiteId;
                 else if (_sites.Count == 1)
                     _constructionSiteId = _sites[0].Id;
+
+                if (_constructionSiteId.HasValue && !_isEmployee)
+                    await LoadEmployeesForSelectedSiteAsync();
             }
         }
         catch (Exception ex)
@@ -350,7 +370,8 @@
             return;
         }
 
-        if (!_constructionSiteId.HasValue)
+        if ((_isEmployee || _scope == "Site") &&
+            !_constructionSiteId.HasValue)
         {
             _error = "Please select a construction site.";
             return;
@@ -363,7 +384,7 @@
             var request = new CheckInRequest
             {
                 EmployeeId = _employeeId.Value,
-                ConstructionSiteId = _constructionSiteId.Value,
+                ConstructionSiteId = _constructionSiteId,
                 ShiftId = null,
                 CheckInAtUtc = _checkInLocal.ToUniversalTime(),
                 Latitude = null,

@@ -93,7 +93,8 @@ public sealed class AttendanceService : IAttendanceService
             if (await authorizedSiteIds.AnyAsync(cancellationToken))
             {
                 query = query.Where(
-                    x => authorizedSiteIds.Contains(x.ConstructionSiteId));
+                    x => x.ConstructionSiteId.HasValue &&
+                         authorizedSiteIds.Contains(x.ConstructionSiteId.Value));
             }
         }
 
@@ -150,10 +151,13 @@ public sealed class AttendanceService : IAttendanceService
         EnsureCompanyAccess(
             actor,
             attendance.CompanyId);
-        await EnsureSiteScopeAccessAsync(
-            actor,
-            attendance.ConstructionSiteId,
-            cancellationToken);
+        if (attendance.ConstructionSiteId.HasValue)
+        {
+            await EnsureSiteScopeAccessAsync(
+                actor,
+                attendance.ConstructionSiteId.Value,
+                cancellationToken);
+        }
         EnsureEmployeeAccess(
             actor,
             attendance.EmployeeId);
@@ -171,6 +175,7 @@ public sealed class AttendanceService : IAttendanceService
             cancellationToken);
 
         EnsureCanModify(actor);
+            await EnsureCanSubmitAsync(currentUserId, cancellationToken);
         EnsureEmployeeAccess(
             actor,
             request.EmployeeId);
@@ -201,57 +206,62 @@ public sealed class AttendanceService : IAttendanceService
 
         EnsureEmployeeCanAttend(employee);
 
-        var site = await _dbContext.ConstructionSites
-            .SingleOrDefaultAsync(
-                x => x.Id == request.ConstructionSiteId,
-                cancellationToken)
-            ?? throw new AttendanceManagementException(
-                "Construction site was not found.");
-
-        if (site.CompanyId != companyId)
-        {
-            throw new AttendanceManagementException(
-                "Construction site does not belong to your company.");
-        }
-
-        await EnsureSiteScopeAccessAsync(
-            actor,
-            site.Id,
-            cancellationToken);
-
-        if (!site.IsActive)
-        {
-            throw new AttendanceManagementException(
-                "Attendance cannot be recorded for an inactive construction site.");
-        }
-
         var attendanceDate =
             DateOnly.FromDateTime(request.CheckInAtUtc);
 
-        var hasAssignment =
-            await _dbContext.SiteAssignments.AnyAsync(
-                x =>
-                    x.CompanyId == companyId &&
-                    x.EmployeeId == employee.Id &&
-                    x.ConstructionSiteId == site.Id &&
-                    x.StartDate <= attendanceDate &&
-                    (!x.EndDate.HasValue ||
-                     x.EndDate.Value >= attendanceDate),
+        var site = request.ConstructionSiteId.HasValue
+            ? await _dbContext.ConstructionSites.SingleOrDefaultAsync(
+                x => x.Id == request.ConstructionSiteId.Value,
+                cancellationToken)
+                ?? throw new AttendanceManagementException(
+                    "Construction site was not found.")
+            : null;
+
+        if (site is not null)
+        {
+            if (site.CompanyId != companyId)
+                throw new AttendanceManagementException(
+                    "Construction site does not belong to your company.");
+
+            await EnsureSiteScopeAccessAsync(actor, site.Id, cancellationToken);
+
+            if (!site.IsActive)
+                throw new AttendanceManagementException(
+                    "Attendance cannot be recorded for an inactive construction site.");
+
+            var hasAssignment = await _dbContext.SiteAssignments.AnyAsync(
+                x => x.CompanyId == companyId &&
+                     x.EmployeeId == employee.Id &&
+                     x.ConstructionSiteId == site.Id &&
+                     x.StartDate <= attendanceDate &&
+                     (!x.EndDate.HasValue || x.EndDate.Value >= attendanceDate),
                 cancellationToken);
 
-        if (!hasAssignment)
+            if (!hasAssignment)
+                throw new AttendanceManagementException(
+                    "Employee does not have an active assignment to this construction site on the attendance date.");
+        }
+        else if (!isSuperAdmin)
         {
-            throw new AttendanceManagementException(
-                "Employee does not have an active assignment to this construction site on the attendance date.");
+            var hasActiveSiteAccess = await _dbContext.UserSiteAccesses
+                .AsNoTracking()
+                .AnyAsync(x => x.UserId == actor.Id &&
+                               x.CompanyId == companyId &&
+                               x.IsActive && !x.IsDeleted,
+                    cancellationToken);
+
+            if (hasActiveSiteAccess ||
+                HasRole(actor, AppRoles.SiteManager) ||
+                HasRole(actor, AppRoles.Employee))
+                throw new AttendanceManagementException(
+                    "Company attendance requires company-level access.");
         }
 
-        var duplicateExists =
-            await _dbContext.Attendances.AnyAsync(
-                x =>
-                    x.EmployeeId == employee.Id &&
-                    x.ConstructionSiteId == site.Id &&
-                    x.AttendanceDate == attendanceDate,
-                cancellationToken);
+        var duplicateExists = await _dbContext.Attendances.AnyAsync(
+            x => x.EmployeeId == employee.Id &&
+                 x.ConstructionSiteId == request.ConstructionSiteId &&
+                 x.AttendanceDate == attendanceDate,
+            cancellationToken);
 
         if (duplicateExists)
         {
@@ -287,22 +297,24 @@ public sealed class AttendanceService : IAttendanceService
             request.CheckInAtUtc,
             shift);
 
-        var withinGeofence = IsWithinGeofence(
-            site,
-            request.Latitude,
-            request.Longitude,
-            request.AccuracyMeters);
+        var withinGeofence = site is not null &&
+            IsWithinGeofence(
+                site,
+                request.Latitude,
+                request.Longitude,
+                request.AccuracyMeters);
 
         var requiresApproval =
             request.Source == AttendanceSource.Manual ||
-            (HasConfiguredGeofence(site) &&
+            (site is not null &&
+             HasConfiguredGeofence(site) &&
              !withinGeofence);
 
         var attendance = new Attendance
         {
             CompanyId = companyId,
             EmployeeId = employee.Id,
-            ConstructionSiteId = site.Id,
+            ConstructionSiteId = site?.Id,
             ShiftId = shift?.Id,
             AttendanceDate = attendanceDate,
             CheckInAtUtc = request.CheckInAtUtc,
@@ -358,6 +370,7 @@ public sealed class AttendanceService : IAttendanceService
             cancellationToken);
 
         EnsureCanModify(actor);
+            await EnsureCanSubmitAsync(currentUserId, cancellationToken);
 
         ValidateCoordinates(
             request.Latitude,
@@ -371,10 +384,13 @@ public sealed class AttendanceService : IAttendanceService
         EnsureCompanyAccess(
             actor,
             attendance.CompanyId);
-        await EnsureSiteScopeAccessAsync(
-            actor,
-            attendance.ConstructionSiteId,
-            cancellationToken);
+        if (attendance.ConstructionSiteId.HasValue)
+        {
+            await EnsureSiteScopeAccessAsync(
+                actor,
+                attendance.ConstructionSiteId.Value,
+                cancellationToken);
+        }
         EnsureEmployeeAccess(
             actor,
             attendance.EmployeeId);
@@ -449,6 +465,7 @@ public sealed class AttendanceService : IAttendanceService
             request.AccuracyMeters;
 
         attendance.IsCheckOutWithinGeofence =
+            attendance.ConstructionSite is not null &&
             IsWithinGeofence(
                 attendance.ConstructionSite,
                 request.Latitude,
@@ -457,8 +474,8 @@ public sealed class AttendanceService : IAttendanceService
 
         var alreadyNeededApproval = attendance.RequiresApproval;
 
-        if (HasConfiguredGeofence(
-                attendance.ConstructionSite) &&
+        if (attendance.ConstructionSite is not null &&
+            HasConfiguredGeofence(attendance.ConstructionSite) &&
             !attendance.IsCheckOutWithinGeofence)
         {
             attendance.RequiresApproval = true;
@@ -555,10 +572,13 @@ public sealed class AttendanceService : IAttendanceService
         EnsureCompanyAccess(
             actor,
             attendance.CompanyId);
-        await EnsureSiteScopeAccessAsync(
-            actor,
-            attendance.ConstructionSiteId,
-            cancellationToken);
+        if (attendance.ConstructionSiteId.HasValue)
+        {
+            await EnsureSiteScopeAccessAsync(
+                actor,
+                attendance.ConstructionSiteId.Value,
+                cancellationToken);
+        }
 
         if (!attendance.RequiresApproval)
         {
@@ -624,10 +644,13 @@ public sealed class AttendanceService : IAttendanceService
         EnsureCompanyAccess(
             actor,
             attendance.CompanyId);
-        await EnsureSiteScopeAccessAsync(
-            actor,
-            attendance.ConstructionSiteId,
-            cancellationToken);
+        if (attendance.ConstructionSiteId.HasValue)
+        {
+            await EnsureSiteScopeAccessAsync(
+                actor,
+                attendance.ConstructionSiteId.Value,
+                cancellationToken);
+        }
 
         var reason = Clean(request.Reason);
 
@@ -746,7 +769,7 @@ public sealed class AttendanceService : IAttendanceService
             actorId,
             "Attendance awaiting approval",
             $"{BuildEmployeeName(attendance.Employee)} - " +
-            $"{attendance.ConstructionSite.Name}, " +
+            $"{attendance.ConstructionSite?.Name ?? "Company attendance"}, " +
             $"{attendance.AttendanceDate:dd MMM yyyy} ({reason})",
             NotificationSeverity.Info,
             "Attendance",
@@ -957,6 +980,22 @@ public sealed class AttendanceService : IAttendanceService
             : value.Trim();
     }
 
+    private async Task EnsureCanSubmitAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Attendance_Submit.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new AttendanceManagementException(
+                "You are not authorized to submit attendance.");
+        }
+    }
+
     private static void EnsureCanRead(User actor)
     {
         if (IsSuperAdmin(actor))
@@ -1139,7 +1178,7 @@ public sealed class AttendanceService : IAttendanceService
             attendance.Employee.EmployeeNumber,
             employeeName,
             attendance.ConstructionSiteId,
-            attendance.ConstructionSite.Name,
+            attendance.ConstructionSite?.Name,
             attendance.ShiftId,
             attendance.Shift?.Code,
             attendance.Shift?.Name,

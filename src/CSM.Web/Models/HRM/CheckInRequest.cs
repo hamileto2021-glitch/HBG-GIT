@@ -3,7 +3,7 @@ namespace CSM.Web.Models.HRM;
 public sealed class CheckInRequest
 {
     public Guid EmployeeId { get; set; }
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
     public Guid? ShiftId { get; set; }
 
     public DateTime CheckInAtUtc { get; set; }

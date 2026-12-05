@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IFinanceService FinanceService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Company Budget Details</PageTitle>
@@ -296,10 +297,13 @@ else
                                                 @if (_budget.Status != "Closed" &&
                                                      _budget.Status != "Cancelled")
                                                 {
-                                                    <button class="btn btn-sm btn-outline-primary me-1"
+                                                    @if (!_isSiteManager)
+                                                    {
+                                                        <button class="btn btn-sm btn-outline-primary me-1"
                                                             @onclick="() => EditBudgetLine(line.Id)">
                                                         Edit
                                                     </button>
+                                                    }
 
                                                     <button class="btn btn-sm btn-outline-danger"
                                                             @onclick="() => DeleteBudgetLine(line.Id)">
@@ -321,10 +325,13 @@ else
 
         <div class="mt-4 d-flex gap-2">
 
-            <button class="btn btn-primary"
+            @if (!_isSiteManager)
+            {
+                <button class="btn btn-primary"
                     @onclick="Edit">
                 Edit Budget
             </button>
+            }
 
             <button class="btn btn-outline-secondary"
                     @onclick="Back">
@@ -337,6 +344,7 @@ else
 }
 
 @code {
+    private bool _isSiteManager;
     [Parameter]
     public Guid Id { get; set; }
 
@@ -367,7 +375,9 @@ else
 
         try
         {
-            _budget =
+            var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+            _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+_budget =
                 await FinanceService.GetBudgetAsync(Id);
                 UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 

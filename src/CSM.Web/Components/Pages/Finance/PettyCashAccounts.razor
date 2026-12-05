@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IFinanceService FinanceService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Petty Cash</PageTitle>
@@ -18,10 +19,13 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
     <h3>Petty Cash Accounts</h3>
 
-    <button class="btn btn-primary"
+    @if (!_isSiteManager)
+    {
+        <button class="btn btn-primary"
             @onclick="Create">
         <i class="bi bi-plus-lg"></i> New Account
     </button>
+    }
 </div>
 
 @if (_loading)
@@ -73,15 +77,21 @@ else
                 </td>
                 <td>
                     <div class="btn-group btn-group-sm">
-                        <button class="btn btn-outline-primary"
-                                @onclick="() => ViewTransactions(item)">
-                            Transactions
-                        </button>
+                        @if (!_isSiteManager)
+                        {
+                            <button class="btn btn-outline-primary"
+                                    @onclick="() => ViewTransactions(item)">
+                                Transactions
+                            </button>
+                        }
 
-                        <button class="btn btn-outline-secondary"
+                        @if (!_isSiteManager)
+                        {
+                            <button class="btn btn-outline-secondary"
                                 @onclick="() => Edit(item)">
                             Edit
                         </button>
+                        }
                     </div>
                 </td>
             </tr>
@@ -94,10 +104,13 @@ else
     [Parameter]
     public Guid? SiteId { get; set; }
     private bool _loading = true;
+    private bool _isSiteManager;
     private List<PettyCashAccountResponse> _items = new();
 
     protected override async Task OnInitializedAsync()
     {
+        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
         _items = (SiteId.HasValue
             ? (await FinanceService.GetSitePettyCashAccountsAsync(SiteId.Value)).ToList()
             : (await FinanceService.GetPettyCashAccountsAsync()).ToList())

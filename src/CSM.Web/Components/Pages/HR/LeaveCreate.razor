@@ -8,6 +8,8 @@
 @inject ILeaveService LeaveService
 @inject IEmployeeService EmployeeService
 @inject IProjectService ProjectService
+@inject CSM.Web.Services.CurrentSiteContext SiteContext
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 
@@ -43,10 +45,13 @@
                 <div class="card-body">
                     <h5>Select Employee Scope</h5>
                     <div class="d-flex gap-2 flex-wrap">
-                        <button type="button" class="btn btn-outline-primary"
-                                @onclick='() => SelectScopeAsync("Company")'>
+                        @if (!_hasActiveSiteAccess)
+                        {
+                            <button type="button" class="btn btn-outline-primary"
+                            @onclick='() => SelectScopeAsync("Company")'>
                             Company Employees
-                        </button>
+                            </button>
+                        }
                         <button type="button" class="btn btn-outline-primary"
                                 @onclick='() => SelectScopeAsync("Site")'>
                             Site Employees
@@ -187,11 +192,13 @@
                     </div>
 
                     <div class="d-flex gap-2 mt-4">
-                        <button type="submit"
+                        <PermissionView AnyOf="@LeaveSubmitPermission">
+<button type="submit"
                                 class="btn btn-primary"
                                 disabled="@_saving">
                             @(_saving ? "Saving..." : "Create Leave")
                         </button>
+</PermissionView>
 
                         <button type="button"
                                 class="btn btn-secondary"
@@ -210,6 +217,7 @@
 </div>
 
 @code {
+    private static readonly string[] LeaveSubmitPermission = ["HRM_Leave_Submit"];
     private readonly CreateLeaveRequest _model = new()
     {
         StartDate = DateOnly.FromDateTime(DateTime.Today),
@@ -219,16 +227,33 @@
     private List<EmployeeResponse> _employees = [];
     private List<SiteResponse> _sites = [];
     private string? _scope;
+    private bool _hasActiveSiteAccess;
     private Guid? _selectedSiteId;
 
     private bool _loading = true;
     private bool _saving;
     private string? _error;
 
-    protected override Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync()
     {
+        _hasActiveSiteAccess = (await AuthService.GetCurrentUserScopeAsync()).HasActiveSiteAccess;
+
+        if (_hasActiveSiteAccess)
+        {
+            _scope = "Site";
+            _sites = await ProjectService.GetMyAssignedSitesAsync();
+
+            if (SiteContext.SelectedSiteId.HasValue &&
+                _sites.Any(site => site.Id == SiteContext.SelectedSiteId.Value))
+                _selectedSiteId = SiteContext.SelectedSiteId;
+            else if (_sites.Count == 1)
+                _selectedSiteId = _sites[0].Id;
+
+            if (_selectedSiteId.HasValue)
+                await LoadEmployeesAsync();
+        }
+
         _loading = false;
-        return Task.CompletedTask;
     }
 
     private async Task SelectScopeAsync(string scope)

@@ -20,6 +20,14 @@
         </button>
     </div>
 
+    @if (!_canManage)
+    {
+        <div class="alert alert-warning">
+            You do not have permission to create equipment.
+        </div>
+    }
+    else
+    {
     @if (!string.IsNullOrWhiteSpace(_error))
     {
         <div class="alert alert-danger">@_error</div>
@@ -176,7 +184,7 @@
             </div>
         </div>
 
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap justify-content-end gap-2">
             <button class="btn btn-primary"
                     type="submit"
                     disabled="@saving">
@@ -191,6 +199,7 @@
         </div>
 
     </EditForm>
+    }
 
 </div>
 
@@ -198,11 +207,20 @@
     private readonly CreateEquipmentRequest model = new();
     private IReadOnlyList<CompanyLookupApiResponse> _companies = [];
     private bool _isSuperAdmin;
+    private bool _canManage;
     private bool saving;
     private string? _error;
 
     protected override async Task OnInitializedAsync()
     {
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Equipment_Manage");
+
+        if (!_canManage)
+        {
+            return;
+        }
+
         var scope = await AuthService.GetCurrentUserScopeAsync();
 
         _isSuperAdmin = scope.Roles.Any(

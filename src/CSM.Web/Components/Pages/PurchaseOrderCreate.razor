@@ -105,7 +105,7 @@ else
 
                             <div class="row g-3">
 
-                                <div class="col-md-4">
+                                <div class="col-md-3">
                                     <label class="form-label">Material</label>
 
                                     <InputSelect class="form-select"
@@ -117,6 +117,13 @@ else
                                             <option value="@m.Id">@m.Name</option>
                                         }
                                     </InputSelect>
+                                </div>
+
+                                <div class="col-md-2">
+                                    <label class="form-label">Unit of Measurement</label>
+                                    <input class="form-control"
+                                           value="@GetMaterialUnit(line.MaterialId)"
+                                           readonly />
                                 </div>
 
                                 <div class="col-md-2">
@@ -216,6 +223,11 @@ else
         }
 
         await InvokeAsync(StateHasChanged);
+    }
+
+    private string GetMaterialUnit(Guid materialId)
+    {
+        return materials.FirstOrDefault(x => x.Id == materialId)?.UnitOfMeasure ?? "";
     }
 
     void AddLine() => request.Lines.Add(new PurchaseOrderLineRequest());

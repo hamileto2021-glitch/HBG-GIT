@@ -8,7 +8,7 @@ public class Attendance : TenantEntity
 {
     public Guid EmployeeId { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid? ShiftId { get; set; }
 
@@ -58,7 +58,7 @@ public class Attendance : TenantEntity
 
     public Employee Employee { get; set; } = null!;
 
-    public ConstructionSite ConstructionSite { get; set; } = null!;
+    public ConstructionSite? ConstructionSite { get; set; }
 
     public Shift? Shift { get; set; }
 }

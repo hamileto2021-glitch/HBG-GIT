@@ -3,13 +3,14 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Equipment Downtime Sites</PageTitle>
 
 <div class="container py-4">
 
-    <div class="d-flex align-items-center mb-4">
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
 
         <button class="btn btn-outline-secondary me-3"
                 @onclick="GoBack">
@@ -29,6 +30,12 @@
             <div class="spinner-border"></div>
         </div>
     }
+    else if (!_canView)
+    {
+        <div class="alert alert-warning">
+            You do not have permission to view equipment downtime.
+        </div>
+    }
     else if (sites.Count == 0)
     {
         <div class="alert alert-info">
@@ -45,7 +52,7 @@
 
                 <div class="card-body">
 
-                    <div class="d-flex justify-content-between align-items-center">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
 
                         <div>
                             <h5 class="mb-1">@site.Name</h5>
@@ -77,12 +84,17 @@
 
     private List<SiteResponse> sites = [];
     private bool loading = true;
+    private bool _canView;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        sites = await ProjectService.GetSitesAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canView = permissions.Contains("Equipment_View");
+
+        if (_canView)
+            sites = await ProjectService.GetSitesAsync();
 
         loading = false;
 

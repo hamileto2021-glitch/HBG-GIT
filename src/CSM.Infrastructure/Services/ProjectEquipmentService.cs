@@ -1,7 +1,10 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.Equipment;
 using CSM.Application.Projects.Equipment.Dtos;
 using CSM.Domain.Entities.Projects;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -10,15 +13,19 @@ public sealed class ProjectEquipmentService
     : IProjectEquipmentService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public ProjectEquipmentService(ApplicationDbContext db)
+    public ProjectEquipmentService(ApplicationDbContext db, IPermissionEvaluator permissionEvaluator)
     {
         _db = db;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EquipmentResponse>> GetAllAsync(
+        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Projects_View, cancellationToken);
         return await _db.ProjectEquipment
             .OrderBy(x => x.EquipmentCode)
             .Select(x => new EquipmentResponse(
@@ -39,8 +46,10 @@ public sealed class ProjectEquipmentService
 
     public async Task<EquipmentResponse?> GetByIdAsync(
         Guid id,
+        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Projects_View, cancellationToken);
         return await _db.ProjectEquipment
             .Where(x => x.Id == id)
             .Select(x => new EquipmentResponse(
@@ -61,8 +70,10 @@ public sealed class ProjectEquipmentService
 
     public async Task<EquipmentResponse> CreateAsync(
         CreateEquipmentRequest request,
+        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Projects_Manage, cancellationToken);
         var equipment = new Equipment
         {
             EquipmentCode = request.EquipmentCode,
@@ -98,8 +109,10 @@ public sealed class ProjectEquipmentService
 
     public async Task DeleteAsync(
         Guid id,
+        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Projects_Manage, cancellationToken);
         var equipment = await _db.ProjectEquipment
             .FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
 
@@ -109,4 +122,20 @@ public sealed class ProjectEquipmentService
         _db.ProjectEquipment.Remove(equipment);
         await _db.SaveChangesAsync(cancellationToken);
     }
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            permission.ToString(),
+            cancellationToken))
+        {
+            throw new ProjectManagementException(
+                "You do not have permission to perform this project equipment operation.",
+                ManagementErrorType.Forbidden);
+        }
+    }
+
 }

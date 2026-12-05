@@ -24,6 +24,7 @@ private sealed class CurrentUserScopeResponse
     public string? Name { get; set; }
     public string[] Roles { get; set; } = [];
     public bool HasActiveSiteAccess { get; set; }
+    public Guid? DefaultSiteId { get; set; }
 }
 
 
@@ -246,6 +247,24 @@ public async Task<(string[] Roles, bool HasActiveSiteAccess)>
             "The current user scope response was empty.");
 
     return (result.Roles, result.HasActiveSiteAccess);
+}
+
+public async Task<Guid?> GetCurrentDefaultSiteIdAsync()
+{
+    if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
+        return null;
+
+    var client = _factory.CreateClient("CSM.Api");
+    await ApplyAuthenticationAsync(client);
+
+    var response = await client.GetAsync("auth/me");
+    if (!response.IsSuccessStatusCode)
+        return null;
+
+    var result = await response.Content
+        .ReadFromJsonAsync<CurrentUserScopeResponse>();
+
+    return result?.DefaultSiteId;
 }
 
 

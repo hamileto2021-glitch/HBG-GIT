@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IEquipmentService EquipmentService
+@inject IAuthService AuthService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
@@ -14,7 +15,7 @@
 
 <div class="container py-4">
 
-    <div class="d-flex align-items-center mb-4">
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
 
         <button class="btn btn-outline-secondary me-3"
                 @onclick="GoBack">
@@ -32,6 +33,19 @@
 
     </div>
 
+    @if (loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border"></div>
+            <div class="mt-2 text-muted">Loading...</div>
+        </div>
+    }
+    else if (!_canManage)
+    {
+        <div class="alert alert-warning">You do not have permission to create equipment fuel entries.</div>
+    }
+    else
+    {
     @if (!string.IsNullOrWhiteSpace(errorMessage))
     {
         <div class="alert alert-danger">
@@ -155,6 +169,7 @@
         </div>
 
     </EditForm>
+    }
 
 </div>
 
@@ -166,6 +181,8 @@
     private string siteName = string.Empty;
 
     private bool saving;
+    private bool loading = true;
+    private bool _canManage;
 
     private string? errorMessage;
 
@@ -182,6 +199,16 @@
     {
         if (!firstRender)
             return;
+
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Equipment_Manage");
+
+        if (!_canManage)
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
 
         var sites = await ProjectService.GetSitesAsync();
 
@@ -203,11 +230,15 @@
             .OrderBy(x => x.EquipmentCode)
             .ToList();
 
+        loading = false;
         await InvokeAsync(StateHasChanged);
     }
 
     private async Task SaveAsync()
     {
+        if (saving || !_canManage)
+            return;
+
         saving = true;
         errorMessage = null;
 

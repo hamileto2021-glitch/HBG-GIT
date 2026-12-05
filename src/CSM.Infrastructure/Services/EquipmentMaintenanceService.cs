@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -14,11 +15,14 @@ public sealed class EquipmentMaintenanceService :
     IEquipmentMaintenanceService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public EquipmentMaintenanceService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EquipmentMaintenanceResponse>> GetAllAsync(
@@ -30,6 +34,15 @@ public sealed class EquipmentMaintenanceService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_View.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentMaintenanceManagementException(
+                "You are not authorized to view equipment maintenance records.");
+        }
 
         EnsureCanAccess(actor);
 
@@ -80,6 +93,15 @@ public sealed class EquipmentMaintenanceService :
             currentUserId,
             cancellationToken);
 
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_View.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentMaintenanceManagementException(
+                "You are not authorized to view equipment maintenance records.");
+        }
+
         EnsureCanAccess(actor);
 
         var maintenance = await GetMaintenanceAsync(
@@ -101,6 +123,15 @@ public sealed class EquipmentMaintenanceService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentMaintenanceManagementException(
+                "You are not authorized to manage equipment maintenance records.");
+        }
 
         EnsureCanModify(actor);
 
@@ -197,6 +228,15 @@ public sealed class EquipmentMaintenanceService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentMaintenanceManagementException(
+                "You are not authorized to manage equipment maintenance records.");
+        }
 
         EnsureCanModify(actor);
 

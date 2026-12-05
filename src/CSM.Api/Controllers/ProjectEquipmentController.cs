@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CSM.Application.Common.Security;
 using CSM.Application.Projects.Equipment;
 using CSM.Application.Projects.Equipment.Dtos;
@@ -23,7 +24,7 @@ public sealed class ProjectEquipmentController : ControllerBase
     public async Task<ActionResult<IReadOnlyCollection<EquipmentResponse>>> GetAll(
         CancellationToken cancellationToken)
     {
-        var result = await _service.GetAllAsync(cancellationToken);
+        var result = await _service.GetAllAsync(GetCurrentUserId(), cancellationToken);
         return Ok(result);
     }
 
@@ -32,7 +33,7 @@ public sealed class ProjectEquipmentController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var result = await _service.GetByIdAsync(id, cancellationToken);
+        var result = await _service.GetByIdAsync(id, GetCurrentUserId(), cancellationToken);
 
         if (result is null)
             return NotFound();
@@ -47,6 +48,7 @@ public sealed class ProjectEquipmentController : ControllerBase
     {
         var result = await _service.CreateAsync(
             request,
+            GetCurrentUserId(),
             cancellationToken);
 
         return CreatedAtAction(
@@ -60,7 +62,20 @@ public sealed class ProjectEquipmentController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        await _service.DeleteAsync(id, cancellationToken);
+        await _service.DeleteAsync(id, GetCurrentUserId(), cancellationToken);
         return NoContent();
     }
+    private Guid GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(value, out var userId))
+        {
+            throw new CSM.Application.Common.Exceptions.ProjectManagementException(
+                "Authenticated user identifier is invalid.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
+        return userId;
+    }
+
 }

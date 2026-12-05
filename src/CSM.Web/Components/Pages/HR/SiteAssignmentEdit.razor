@@ -117,7 +117,8 @@
 
                 <div class="d-flex gap-2 mt-4">
 
-                    <button class="btn btn-primary"
+                    <PermissionView AnyOf="@SiteAssignmentManagePermission">
+<button class="btn btn-primary"
                             @onclick="Save"
                             disabled="@_saving">
 
@@ -131,6 +132,7 @@
                         }
 
                     </button>
+</PermissionView>
 
                     <button class="btn btn-outline-secondary"
                             @onclick="Back"
@@ -146,6 +148,7 @@
 </div>
 
 @code {
+    private static readonly string[] SiteAssignmentManagePermission = ["HRM_SiteAssignment_Manage"];
 
     [Parameter]
     public Guid AssignmentId { get; set; }

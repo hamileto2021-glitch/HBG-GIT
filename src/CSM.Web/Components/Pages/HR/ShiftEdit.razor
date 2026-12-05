@@ -131,7 +131,8 @@
                             Cancel
                         </button>
 
-                        <button type="submit"
+                        <PermissionView AnyOf="@ShiftSubmitPermission">
+<button type="submit"
                                 class="btn btn-primary"
                                 disabled="@_saving">
                             @if (_saving)
@@ -145,6 +146,7 @@
                                 <span>Save Changes</span>
                             }
                         </button>
+</PermissionView>
                     </div>
                 </EditForm>
             </div>
@@ -153,6 +155,7 @@
 </div>
 
 @code {
+    private static readonly string[] ShiftSubmitPermission = ["HRM_Shift_Submit"];
     [Parameter]
     public Guid ShiftId { get; set; }
 

@@ -137,6 +137,9 @@ public sealed class TimesheetService : ITimesheetService
             cancellationToken);
 
         EnsureCanManage(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         ValidatePeriod(
             request.PeriodStartDate,
@@ -247,6 +250,9 @@ public sealed class TimesheetService : ITimesheetService
             cancellationToken);
 
         EnsureCanManage(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         var timesheet = await GetTimesheetAsync(
             timesheetId,
@@ -372,6 +378,9 @@ public sealed class TimesheetService : ITimesheetService
             cancellationToken);
 
         EnsureCanManage(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         var timesheet = await GetTimesheetAsync(
             timesheetId,
@@ -534,6 +543,22 @@ public sealed class TimesheetService : ITimesheetService
 
         throw new TimesheetManagementException(
             "You are not authorized to access timesheets.");
+    }
+
+    private async Task EnsureCanSubmitAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Timesheet_Submit.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new TimesheetManagementException(
+                "You are not authorized to submit or manage timesheets.");
+        }
     }
 
     private static void EnsureCanManage(

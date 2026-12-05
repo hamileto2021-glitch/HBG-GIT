@@ -549,8 +549,7 @@ public sealed class ExpenseService : IExpenseService
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager))
+            HasRole(actor, AppRoles.Accountant))
         {
             return;
         }
@@ -563,8 +562,7 @@ public sealed class ExpenseService : IExpenseService
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager))
+            HasRole(actor, AppRoles.Accountant))
         {
             return;
         }

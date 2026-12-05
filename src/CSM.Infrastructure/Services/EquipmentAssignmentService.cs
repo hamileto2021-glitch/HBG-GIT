@@ -8,6 +8,7 @@ using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using ProcurementEquipment = CSM.Domain.Entities.Procurement.Equipment;
 using ProcurementEquipmentAssignment = CSM.Domain.Entities.Procurement.EquipmentAssignment;
@@ -20,11 +21,14 @@ public sealed class EquipmentAssignmentService :
     IEquipmentAssignmentService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public EquipmentAssignmentService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EquipmentAssignmentResponse>> GetAllAsync(
@@ -38,6 +42,8 @@ public sealed class EquipmentAssignmentService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.Procurement_Inventory_View.ToString(), cancellationToken))
+            throw new EquipmentAssignmentManagementException("You are not authorized to view equipment assignments.");
 
         EnsureCanAccess(actor);
 
@@ -118,6 +124,8 @@ public sealed class EquipmentAssignmentService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.Procurement_Inventory_View.ToString(), cancellationToken))
+            throw new EquipmentAssignmentManagementException("You are not authorized to view equipment assignments.");
 
         EnsureCanAccess(actor);
 
@@ -151,6 +159,8 @@ public sealed class EquipmentAssignmentService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+            throw new EquipmentAssignmentManagementException("You are not authorized to manage equipment assignments.");
 
         EnsureCanModify(actor);
 
@@ -324,6 +334,8 @@ public sealed class EquipmentAssignmentService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+            throw new EquipmentAssignmentManagementException("You are not authorized to manage equipment assignments.");
 
         EnsureCanModify(actor);
 
@@ -439,6 +451,8 @@ public sealed class EquipmentAssignmentService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+            throw new EquipmentAssignmentManagementException("You are not authorized to manage equipment assignments.");
 
         EnsureCanModify(actor);
 

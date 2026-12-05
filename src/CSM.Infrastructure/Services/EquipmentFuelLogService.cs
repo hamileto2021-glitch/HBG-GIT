@@ -3,7 +3,9 @@ using CSM.Application.Procurement.EquipmentFuelLogs;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Equipment;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -11,10 +13,12 @@ namespace CSM.Infrastructure.Services;
 public class EquipmentFuelLogService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public EquipmentFuelLogService(ApplicationDbContext dbContext)
+    public EquipmentFuelLogService(ApplicationDbContext dbContext, IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyList<EquipmentFuelLogResponse>> GetAllAsync(
@@ -23,6 +27,8 @@ public class EquipmentFuelLogService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(userId, cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(userId, GranularPermission.Equipment_View.ToString(), cancellationToken))
+            throw new EquipmentManagementException("You are not authorized to view equipment fuel logs.");
         var query = _dbContext.EquipmentFuelLogs
             .AsNoTracking()
             .Include(x => x.Equipment)
@@ -68,6 +74,8 @@ public class EquipmentFuelLogService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(userId, cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(userId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+            throw new EquipmentManagementException("You are not authorized to manage equipment fuel logs.");
 
         request.RefueledAtUtc = request.RefueledAtUtc.Kind switch
         {
@@ -143,6 +151,8 @@ public class EquipmentFuelLogService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(userId, cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(userId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+            throw new EquipmentManagementException("You are not authorized to manage equipment fuel logs.");
         var query = _dbContext.EquipmentFuelLogs
             .Include(x => x.Equipment)
             .AsQueryable();
@@ -190,6 +200,8 @@ public class EquipmentFuelLogService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(userId, cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(userId, GranularPermission.Equipment_View.ToString(), cancellationToken))
+            throw new EquipmentManagementException("You are not authorized to view equipment fuel logs.");
         var query = _dbContext.EquipmentFuelLogs
             .AsNoTracking()
             .Include(x => x.Equipment)

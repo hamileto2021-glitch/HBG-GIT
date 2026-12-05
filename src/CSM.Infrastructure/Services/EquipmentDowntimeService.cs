@@ -6,7 +6,9 @@ using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Organization;
 using CSM.Domain.Entities.Procurement;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -16,13 +18,16 @@ public sealed class EquipmentDowntimeService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public EquipmentDowntimeService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EquipmentDowntimeResponse>> GetAllAsync(
@@ -36,6 +41,16 @@ public sealed class EquipmentDowntimeService
             currentUserId,
             cancellationToken);
 
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_View,
+            "You are not authorized to view equipment downtime records.", cancellationToken);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_View,
+            "You are not authorized to view equipment downtime records.", cancellationToken);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.", cancellationToken);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.", cancellationToken);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.", cancellationToken);
         EnsureCanManage(actor);
 
         var query = _dbContext.EquipmentDowntimeRecords
@@ -503,6 +518,21 @@ public sealed class EquipmentDowntimeService
                 cancellationToken)
             ?? throw new EquipmentDowntimeManagementException(
                 "Authenticated user was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentDowntimeManagementException(message);
+        }
     }
 
     private static void EnsureCanManage(User actor)

@@ -7,6 +7,7 @@ using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -15,13 +16,16 @@ public sealed class LeaveService : ILeaveService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly INotificationPublisher _notifications;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public LeaveService(
         ApplicationDbContext dbContext,
-        INotificationPublisher notifications)
+        INotificationPublisher notifications,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _notifications = notifications;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<LeaveResponse>> GetAllAsync(
@@ -161,6 +165,8 @@ public sealed class LeaveService : ILeaveService
             cancellationToken);
 
         EnsureCanCreate(actor);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Submit.ToString(), cancellationToken))
+            throw new LeaveManagementException("You do not have permission to submit leave requests.");
 
         ValidateDates(
             request.StartDate,
@@ -276,6 +282,8 @@ public sealed class LeaveService : ILeaveService
             cancellationToken);
 
         EnsureCanReview(actor);
+        if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Approve.ToString(), cancellationToken))
+            throw new LeaveManagementException("You do not have permission to approve or reject leave requests.");
 
         if (request.Status != LeaveStatus.Approved &&
             request.Status != LeaveStatus.Rejected)
@@ -338,6 +346,10 @@ public sealed class LeaveService : ILeaveService
             cancellationToken);
 
         EnsureCanCancel(actor);
+        var canSubmitLeave = await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Submit.ToString(), cancellationToken);
+        var canApproveLeave = await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Approve.ToString(), cancellationToken);
+        if (!canSubmitLeave && !canApproveLeave)
+            throw new LeaveManagementException("You do not have permission to cancel leave requests.");
 
         var leaveRequest = await GetLeaveRequestAsync(
             leaveRequestId,

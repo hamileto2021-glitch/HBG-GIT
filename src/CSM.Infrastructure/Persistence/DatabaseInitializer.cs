@@ -329,7 +329,7 @@ public static class DatabaseInitializer
             GranularPermission.Finance_Budget_View,
             GranularPermission.Finance_CostCode_View,
             GranularPermission.Finance_Expense_View,
-            GranularPermission.Finance_Expense_Submit,
+
             GranularPermission.Procurement_Vendor_View,
             GranularPermission.Finance_Invoice_View,
             GranularPermission.Finance_Payment_View,
@@ -459,6 +459,7 @@ public static class DatabaseInitializer
             AppRoles.EquipmentManager,
             GranularPermission.Equipment_View,
             GranularPermission.Equipment_Manage,
+            GranularPermission.Procurement_Inventory_View,
             GranularPermission.Notifications_View,
             GranularPermission.Sites_View);
 
@@ -501,7 +502,8 @@ public static class DatabaseInitializer
             var expenseApprovalGrants = await dbContext.RoleGranularPermissions
                 .Where(x =>
                     x.RoleId == siteManagerRole.Id &&
-                    x.Permission == GranularPermission.Finance_Expense_Approve)
+                    (x.Permission == GranularPermission.Finance_Expense_Submit ||
+                     x.Permission == GranularPermission.Finance_Expense_Approve))
                 .ToListAsync(cancellationToken);
 
             dbContext.RoleGranularPermissions.RemoveRange(expenseApprovalGrants);

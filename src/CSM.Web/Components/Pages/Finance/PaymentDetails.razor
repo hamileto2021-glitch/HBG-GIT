@@ -9,6 +9,7 @@
 @inject IFinanceService FinanceService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
+@inject IAuthService AuthService
 
 <PageTitle>Payment Details</PageTitle>
 
@@ -91,7 +92,7 @@ else
                 Edit Payment
             </button>
 
-            @if (_payment.Status == "Pending")
+            @if (_payment.Status == "Pending" && !_isSiteManager)
             {
                 <button class="btn btn-outline-danger"
                         @onclick="DeletePayment">
@@ -221,6 +222,7 @@ else
 }
 
 @code {
+    private bool _isSiteManager;
     private static readonly string[] PaymentManagePermission =
         ["Finance_Payment_Manage"];
 
@@ -240,7 +242,9 @@ else
 
         _loaded = true;
 
-        _payment = await FinanceService.GetPaymentAsync(Id);
+        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+_payment = await FinanceService.GetPaymentAsync(Id);
 
         _loading = false;
 

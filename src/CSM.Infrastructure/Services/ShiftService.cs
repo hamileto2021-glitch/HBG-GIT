@@ -4,7 +4,9 @@ using CSM.Application.HRM.Shifts.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Identity;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,13 +15,16 @@ public sealed class ShiftService : IShiftService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public ShiftService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<ShiftResponse>> GetAllAsync(
@@ -86,6 +91,9 @@ public sealed class ShiftService : IShiftService
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         Guid companyId;
         if (IsSuperAdmin(actor))
@@ -186,6 +194,9 @@ public sealed class ShiftService : IShiftService
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         var shift = await GetShiftAsync(
             shiftId,
@@ -231,6 +242,9 @@ public sealed class ShiftService : IShiftService
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanSubmitAsync(
+            currentUserId,
+            cancellationToken);
 
         var shift = await GetShiftAsync(
             shiftId,
@@ -299,6 +313,22 @@ public sealed class ShiftService : IShiftService
 
         throw new ShiftManagementException(
             "You are not authorized to access shifts.");
+    }
+
+    private async Task EnsureCanSubmitAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Shift_Submit.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new ShiftManagementException(
+                "You are not authorized to create or modify shifts.");
+        }
     }
 
     private static void EnsureCanModify(User actor)

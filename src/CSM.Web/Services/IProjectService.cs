@@ -24,6 +24,7 @@ public interface IProjectService
     Task<List<ProjectMilestone>> GetProjectMilestonesAsync(Guid projectId);
     Task<bool> CreateProjectMilestoneAsync(CreateProjectMilestoneRequest request);
 
+    Task<List<SiteResponse>> GetStockTransferSitesAsync();
     Task<List<SiteResponse>> GetSitesAsync();
 
     Task<List<SiteResponse>> GetMyAssignedSitesAsync();

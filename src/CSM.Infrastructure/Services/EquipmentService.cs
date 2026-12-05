@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Finance;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
+using CSM.Infrastructure.Security;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -15,13 +16,16 @@ public sealed class EquipmentService : IEquipmentService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public EquipmentService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<EquipmentResponse>> GetAllAsync(
@@ -36,6 +40,7 @@ public sealed class EquipmentService : IEquipmentService
             cancellationToken);
 
         EnsureCanAccess(actor);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Procurement_Inventory_View, "You are not authorized to view equipment.", cancellationToken);
 
         var query = _dbContext.Equipment
             .AsNoTracking()
@@ -86,6 +91,7 @@ public sealed class EquipmentService : IEquipmentService
             cancellationToken);
 
         EnsureCanAccess(actor);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Procurement_Inventory_View, "You are not authorized to view equipment.", cancellationToken);
 
         var equipment = await GetEquipmentAsync(
             equipmentId,
@@ -108,6 +114,7 @@ public sealed class EquipmentService : IEquipmentService
             cancellationToken);
 
         EnsureCanAccess(actor);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage, "You are not authorized to manage equipment.", cancellationToken);
 
         Guid companyId;
 
@@ -261,6 +268,7 @@ public sealed class EquipmentService : IEquipmentService
             cancellationToken);
 
         EnsureCanAccess(actor);
+        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage, "You are not authorized to manage equipment.", cancellationToken);
 
         var equipment = await GetEquipmentAsync(
             equipmentId,
@@ -571,6 +579,21 @@ public sealed class EquipmentService : IEquipmentService
         {
             throw new EquipmentManagementException(
                 "Rental end date cannot be earlier than rental start date.");
+        }
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(message);
         }
     }
 

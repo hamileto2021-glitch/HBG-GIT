@@ -5,13 +5,14 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Hour Meter Assignments</PageTitle>
 
 <div class="container py-4">
 
-    <div class="d-flex align-items-center mb-4">
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
         <button class="btn btn-outline-secondary me-3"
                 @onclick="GoBack">
             ← Back
@@ -28,6 +29,14 @@
         <div class="text-center py-5">
             <div class="spinner-border"></div>
         </div>
+    }
+    else if (!_canView)
+    {
+        <div class="alert alert-warning">You do not have permission to view equipment hour-meter sites.</div>
+    }
+    else if (sites.Count == 0)
+    {
+        <div class="alert alert-info">No construction sites found.</div>
     }
     else
     {
@@ -51,12 +60,17 @@
 @code {
     private List<SiteResponse> sites = [];
     private bool loading = true;
+    private bool _canView;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
 
-        sites = await ProjectService.GetSitesAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canView = permissions.Contains("Equipment_View");
+
+        if (_canView)
+            sites = await ProjectService.GetSitesAsync();
 
         loading = false;
         await InvokeAsync(StateHasChanged);

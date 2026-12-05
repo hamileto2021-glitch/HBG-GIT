@@ -1,4 +1,7 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Procurement.EquipmentUtilization;
+using CSM.Domain.Enums;
+using CSM.Infrastructure.Security;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,17 +10,31 @@ namespace CSM.Infrastructure.Services;
 public class EquipmentUtilizationService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public EquipmentUtilizationService(ApplicationDbContext dbContext)
+    public EquipmentUtilizationService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyList<EquipmentUtilizationResponse>> GetAllAsync(
+        Guid currentUserId,
         Guid? companyId,
         IReadOnlyCollection<Guid>? authorizedSiteIds,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_View.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to view equipment utilization.");
+        }
+
         var equipmentQuery = _dbContext.Equipment
             .AsNoTracking()
             .AsQueryable();

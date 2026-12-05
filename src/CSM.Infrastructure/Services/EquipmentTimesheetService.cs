@@ -3,7 +3,9 @@ using CSM.Application.Procurement.EquipmentTimesheets;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Equipment;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -11,10 +13,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class EquipmentTimesheetService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public EquipmentTimesheetService(ApplicationDbContext db)
+    public EquipmentTimesheetService(
+        ApplicationDbContext db,
+        IPermissionEvaluator permissionEvaluator)
     {
         _db = db;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyList<EquipmentTimesheetResponse>> GetAllAsync(
@@ -23,6 +29,15 @@ public sealed class EquipmentTimesheetService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_View.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to view equipment timesheets.");
+        }
         var query = _db.EquipmentTimesheets
             .AsNoTracking()
             .Include(x => x.Equipment)
@@ -68,6 +83,15 @@ public sealed class EquipmentTimesheetService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to manage equipment timesheets.");
+        }
 
         var equipment = await _db.Equipment
             .SingleOrDefaultAsync(
@@ -134,6 +158,15 @@ public sealed class EquipmentTimesheetService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_View.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to view equipment timesheets.");
+        }
         var query = _db.EquipmentTimesheets
             .AsNoTracking()
             .Include(x => x.Equipment)
@@ -172,6 +205,15 @@ public sealed class EquipmentTimesheetService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Equipment_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to manage equipment timesheets.");
+        }
         var query = _db.EquipmentTimesheets
             .Include(x => x.Equipment)
             .AsQueryable();

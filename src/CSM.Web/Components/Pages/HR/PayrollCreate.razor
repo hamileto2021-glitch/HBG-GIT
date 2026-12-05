@@ -8,6 +8,7 @@
 @inject IPayrollService PayrollService
 @inject IEmployeeService EmployeeService
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 
@@ -42,13 +43,16 @@
             {
                 <h5 class="mb-3">Select Payroll Scope</h5>
                 <div class="row g-3">
-                    <div class="col-md-6">
-                        <button class="btn btn-outline-primary w-100 py-3"
-                                @onclick="LoadCompanyEmployees">
-                            <i class="bi bi-building me-2"></i>
-                            Company Employees
-                        </button>
-                    </div>
+                    @if (!_hasActiveSiteAccess)
+                    {
+                        <div class="col-md-6">
+                            <button class="btn btn-outline-primary w-100 py-3"
+                                    @onclick="LoadCompanyEmployees">
+                                <i class="bi bi-building me-2"></i>
+                                Company Employees
+                            </button>
+                        </div>
+                    }
                     <div class="col-md-6">
                         <button class="btn btn-outline-primary w-100 py-3"
                                 @onclick="LoadSites">
@@ -190,7 +194,8 @@
                     </div>
 
                     <div class="mt-4">
-                        <button type="submit"
+                        <PermissionView AnyOf="@PayrollManagePermission">
+<button type="submit"
                                 class="btn btn-primary"
                                 disabled="@_saving">
                             @if (_saving)
@@ -205,6 +210,7 @@
                                 <span>Create Payroll</span>
                             }
                         </button>
+</PermissionView>
 
                         <button type="button"
                                 class="btn btn-outline-secondary ms-2"
@@ -220,17 +226,22 @@
 </div>
 
 @code {
+    private static readonly string[] PayrollManagePermission = ["HRM_Payroll_Approve"];
     [SupplyParameterFromQuery(Name = "scope")]
     public string? Scope { get; set; }
 
     [SupplyParameterFromQuery(Name = "siteId")]
     public Guid? SiteId { get; set; }
 
+    private bool _hasActiveSiteAccess;
+
     private bool CompanyOnly =>
         string.Equals(Scope, "company", StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
+        _hasActiveSiteAccess = (await AuthService.GetCurrentUserScopeAsync()).HasActiveSiteAccess;
+
         if (CompanyOnly)
         {
             await LoadCompanyEmployees();

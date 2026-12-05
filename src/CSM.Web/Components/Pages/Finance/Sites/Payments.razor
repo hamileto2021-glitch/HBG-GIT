@@ -109,11 +109,14 @@ else
                                 </td>
 
                                 <td class="text-center">
-                                    <button class="btn btn-sm btn-outline-danger"
-                                            @onclick:stopPropagation="true"
-                                            @onclick="() => Delete(item.Id)">
-                                        Delete
-                                    </button>
+                                    @if (_canManagePayments)
+                                    {
+                                        <button class="btn btn-sm btn-outline-danger"
+                                                @onclick:stopPropagation="true"
+                                                @onclick="() => Delete(item.Id)">
+                                            Delete
+                                        </button>
+                                    }
                                 </td>
 
                             </tr>

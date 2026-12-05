@@ -95,6 +95,32 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
         .ToArray();
 }
 
+public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsync(
+    Guid currentUserId,
+    CancellationToken cancellationToken = default)
+{
+    var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+    if (IsSuperAdmin(actor) || !HasRole(actor, AppRoles.SiteManager))
+        return await GetAllAsync(currentUserId, cancellationToken);
+
+    EnsureSiteRole(actor);
+
+    if (!actor.CompanyId.HasValue)
+        throw new SiteManagementException(
+            "Current user is not assigned to a company.",
+            CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+
+    var companyId = actor.CompanyId.Value;
+    var sites = await _dbContext.ConstructionSites
+        .AsNoTracking()
+        .Where(site => site.CompanyId == companyId && site.IsActive && !site.IsDeleted)
+        .OrderBy(site => site.Name)
+        .ToListAsync(cancellationToken);
+
+    return sites.Select(Map).ToArray();
+}
+
 public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
     Guid currentUserId,
     CancellationToken cancellationToken = default)
@@ -103,44 +129,62 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         currentUserId,
         cancellationToken);
 
-    if (!HasRole(actor, AppRoles.Employee) ||
-        !actor.EmployeeId.HasValue)
-    {
-        throw new SiteManagementException(
-            "A linked employee account is required to view assigned sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
-
     if (!actor.CompanyId.HasValue)
     {
         throw new SiteManagementException(
-            "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+            "Current user is not assigned to a company.",
+            CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
-    var today = DateOnly.FromDateTime(DateTime.UtcNow);
-    var employeeId = actor.EmployeeId.Value;
     var companyId = actor.CompanyId.Value;
 
-    var sites = await _dbContext.ConstructionSites
+    IQueryable<ConstructionSite> query = _dbContext.ConstructionSites
         .AsNoTracking()
         .Where(site =>
             site.CompanyId == companyId &&
             site.IsActive &&
+            !site.IsDeleted);
+
+    if (HasRole(actor, AppRoles.Employee))
+    {
+        if (!actor.EmployeeId.HasValue)
+        {
+            throw new SiteManagementException(
+                "A linked employee account is required to view assigned sites.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var employeeId = actor.EmployeeId.Value;
+
+        query = query.Where(site =>
             _dbContext.SiteAssignments.Any(assignment =>
                 assignment.EmployeeId == employeeId &&
                 assignment.ConstructionSiteId == site.Id &&
                 assignment.StartDate <= today &&
                 (!assignment.EndDate.HasValue ||
-                 assignment.EndDate.Value >= today)))
+                 assignment.EndDate.Value >= today)));
+    }
+    else
+    {
+        EnsureSiteRole(actor);
+
+        query = query.Where(site =>
+            _dbContext.UserSiteAccesses.Any(access =>
+                access.UserId == currentUserId &&
+                access.CompanyId == companyId &&
+                access.SiteId == site.Id &&
+                access.IsActive));
+    }
+
+    var sites = await query
         .OrderBy(site => site.Name)
         .ToListAsync(cancellationToken);
 
-    return sites
-        .Select(Map)
-        .ToArray();
+    return sites.Select(Map).ToArray();
 }
 
-
-    public async Task<SiteResponse> GetByIdAsync(
+public async Task<SiteResponse> GetByIdAsync(
         Guid currentUserId,
         Guid siteId,
         CancellationToken cancellationToken = default)

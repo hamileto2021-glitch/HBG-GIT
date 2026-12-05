@@ -242,6 +242,15 @@ public class ProjectService : IProjectService
         return true;
     }
 
+    public async Task<List<SiteResponse>> GetStockTransferSitesAsync()
+    {
+        var client = await CreateAuthorizedClientAsync();
+        return await client.GetFromJsonAsync<List<SiteResponse>>(
+            "sites/stock-transfer-options")
+            ?? throw new InvalidOperationException(
+                "The stock transfer sites response was empty.");
+    }
+
     public async Task<List<SiteResponse>> GetSitesAsync()
     {
         var client = _factory.CreateClient("CSM.Api");

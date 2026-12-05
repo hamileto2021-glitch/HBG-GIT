@@ -6,6 +6,7 @@ using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,11 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class SiteAssignmentService : ISiteAssignmentService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public SiteAssignmentService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<SiteAssignmentResponse>> GetAllAsync(
@@ -153,6 +157,7 @@ if (!IsSuperAdmin(actor))
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         ValidateDates(
             request.StartDate,
@@ -256,6 +261,7 @@ if (!IsSuperAdmin(actor))
             cancellationToken);
 
         EnsureCanModify(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var assignment = await GetAssignmentAsync(
             assignmentId,
@@ -476,6 +482,22 @@ if (!IsSuperAdmin(actor))
 
         throw new SiteAssignmentManagementException(
             "You are not authorized to access site assignments.");
+    }
+
+    private async Task EnsureCanManageAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_SiteAssignment_Manage.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new SiteAssignmentManagementException(
+                "You are not authorized to manage site assignments.");
+        }
     }
 
     private static void EnsureCanModify(User actor)

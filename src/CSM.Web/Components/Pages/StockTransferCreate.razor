@@ -10,6 +10,7 @@
 @inject IProjectService ProjectService
 @inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>New Stock Transfer</PageTitle>
@@ -35,7 +36,7 @@
 
                 <div class="col-md-6">
                     <label class="form-label">Transfer From Site</label>
-                    <select class="form-select" value="@model.FromSiteId" @onchange="FromSiteChanged">
+                    <select class="form-select" value="@model.FromSiteId" @onchange="FromSiteChanged" disabled="@lockSourceSite">
                         <option value="">-- Select Source Site --</option>
 
                         @foreach (var site in sites)
@@ -52,7 +53,7 @@
                     <select class="form-select" @bind="model.ToSiteId">
                         <option value="">-- Select Destination Site --</option>
 
-                        @foreach (var site in sites)
+                        @foreach (var site in sites.Where(x => x.Id != model.FromSiteId))
                         {
                             <option value="@site.Id">
                                 @site.SiteCode - @site.Name
@@ -159,6 +160,7 @@
     private List<SiteResponse> sites = [];
     private List<StockBalanceResponse> materials = [];
     private bool loaded;
+    private bool lockSourceSite;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -167,9 +169,15 @@
 
         loaded = true;
 
-        sites = await ProjectService.GetSitesAsync();
+        sites = await ProjectService.GetStockTransferSitesAsync();
 
-        var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
+        var userScope = await AuthService.GetCurrentUserScopeAsync();
+        lockSourceSite = userScope.Roles.Contains("SiteManager") &&
+                         userScope.HasActiveSiteAccess;
+
+        var selectedSiteId = lockSourceSite
+            ? await AuthService.GetCurrentDefaultSiteIdAsync()
+            : SiteId ?? SiteContext.SelectedSiteId;
 
         if (selectedSiteId.HasValue)
         {

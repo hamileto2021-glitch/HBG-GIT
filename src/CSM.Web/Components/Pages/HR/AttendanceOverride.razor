@@ -169,7 +169,8 @@
 
                     <div class="mt-4 d-flex gap-2">
 
-                        <button type="button"
+                        <PermissionView AnyOf="@AttendanceOverridePermission">
+<button type="button"
                                 class="btn btn-warning"
                                 disabled="@_saving"
                                 @onclick="OverrideAttendance">
@@ -185,6 +186,7 @@
                             }
 
                         </button>
+</PermissionView>
 
                         <button class="btn btn-outline-secondary"
                                 disabled="@_saving"
@@ -201,6 +203,7 @@
 </div>
 
 @code {
+    private static readonly string[] AttendanceOverridePermission = ["HRM_Attendance_Override"];
 
     [Parameter]
     public Guid AttendanceId { get; set; }

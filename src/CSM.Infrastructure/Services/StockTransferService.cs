@@ -55,7 +55,11 @@ public sealed partial class StockTransferService
                 companyId,
                 cancellationToken);
 
-            if (assignedSiteIds.Count > 0)
+            if (HasRole(actor, AppRoles.SiteManager))
+            {
+                // SiteManagers can view transfers across all sites in their company.
+            }
+            else if (assignedSiteIds.Count > 0)
             {
                 query = query.Where(movement =>
                     assignedSiteIds.Contains(
@@ -266,11 +270,22 @@ public sealed partial class StockTransferService
                             companyId,
                             cancellationToken);
 
-                        if ((assignedSiteIds.Count == 0 &&
-                             !UserSiteScope.HasCompanyWideSiteAccess(actor)) ||
-                            (assignedSiteIds.Count > 0 &&
-                             (!assignedSiteIds.Contains(request.SourceConstructionSiteId) ||
-                              !assignedSiteIds.Contains(request.DestinationConstructionSiteId))))
+                        if (HasRole(actor, AppRoles.SiteManager))
+                        {
+                            if (assignedSiteIds.Count > 0 &&
+                                (!actor.DefaultSiteId.HasValue ||
+                                 !assignedSiteIds.Contains(actor.DefaultSiteId.Value) ||
+                                 request.SourceConstructionSiteId != actor.DefaultSiteId.Value))
+                            {
+                                throw new StockTransferManagementException(
+                                    "SiteManagers with site assignments can transfer stock only from their default site.");
+                            }
+                        }
+                        else if ((assignedSiteIds.Count == 0 &&
+                                  !UserSiteScope.HasCompanyWideSiteAccess(actor)) ||
+                                 (assignedSiteIds.Count > 0 &&
+                                  (!assignedSiteIds.Contains(request.SourceConstructionSiteId) ||
+                                   !assignedSiteIds.Contains(request.DestinationConstructionSiteId))))
                         {
                             throw new StockTransferManagementException(
                                 "Both transfer sites must be within your assigned site scope.");

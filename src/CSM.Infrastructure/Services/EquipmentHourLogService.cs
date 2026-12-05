@@ -3,7 +3,9 @@ using CSM.Application.Procurement.EquipmentHourLogs;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Equipment;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -11,10 +13,11 @@ namespace CSM.Infrastructure.Services;
 public class EquipmentHourLogService
 {
     private readonly ApplicationDbContext _dbContext;
-
-    public EquipmentHourLogService(ApplicationDbContext dbContext)
+    private readonly IPermissionEvaluator _permissionEvaluator;
+    public EquipmentHourLogService(ApplicationDbContext dbContext, IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<List<EquipmentHourLogResponse>> GetAllAsync(
@@ -23,6 +26,16 @@ public class EquipmentHourLogService
         CancellationToken cancellationToken)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
+        {
+            throw new EquipmentManagementException("You are not authorized to manage equipment hour logs.");
+        }
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId, GranularPermission.Equipment_View.ToString(), cancellationToken))
+        {
+            throw new EquipmentManagementException("You are not authorized to view equipment hour logs.");
+        }
 
         var query = _dbContext.EquipmentHourLogs
             .AsNoTracking()

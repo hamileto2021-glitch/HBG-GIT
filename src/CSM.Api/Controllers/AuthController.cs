@@ -300,6 +300,7 @@ public async Task<IActionResult> Me(
         User.FindFirstValue(ClaimTypes.NameIdentifier);
 
     var hasActiveSiteAccess = false;
+    Guid? defaultSiteId = null;
 
     if (Guid.TryParse(userIdValue, out var userId))
     {
@@ -310,6 +311,12 @@ public async Task<IActionResult> Me(
                      x.IsActive &&
                      !x.IsDeleted,
                 cancellationToken);
+
+        defaultSiteId = await _dbContext.Users
+            .AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(x => x.DefaultSiteId)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     return Ok(new
@@ -322,7 +329,8 @@ public async Task<IActionResult> Me(
         roles = User.FindAll(ClaimTypes.Role)
             .Select(x => x.Value)
             .ToArray(),
-        hasActiveSiteAccess
+        hasActiveSiteAccess,
+        defaultSiteId
     });
 }
 

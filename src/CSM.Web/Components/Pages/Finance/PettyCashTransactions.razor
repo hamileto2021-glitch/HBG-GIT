@@ -30,10 +30,13 @@
             </div>
         </div>
 
-        <button class="btn btn-primary"
+        @if (!_isSiteManager)
+        {
+            <button class="btn btn-primary"
                 @onclick="Create">
             <i class="bi bi-plus-lg"></i> New Transaction
         </button>
+        }
     </div>
 
     @if (_loading)
@@ -145,14 +148,17 @@
     private PettyCashAccountResponse? _account;
     private List<PettyCashTransactionResponse> _items = new();
     private bool _loading = true;
+    private bool _isSiteManager;
     private bool _canApprove;
     private bool _approving;
     private string? _error;
 
     protected override async Task OnInitializedAsync()
     {
+        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
         var permissions = await AuthService.GetPermissionsAsync();
-        _canApprove = permissions.Contains("Finance_Expense_Approve");
+        _canApprove = permissions.Contains("Finance_PettyCash_Manage");
         _account = await FinanceService.GetPettyCashAccountAsync(AccountId);
 
         _items = await FinanceService

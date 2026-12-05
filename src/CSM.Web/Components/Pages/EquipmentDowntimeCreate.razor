@@ -4,6 +4,7 @@
 @using CSM.Web.Services
 
 @inject IEquipmentService EquipmentService
+@inject IAuthService AuthService
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
@@ -12,7 +13,7 @@
 
 <div class="container py-4">
 
-    <div class="d-flex align-items-center mb-4">
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
 
         <button class="btn btn-outline-secondary me-3"
                 @onclick="GoBack">
@@ -33,6 +34,12 @@
             <div class="mt-2 text-muted">
                 Loading...
             </div>
+        </div>
+    }
+    else if (!_canManage)
+    {
+        <div class="alert alert-warning">
+            You do not have permission to create equipment downtime.
         </div>
     }
     else
@@ -158,7 +165,7 @@
 
                 </div>
 
-                <div class="card-footer d-flex justify-content-end gap-2">
+                <div class="card-footer d-flex flex-wrap justify-content-end gap-2">
 
                     <button type="button"
                             class="btn btn-secondary"
@@ -197,6 +204,7 @@
 
     private bool loading = true;
     private bool _loadedSuccessfully;
+    private bool _canManage;
 
     private string? errorMessage;
 
@@ -207,6 +215,16 @@
 
         try
         {
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canManage = permissions.Contains("Equipment_Manage");
+
+            if (!_canManage)
+            {
+                loading = false;
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
             var sites =
                 await ProjectService.GetSitesAsync();
 

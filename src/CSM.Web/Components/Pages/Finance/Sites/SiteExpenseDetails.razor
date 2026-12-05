@@ -57,7 +57,7 @@ else
             </div>
 
             <div class="d-flex gap-2">
-                @if (_canSubmit &&
+                @if (_canEdit &&
                     (_expense.Status == "Draft" ||
                      _expense.Status == "Rejected"))
                 {
@@ -418,6 +418,7 @@ else
 
     private bool _saving;
     private bool _canSubmit;
+    private bool _canEdit;
     private bool _canApprove;
 
     private string? _loadError;
@@ -522,9 +523,12 @@ else
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
-            _canSubmit = permissions.Contains("Finance_Expense_Submit") ||
-                         permissions.Contains("Finance_Expense_Approve");
-            _canApprove = permissions.Contains("Finance_Expense_Approve");
+            var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+            var isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+            _canEdit = !isSiteManager && permissions.Contains("Finance_Expense_Submit");
+            _canSubmit = !isSiteManager && (permissions.Contains("Finance_Expense_Submit") ||
+                         permissions.Contains("Finance_Expense_Approve"));
+            _canApprove = !isSiteManager && permissions.Contains("Finance_Expense_Approve");
 
             // The expense itself is required, and it must belong to this site.
             _expense = await FinanceService.GetExpenseAsync(ExpenseId);

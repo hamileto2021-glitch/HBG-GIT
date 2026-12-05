@@ -24,10 +24,12 @@
                 Back
             </button>
 
-            <button class="btn btn-primary"
+            <PermissionView AnyOf="@TimesheetSubmitPermission">
+<button class="btn btn-primary"
                     @onclick="CreateTimesheet">
                 Create Timesheet
             </button>
+</PermissionView>
         </div>
     </div>
 
@@ -119,6 +121,7 @@
 </div>
 
 @code {
+    private static readonly string[] TimesheetSubmitPermission = ["HRM_Timesheet_Submit"];
     private List<TimesheetResponse> _timesheets = [];
     private bool _loading = true;
     private string? _error;

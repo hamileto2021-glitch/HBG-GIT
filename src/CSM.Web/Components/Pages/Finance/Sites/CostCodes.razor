@@ -13,6 +13,10 @@
 
 <PageTitle>Cost Codes</PageTitle>
 
+<button class="btn btn-outline-secondary mb-3" @onclick="Back">
+    <i class="bi bi-arrow-left"></i> Back
+</button>
+
 <h3 class="mb-3">Cost Codes</h3>
 
 @if (_loading)
@@ -165,6 +169,9 @@ else
             _error = $"Failed to load cost codes: {ex.Message}";
         }
     }
+
+    private void Back()
+        => Navigation.NavigateTo("/finance/sites");
 
     private void Create()
         => Navigation.NavigateTo(

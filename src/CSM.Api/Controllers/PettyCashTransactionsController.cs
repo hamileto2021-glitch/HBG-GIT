@@ -64,7 +64,7 @@ public sealed class PettyCashTransactionsController : ControllerBase
 
 
     [HttpPost("{transactionId:guid}/approve")]
-    [Authorize(Policy = "Finance.Expense.Approve")]
+    [Authorize(Policy = "Finance.PettyCash.Manage")]
     public async Task<ActionResult<PettyCashTransactionResponse>> Approve(
         Guid transactionId,
         CancellationToken cancellationToken)

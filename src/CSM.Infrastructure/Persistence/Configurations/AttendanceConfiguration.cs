@@ -45,6 +45,13 @@ public class AttendanceConfiguration :
             x.AttendanceDate
         }).IsUnique();
 
+        builder.HasIndex(x => new
+        {
+            x.EmployeeId,
+            x.AttendanceDate
+        }).IsUnique()
+          .HasFilter("\"ConstructionSiteId\" IS NULL");
+
         builder.HasOne(x => x.Employee)
             .WithMany(x => x.Attendances)
             .HasForeignKey(x => x.EmployeeId)
@@ -53,7 +60,8 @@ public class AttendanceConfiguration :
         builder.HasOne(x => x.ConstructionSite)
             .WithMany(x => x.Attendances)
             .HasForeignKey(x => x.ConstructionSiteId)
-            .OnDelete(DeleteBehavior.Restrict);
+            .OnDelete(DeleteBehavior.Restrict)
+            .IsRequired(false);
 
         builder.HasOne(x => x.Shift)
             .WithMany()

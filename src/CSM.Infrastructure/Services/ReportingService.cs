@@ -770,7 +770,8 @@ public sealed class ReportingService : IReportingService
             if (siteScoped)
             {
                 attendance = attendance.Where(
-                    x => sites.Contains(x.ConstructionSiteId));
+                    x => x.ConstructionSiteId.HasValue &&
+                    sites.Contains(x.ConstructionSiteId.Value));
             }
 
             var rows = await attendance

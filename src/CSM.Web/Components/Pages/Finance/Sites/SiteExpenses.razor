@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IFinanceService FinanceService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Site Expenses</PageTitle>
@@ -27,11 +28,14 @@
                 Back
             </button>
 
-            <button class="btn btn-primary"
-                    @onclick="CreateExpense">
-                <i class="bi bi-plus-lg"></i>
-                Create Expense
-            </button>
+            @if (_canCreate)
+            {
+                <button class="btn btn-primary"
+                        @onclick="CreateExpense">
+                    <i class="bi bi-plus-lg"></i>
+                    Create Expense
+                </button>
+            }
         </div>
     </div>
 
@@ -135,10 +139,15 @@
 
     private List<ExpenseResponse> _expenses = new();
     private bool _loading = true;
+    private bool _canCreate;
     private string? _errorMessage;
 
     protected override async Task OnInitializedAsync()
     {
+        var permissions = await AuthService.GetPermissionsAsync();
+        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        var isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+        _canCreate = !isSiteManager && permissions.Contains("Finance_Expense_Submit");
         await LoadExpensesAsync();
     }
 

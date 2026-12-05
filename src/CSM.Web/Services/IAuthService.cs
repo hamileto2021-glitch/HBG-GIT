@@ -26,4 +26,5 @@ public interface IAuthService
 
     Task<(string[] Roles, bool HasActiveSiteAccess)>
         GetCurrentUserScopeAsync();
+    Task<Guid?> GetCurrentDefaultSiteIdAsync();
 }

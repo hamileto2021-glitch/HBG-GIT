@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using CSM.Application.Common.Security;
 using CSM.Application.Payroll.Calculations;
 using CSM.Application.Payroll.Calculations.Dtos;
@@ -24,7 +25,14 @@ public sealed class PayrollCalculationsController : ControllerBase
         CalculatePayrollRequest request,
         CancellationToken cancellationToken)
     {
+        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(userIdValue, out var currentUserId))
+        {
+            return Unauthorized();
+        }
+
         var result = await _service.CalculateAsync(
+            currentUserId,
             request,
             cancellationToken);
 

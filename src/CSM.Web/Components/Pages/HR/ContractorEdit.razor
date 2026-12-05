@@ -153,7 +153,8 @@
                         Cancel
                     </button>
 
-                    <button class="btn btn-primary"
+                    <PermissionView AnyOf="@ContractorManagePermission">
+<button class="btn btn-primary"
                             @onclick="SaveAsync"
                             disabled="@(_saving || _loading)">
                         @if (_saving)
@@ -167,6 +168,7 @@
                             <span>Save Changes</span>
                         }
                     </button>
+</PermissionView>
 
                 </div>
 
@@ -178,6 +180,7 @@
 </div>
 
 @code {
+    private static readonly string[] ContractorManagePermission = ["HRM_Contractor_Manage"];
     [Parameter]
     public Guid contractorId { get; set; }
 

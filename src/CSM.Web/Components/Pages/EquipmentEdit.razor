@@ -3,6 +3,7 @@
 @using CSM.Web.Services
 @inject IEquipmentService EquipmentService
 @inject NavigationManager Navigation
+@inject IAuthService AuthService
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 
 <PageTitle>Edit Equipment</PageTitle>
@@ -13,6 +14,12 @@
     {
         <div class="text-center py-5">
             <div class="spinner-border"></div>
+        </div>
+    }
+    else if (!_canManage)
+    {
+        <div class="alert alert-warning">
+            You do not have permission to edit equipment.
         </div>
     }
     else
@@ -166,7 +173,7 @@
                 </div>
             </div>
 
-            <div class="d-flex gap-2">
+            <div class="d-flex flex-wrap justify-content-end gap-2">
                 <button class="btn btn-primary"
                         type="submit"
                         disabled="@saving">
@@ -190,12 +197,23 @@
 
     private readonly UpdateEquipmentRequest model = new();
     private bool loading = true;
+    private bool _canManage;
     private bool saving;
     private string equipmentCode = "";
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
+
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Equipment_Manage");
+
+        if (!_canManage)
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
 
         var equipment = await EquipmentService.GetEquipmentByIdAsync(Id);
 

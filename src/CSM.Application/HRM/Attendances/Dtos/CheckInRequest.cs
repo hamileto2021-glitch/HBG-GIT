@@ -4,7 +4,7 @@ namespace CSM.Application.HRM.Attendances.Dtos;
 
 public sealed record CheckInRequest(
     Guid EmployeeId,
-    Guid ConstructionSiteId,
+    Guid? ConstructionSiteId,
     Guid? ShiftId,
     DateTime CheckInAtUtc,
     decimal? Latitude,

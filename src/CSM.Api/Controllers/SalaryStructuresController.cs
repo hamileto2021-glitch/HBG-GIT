@@ -1,3 +1,5 @@
+using System.Security.Claims;
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Common.Security;
 using CSM.Application.Payroll;
 using CSM.Application.Payroll.Dtos;
@@ -25,6 +27,7 @@ public sealed class SalaryStructuresController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _service.GetByEmployeeAsync(
+            GetCurrentUserId(),
             employeeId,
             cancellationToken);
 
@@ -40,9 +43,23 @@ public sealed class SalaryStructuresController : ControllerBase
         CancellationToken cancellationToken)
     {
         var result = await _service.CreateOrUpdateAsync(
+            GetCurrentUserId(),
             request,
             cancellationToken);
 
         return Ok(result);
+    }
+
+    private Guid GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!Guid.TryParse(value, out var userId))
+        {
+            throw new PayrollManagementException(
+                "Current user identity is missing or invalid.");
+        }
+
+        return userId;
     }
 }
