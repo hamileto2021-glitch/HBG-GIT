@@ -226,11 +226,6 @@ else if (!loading)
         var scope = await AuthService.GetCurrentUserScopeAsync();
         var permissions = await AuthService.GetPermissionsAsync();
         canManageGoodsReceipts =
-            scope.Roles.Any(role =>
-                role == "SuperAdmin" ||
-                role == "CompanyAdmin" ||
-                role == "SiteManager" ||
-                role == "Accountant") &&
             permissions.Contains("Procurement_PurchaseOrder_Manage");
 
         if (!canManageGoodsReceipts)

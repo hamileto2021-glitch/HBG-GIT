@@ -41,7 +41,7 @@ public sealed class AttendanceService : IAttendanceService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         if (fromDate.HasValue &&
             toDate.HasValue &&
@@ -142,7 +142,7 @@ public sealed class AttendanceService : IAttendanceService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var attendance = await GetAttendanceAsync(
             attendanceId,
@@ -174,7 +174,6 @@ public sealed class AttendanceService : IAttendanceService
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
             await EnsureCanSubmitAsync(currentUserId, cancellationToken);
         EnsureEmployeeAccess(
             actor,
@@ -369,7 +368,6 @@ public sealed class AttendanceService : IAttendanceService
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
             await EnsureCanSubmitAsync(currentUserId, cancellationToken);
 
         ValidateCoordinates(
@@ -996,42 +994,20 @@ public sealed class AttendanceService : IAttendanceService
         }
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Attendance_View.ToString(),
+            cancellationToken);
+
+        if (!allowed)
         {
-            return;
+            throw new AttendanceManagementException(
+                "You are not authorized to access attendance.");
         }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
-        {
-            return;
-        }
-
-        throw new AttendanceManagementException(
-            "You are not authorized to access attendance.");
-    }
-
-    private static void EnsureCanModify(User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
-        {
-            return;
-        }
-
-        throw new AttendanceManagementException(
-            "You are not authorized to record attendance.");
     }
 
     private static void EnsureEmployeeAccess(

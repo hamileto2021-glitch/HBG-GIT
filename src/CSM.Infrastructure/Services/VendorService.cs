@@ -4,7 +4,9 @@ using CSM.Application.Procurement.Vendors.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Finance;
 using CSM.Domain.Entities.Identity;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,13 +15,16 @@ public sealed class VendorService : IVendorService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public VendorService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<VendorResponse>> GetAllAsync(
@@ -31,7 +36,11 @@ public sealed class VendorService : IVendorService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Procurement_Vendor_View,
+            "You are not authorized to view vendors.",
+            cancellationToken);
 
         var query = _dbContext.Vendors
             .AsNoTracking()
@@ -85,7 +94,11 @@ public sealed class VendorService : IVendorService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Procurement_Vendor_View,
+            "You are not authorized to view vendors.",
+            cancellationToken);
 
         var vendor = await _dbContext.Vendors
             .AsNoTracking()
@@ -109,7 +122,11 @@ public sealed class VendorService : IVendorService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Procurement_Vendor_Manage,
+            "You are not authorized to manage vendors.",
+            cancellationToken);
 
         Guid companyId;
         if (IsSuperAdmin(actor))
@@ -206,7 +223,11 @@ public sealed class VendorService : IVendorService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Procurement_Vendor_Manage,
+            "You are not authorized to manage vendors.",
+            cancellationToken);
 
         var vendor = await _dbContext.Vendors
             .SingleOrDefaultAsync(
@@ -217,28 +238,7 @@ public sealed class VendorService : IVendorService
 
         EnsureCompanyAccess(actor, vendor.CompanyId);
 
-        Validate(
-            request.VendorCode,
-            request.Name);
-
-        var normalizedCode =
-            request.VendorCode.Trim().ToUpperInvariant();
-
-        var duplicate = await _dbContext.Vendors
-            .AnyAsync(
-                x =>
-                    x.Id != vendor.Id &&
-                    x.CompanyId == vendor.CompanyId &&
-                    x.VendorCode.ToUpper() == normalizedCode,
-                cancellationToken);
-
-        if (duplicate)
-        {
-            throw new VendorManagementException(
-                "A vendor with this vendor code already exists in the company.");
-        }
-
-        vendor.VendorCode = normalizedCode;
+        Validate(null, request.Name);
         vendor.Name = request.Name.Trim();
         vendor.ContactPerson =
             Clean(request.ContactPerson);
@@ -274,7 +274,11 @@ public sealed class VendorService : IVendorService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Procurement_Vendor_Manage,
+            "You are not authorized to manage vendors.",
+            cancellationToken);
 
         var vendor = await _dbContext.Vendors
             .SingleOrDefaultAsync(
@@ -343,6 +347,21 @@ public sealed class VendorService : IVendorService
 
         throw new VendorManagementException(
             "You are not authorized to view vendors.");
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid userId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                userId,
+                permission.ToString(),
+                cancellationToken))
+        {
+            throw new VendorManagementException(message);
+        }
     }
 
     private static void EnsureCompanyAccess(

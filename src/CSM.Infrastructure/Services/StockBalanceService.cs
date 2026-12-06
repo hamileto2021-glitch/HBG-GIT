@@ -4,7 +4,9 @@ using CSM.Application.Inventory.StockBalances.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 
 using Microsoft.EntityFrameworkCore;
 
@@ -13,11 +15,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class StockBalanceService : IStockBalanceService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockBalanceService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<StockBalanceResponse>> GetAllAsync(
@@ -30,7 +35,7 @@ public sealed class StockBalanceService : IStockBalanceService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = BuildQuery();
 
@@ -95,7 +100,7 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var record = await BuildQuery()
             .SingleOrDefaultAsync(
@@ -186,37 +191,21 @@ if (!IsSuperAdmin(actor))
         }
     }
 
-    private static void EnsureCanManage(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
         {
             return;
         }
 
         throw new StockBalanceManagementException(
-            "You are not authorized to access stock balances.");
+            "You are not authorized to view stock balances.");
     }
-
-
-private static void EnsureCanRead(User actor)
-{
-    if (IsSuperAdmin(actor) ||
-        HasRole(actor, AppRoles.CompanyAdmin) ||
-        HasRole(actor, AppRoles.Accountant) ||
-        HasRole(actor, AppRoles.Storekeeper) ||
-        HasRole(actor, AppRoles.ProcurementOfficer) ||
-        HasRole(actor, AppRoles.SiteManager) ||
-        HasRole(actor, AppRoles.Supervisor))
-    {
-        return;
-    }
-
-    throw new StockBalanceManagementException(
-        "You are not authorized to view stock balances.");
-}
 
     private static void EnsureCompanyAccess(
         User actor,

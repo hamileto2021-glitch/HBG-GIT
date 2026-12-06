@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -15,15 +16,18 @@ public sealed class MaterialRequestService : IMaterialRequestService
     private readonly ApplicationDbContext _dbContext;
     private readonly NotificationHelper _notificationHelper;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public MaterialRequestService(
         ApplicationDbContext dbContext,
         NotificationHelper notificationHelper,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _notificationHelper = notificationHelper;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
 
@@ -38,7 +42,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.MaterialRequests
             .AsNoTracking()
@@ -111,7 +115,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var record = await GetMaterialRequestAsync(
             materialRequestId,
@@ -144,7 +148,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         ValidateHeader(
             null,
@@ -284,7 +288,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var record = await _dbContext.MaterialRequests
             .SingleOrDefaultAsync(
@@ -294,6 +298,17 @@ public sealed class MaterialRequestService : IMaterialRequestService
                 "Material request was not found.");
 
         EnsureCompanyAccess(actor, record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new MaterialRequestManagementException(
+                "You are not assigned to this material request's site.");
+        }
 
         if (record.Status != MaterialRequestStatus.Rejected)
         {
@@ -327,7 +342,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var record = await _dbContext.MaterialRequests
             .SingleOrDefaultAsync(
@@ -588,7 +603,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var record = await GetMaterialRequestAsync(
             materialRequestId,
@@ -597,6 +612,16 @@ public sealed class MaterialRequestService : IMaterialRequestService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new MaterialRequestManagementException(
+                "You are not assigned to this material request's site.");
+        }
 
         if (record.Status != MaterialRequestStatus.Draft)
         {
@@ -655,7 +680,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanApprove(actor);
+        await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
         var record = await GetMaterialRequestAsync(
             materialRequestId,
@@ -664,6 +689,16 @@ public sealed class MaterialRequestService : IMaterialRequestService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new MaterialRequestManagementException(
+                "You are not assigned to this material request's site.");
+        }
 
         if (record.Status != MaterialRequestStatus.Submitted)
         {
@@ -766,7 +801,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanApprove(actor);
+        await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
         var record = await GetMaterialRequestAsync(
             materialRequestId,
@@ -775,6 +810,16 @@ public sealed class MaterialRequestService : IMaterialRequestService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new MaterialRequestManagementException(
+                "You are not assigned to this material request's site.");
+        }
 
         if (record.Status != MaterialRequestStatus.Submitted)
         {
@@ -818,7 +863,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         var record = await GetMaterialRequestAsync(
             materialRequestId,
@@ -827,6 +872,16 @@ public sealed class MaterialRequestService : IMaterialRequestService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new MaterialRequestManagementException(
+                "You are not assigned to this material request's site.");
+        }
 
         if (record.Status is
             MaterialRequestStatus.Ordered or
@@ -1068,12 +1123,14 @@ public sealed class MaterialRequestService : IMaterialRequestService
         }
     }
 
-    private static void EnsureCanView(User actor)
+    private async Task EnsureCanViewAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_MaterialRequest_View.ToString(),
+                cancellationToken))
         {
             return;
         }
@@ -1082,12 +1139,14 @@ public sealed class MaterialRequestService : IMaterialRequestService
             "You are not authorized to view material requests.");
     }
 
-    private static void EnsureCanManage(
-        User actor)
+    private async Task EnsureCanManageAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_MaterialRequest_Submit.ToString(),
+                cancellationToken))
         {
             return;
         }
@@ -1096,18 +1155,14 @@ public sealed class MaterialRequestService : IMaterialRequestService
             "You are not authorized to manage material requests.");
     }
 
-    private static void EnsureCanApprove(
-        User actor)
+    private async Task EnsureCanApproveAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        Console.WriteLine(
-            $"[MaterialRequestApproval] UserId={actor.Id}, " +
-            $"Email={actor.Email}, " +
-            $"Roles={string.Join(",", actor.UserRoles
-                .Where(x => !x.IsDeleted && !x.Role.IsDeleted)
-                .Select(x => x.Role.Name))}");
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_MaterialRequest_Approve.ToString(),
+                cancellationToken))
         {
             return;
         }

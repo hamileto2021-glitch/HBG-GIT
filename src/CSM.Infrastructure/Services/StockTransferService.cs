@@ -5,6 +5,7 @@ using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using CSM.Domain.Enums;
 
@@ -15,13 +16,16 @@ public sealed partial class StockTransferService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockTransferService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<List<StockTransferResponse>> GetAllAsync(
@@ -29,6 +33,7 @@ public sealed partial class StockTransferService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         IQueryable<StockMovement> query = _dbContext.StockMovements
             .AsNoTracking()
@@ -55,15 +60,11 @@ public sealed partial class StockTransferService
                 companyId,
                 cancellationToken);
 
-            if (HasRole(actor, AppRoles.SiteManager))
-            {
-                // SiteManagers can view transfers across all sites in their company.
-            }
-            else if (assignedSiteIds.Count > 0)
+            if (assignedSiteIds.Count > 0)
             {
                 query = query.Where(movement =>
                     assignedSiteIds.Contains(
-                        movement.StockItem.ConstructionSiteId) &&
+                        movement.StockItem.ConstructionSiteId) ||
                     _dbContext.StockMovements.Any(destination =>
                         destination.ReferenceType == "StockTransfer" &&
                         destination.ReferenceNumber == movement.ReferenceNumber &&
@@ -71,7 +72,8 @@ public sealed partial class StockTransferService
                         destination.CompanyId == movement.CompanyId &&
                         assignedSiteIds.Contains(
                             destination.StockItem.ConstructionSiteId)));
-            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
         }
@@ -142,7 +144,7 @@ public sealed partial class StockTransferService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanManage(actor);
+        await EnsureCanAdjustAsync(currentUserId, cancellationToken);
 
         ValidateRequest(request);
 
@@ -574,17 +576,29 @@ public sealed partial class StockTransferService
 
     }
 
-    private static void EnsureCanManage(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Administrator) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer))
-        {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
             return;
-        }
+
+        throw new StockTransferManagementException(
+            "You are not authorized to view stock transfers.");
+    }
+
+    private async Task EnsureCanAdjustAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
+            return;
 
         throw new StockTransferManagementException(
             "You are not authorized to manage stock transfers.");

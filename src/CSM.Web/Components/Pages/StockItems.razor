@@ -57,7 +57,7 @@
                 </div>
             </div>
 
-            @if (!_isAccountant)
+            
             {
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100 inventory-card"
@@ -114,7 +114,7 @@
                 </div>
             </div>
 
-            @if (!_isAccountant)
+            
             {
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100 inventory-card"
@@ -135,7 +135,7 @@
                 </div>
             }
 
-            @if (!_isAccountant)
+            
             {
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100 inventory-card"
@@ -174,7 +174,7 @@
                 </div>
             </div>
 
-            @if (!_isAccountant)
+            
             {
                 <div class="col-lg-6">
                     <div class="card shadow-sm h-100 inventory-card"
@@ -203,7 +203,6 @@
 @code {
     private bool _ready;
     private bool _canViewInventory;
-    private bool _isAccountant;
     private string? _accessError;
 
     protected override async Task OnInitializedAsync()
@@ -215,10 +214,6 @@
                 "Procurement_Inventory_View",
                 StringComparer.Ordinal);
 
-            var scope = await AuthService.GetCurrentUserScopeAsync();
-            _isAccountant = scope.Roles.Contains(
-                "Accountant",
-                StringComparer.OrdinalIgnoreCase);
         }
         catch (Exception exception)
         {

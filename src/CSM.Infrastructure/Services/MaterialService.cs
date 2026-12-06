@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Finance;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using CSM.Domain.Enums;
 
@@ -15,13 +16,16 @@ public sealed class MaterialService : IMaterialService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public MaterialService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<MaterialResponse>> GetAllAsync(
@@ -34,7 +38,7 @@ public sealed class MaterialService : IMaterialService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.Materials
             .AsNoTracking()
@@ -81,7 +85,7 @@ public sealed class MaterialService : IMaterialService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var material = await GetMaterialAsync(
             materialId,
@@ -103,7 +107,7 @@ public sealed class MaterialService : IMaterialService
             currentUserId,
             cancellationToken);
 
-        EnsureCanAccess(actor);
+        await EnsureCanAccessAsync(currentUserId, cancellationToken);
 
         Guid companyId;
 
@@ -237,7 +241,7 @@ public sealed class MaterialService : IMaterialService
             currentUserId,
             cancellationToken);
 
-        EnsureCanAccess(actor);
+        await EnsureCanAccessAsync(currentUserId, cancellationToken);
 
         var material = await GetMaterialAsync(
             materialId,
@@ -329,7 +333,7 @@ public sealed class MaterialService : IMaterialService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         if (!IsSuperAdmin(actor))
         {
@@ -385,7 +389,7 @@ public sealed class MaterialService : IMaterialService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         if (!IsSuperAdmin(actor))
         {
@@ -477,7 +481,7 @@ public sealed class MaterialService : IMaterialService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanAccess(actor);
+        await EnsureCanAccessAsync(currentUserId, cancellationToken);
 
         var normalizedName = Clean(name);
 
@@ -552,7 +556,7 @@ public sealed class MaterialService : IMaterialService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanAccess(actor);
+        await EnsureCanAccessAsync(currentUserId, cancellationToken);
 
         var normalizedName = Clean(name);
 
@@ -764,13 +768,14 @@ public sealed class MaterialService : IMaterialService
         }
     }
 
-    private static void EnsureCanView(
-        User actor)
+    private async Task EnsureCanViewAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
         {
             return;
         }
@@ -779,12 +784,14 @@ public sealed class MaterialService : IMaterialService
             "You are not authorized to view materials.");
     }
 
-    private static void EnsureCanAccess(
-        User actor)
+    private async Task EnsureCanAccessAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
         {
             return;
         }

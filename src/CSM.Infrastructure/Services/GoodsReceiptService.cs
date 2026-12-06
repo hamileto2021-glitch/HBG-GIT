@@ -7,6 +7,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -16,15 +17,18 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
     private readonly ApplicationDbContext _dbContext;
     private readonly INotificationPublisher _notificationPublisher;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public GoodsReceiptService(
         ApplicationDbContext dbContext,
         INotificationPublisher notificationPublisher,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _notificationPublisher = notificationPublisher;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<GoodsReceiptResponse>> GetAllAsync(
@@ -37,7 +41,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var query = BuildQuery();
 
@@ -121,7 +125,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             currentUserId,
             cancellationToken);
 
-        EnsureCanView(actor);
+        await EnsureCanViewAsync(currentUserId, cancellationToken);
 
         var record = await GetGoodsReceiptAsync(
             goodsReceiptId,
@@ -165,7 +169,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanManageAsync(currentUserId, cancellationToken);
 
         ValidateRequest(request);
 
@@ -770,13 +774,14 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 "Authenticated user was not found.");
     }
 
-    private static void EnsureCanView(
-        User actor)
+    private async Task EnsureCanViewAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_PurchaseOrder_View.ToString(),
+                cancellationToken))
         {
             return;
         }
@@ -785,13 +790,14 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             "You are not authorized to view goods receipts.");
     }
 
-    private static void EnsureCanManage(
-        User actor)
+    private async Task EnsureCanManageAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_PurchaseOrder_Manage.ToString(),
+                cancellationToken))
         {
             return;
         }

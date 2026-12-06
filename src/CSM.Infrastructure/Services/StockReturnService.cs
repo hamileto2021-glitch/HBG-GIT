@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -14,13 +15,16 @@ public sealed class StockReturnService : IStockReturnService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockReturnService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<StockReturnResponse>> GetAllAsync(
@@ -28,6 +32,7 @@ public sealed class StockReturnService : IStockReturnService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
 
 
@@ -76,6 +81,7 @@ public sealed class StockReturnService : IStockReturnService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
 
 
@@ -121,7 +127,7 @@ public sealed class StockReturnService : IStockReturnService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanAdjustAsync(currentUserId, cancellationToken);
 
         ValidateRequest(request);
 
@@ -676,15 +682,29 @@ var strategy =
 
 }
 
-    private static void EnsureCanManage(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
             return;
-        }
+
+        throw new StockReturnManagementException(
+            "You are not authorized to view stock returns.");
+    }
+
+    private async Task EnsureCanAdjustAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
+            return;
 
         throw new StockReturnManagementException(
             "You are not authorized to manage stock returns.");

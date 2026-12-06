@@ -6,6 +6,7 @@
 
 @inject IVendorService VendorService
 @inject NavigationManager Navigation
+@inject AuthService AuthService
 
 <button class="btn btn-outline-secondary mb-3"
         @onclick="GoBack">
@@ -29,6 +30,7 @@
             <i class="bi bi-plus-lg"></i>
             New Vendor
         </button>
+    }
     </div>
 
     @if (loading)
@@ -87,9 +89,12 @@
 @code{
     private List<VendorResponse> vendors = [];
     private bool loading = true;
+    private bool _canManage;
 
     protected override async Task OnInitializedAsync()
     {
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Procurement_Vendor_Manage");
         vendors = await VendorService.GetVendorsAsync();
         loading = false;
     }

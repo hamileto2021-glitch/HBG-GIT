@@ -39,7 +39,7 @@ public sealed class LeaveService : ILeaveService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         if (fromDate.HasValue &&
             toDate.HasValue &&
@@ -135,7 +135,7 @@ public sealed class LeaveService : ILeaveService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var leaveRequest = await GetLeaveRequestAsync(
             leaveRequestId,
@@ -164,7 +164,6 @@ public sealed class LeaveService : ILeaveService
             currentUserId,
             cancellationToken);
 
-        EnsureCanCreate(actor);
         if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Submit.ToString(), cancellationToken))
             throw new LeaveManagementException("You do not have permission to submit leave requests.");
 
@@ -281,7 +280,6 @@ public sealed class LeaveService : ILeaveService
             currentUserId,
             cancellationToken);
 
-        EnsureCanReview(actor);
         if (!await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Approve.ToString(), cancellationToken))
             throw new LeaveManagementException("You do not have permission to approve or reject leave requests.");
 
@@ -345,7 +343,6 @@ public sealed class LeaveService : ILeaveService
             currentUserId,
             cancellationToken);
 
-        EnsureCanCancel(actor);
         var canSubmitLeave = await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Submit.ToString(), cancellationToken);
         var canApproveLeave = await _permissionEvaluator.HasPermissionAsync(currentUserId, GranularPermission.HRM_Leave_Approve.ToString(), cancellationToken);
         if (!canSubmitLeave && !canApproveLeave)
@@ -466,71 +463,24 @@ public sealed class LeaveService : ILeaveService
                 "Leave request was not found.");
     }
 
-    private static void EnsureCanRead(User actor)
+
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.HRM_Leave_View.ToString(),
+                cancellationToken))
         {
-            return;
+            throw new LeaveManagementException(
+                "You are not authorized to access leave requests.");
         }
-
-        throw new LeaveManagementException(
-            "You are not authorized to access leave requests.");
-    }
-
-    private static void EnsureCanCreate(User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
-        {
-            return;
-        }
-
-        throw new LeaveManagementException(
-            "You are not authorized to create leave requests.");
-    }
-
-    private static void EnsureCanReview(User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
-        {
-            return;
-        }
-
-        throw new LeaveManagementException(
-            "You are not authorized to review leave requests.");
     }
 
 
-    private static void EnsureCanCancel(User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
-        {
-            return;
-        }
 
-        throw new LeaveManagementException(
-            "You are not authorized to cancel leave requests.");
-    }
+
 
     private static void EnsureEmployeeAccess(
         User actor,

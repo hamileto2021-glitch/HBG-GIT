@@ -296,8 +296,14 @@ public static class PermissionRoutePolicy
 
             if (path.Contains("leave", StringComparison.Ordinal))
             {
+                if (path.Contains("/create", StringComparison.Ordinal))
+                    return ["HRM_Leave_Submit"];
+
+                if (path.Contains("/approve", StringComparison.Ordinal))
+                    return ["HRM_Leave_Approve"];
+
                 return IsMutationRoute(path)
-                    ? ["HRM_Leave_Submit", "HRM_Leave_Approve"]
+                    ? ["__UnmappedRoute"]
                     : ["HRM_Leave_View"];
             }
 
@@ -422,7 +428,9 @@ public static class PermissionRoutePolicy
         if (path == "vendors" ||
             path.StartsWith("vendors/", StringComparison.Ordinal))
         {
-            return ["Procurement_Vendor_View"];
+            return IsMutationRoute(path)
+                ? ["Procurement_Vendor_Manage"]
+                : ["Procurement_Vendor_View"];
         }
 
         if (path == "compliance" ||

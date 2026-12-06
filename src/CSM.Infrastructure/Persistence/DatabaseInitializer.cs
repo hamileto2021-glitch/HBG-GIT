@@ -331,6 +331,7 @@ public static class DatabaseInitializer
             GranularPermission.Finance_Expense_View,
 
             GranularPermission.Procurement_Vendor_View,
+            GranularPermission.Procurement_Vendor_Manage,
             GranularPermission.Finance_Invoice_View,
             GranularPermission.Finance_Payment_View,
             GranularPermission.Finance_PettyCash_View,
@@ -378,10 +379,6 @@ public static class DatabaseInitializer
             GranularPermission.Procurement_Inventory_View,
             GranularPermission.Procurement_Inventory_Adjust,
             GranularPermission.Notifications_View,
-            GranularPermission.Reports_View);
-
-        Grant(
-            AppRoles.Accountant,
             GranularPermission.Sites_View,
             GranularPermission.Projects_View,
             GranularPermission.HRM_Payroll_View,
@@ -401,6 +398,7 @@ public static class DatabaseInitializer
             GranularPermission.Procurement_PurchaseOrder_Approve,
             GranularPermission.Procurement_Inventory_View,
             GranularPermission.Procurement_Vendor_View,
+            GranularPermission.Procurement_Vendor_Manage,
             GranularPermission.Compliance_View,
             GranularPermission.Notifications_View,
             GranularPermission.Reports_View,

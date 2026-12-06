@@ -2,8 +2,6 @@ namespace CSM.Application.Procurement.Vendors.Dtos;
 
 public sealed class UpdateVendorRequest
 {
-    public string VendorCode { get; set; } = string.Empty;
-
     public string Name { get; set; } = string.Empty;
 
     public string? ContactPerson { get; set; }

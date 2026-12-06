@@ -8,6 +8,7 @@ using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockAdjustments;
 using CSM.Application.Inventory.StockAdjustments.Dtos;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 
 namespace CSM.Infrastructure.Services;
 
@@ -16,13 +17,16 @@ public sealed class StockAdjustmentService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockAdjustmentService(
         ApplicationDbContext dbContext,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<List<StockAdjustmentResponse>> GetAllAsync(
@@ -30,6 +34,7 @@ public sealed class StockAdjustmentService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.StockMovements
             .AsNoTracking()
@@ -108,7 +113,7 @@ public sealed class StockAdjustmentService
         currentUserId,
         cancellationToken);
 
-    EnsureCanManage(actor);
+    await EnsureCanAdjustAsync(currentUserId, cancellationToken);
 
     ValidateRequest(request);
 
@@ -301,16 +306,29 @@ quantityAfter =
                 "Authenticated user was not found.");
     }
 
-    private static void EnsureCanManage(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Administrator) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
             return;
-        }
+
+        throw new StockAdjustmentManagementException(
+            "You are not authorized to view stock adjustments.");
+    }
+
+    private async Task EnsureCanAdjustAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
+            return;
 
         throw new StockAdjustmentManagementException(
             "You are not authorized to manage stock adjustments.");

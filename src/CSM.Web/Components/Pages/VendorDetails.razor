@@ -130,11 +130,8 @@
     protected override async Task OnInitializedAsync()
     {
         var scope = await AuthService.GetCurrentUserScopeAsync();
-        _canManage = scope.Roles.Any(role =>
-            role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-            role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase) ||
-            role.Equals("SiteManager", StringComparison.OrdinalIgnoreCase) ||
-            role.Equals("Accountant", StringComparison.OrdinalIgnoreCase));
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Procurement_Vendor_Manage");
 
         vendor = await VendorService.GetVendorAsync(Id);
         loading = false;

@@ -212,8 +212,9 @@ else
                     <strong>Budget Lines</strong>
 
                     @if (_canManage &&
-                         _budget.Status != "Closed" &&
-                         _budget.Status != "Cancelled")
+    !_isSiteManager &&
+    _budget.Status != "Closed" &&
+    _budget.Status != "Cancelled")
                     {
                         <button class="btn btn-primary btn-sm"
                                 @onclick="AddBudgetLine">
@@ -263,8 +264,9 @@ else
 
                                             <td class="text-end">
                                                 @if (_canManage &&
-                                                     _budget.Status != "Closed" &&
-                                                     _budget.Status != "Cancelled")
+    !_isSiteManager &&
+    _budget.Status != "Closed" &&
+    _budget.Status != "Cancelled")
                                                 {
                                                     @if (!_isSiteManager)
                                                     {

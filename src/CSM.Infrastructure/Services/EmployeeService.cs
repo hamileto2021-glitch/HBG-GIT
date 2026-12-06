@@ -38,7 +38,7 @@ public sealed class EmployeeService : IEmployeeService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var employeeId = actor.EmployeeId;
 
@@ -133,7 +133,7 @@ if (siteId.HasValue)
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var employee = await GetEmployeeAsync(
             actor,
@@ -641,25 +641,20 @@ if (siteId.HasValue)
         }
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Employee_View.ToString(),
+            cancellationToken);
 
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
+        if (!allowed)
         {
-            return;
+            throw new EmployeeManagementException(
+                "You are not authorized to access employees.");
         }
-
-        throw new EmployeeManagementException(
-            "You are not authorized to access employees.");
     }
 
     private static void EnsureEmployeeAccess(

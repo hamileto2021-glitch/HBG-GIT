@@ -43,7 +43,7 @@ public sealed class PayrollService : IPayrollService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.PayrollRecords
             .AsNoTracking()
@@ -200,7 +200,7 @@ public sealed class PayrollService : IPayrollService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.PayrollRecords
             .AsNoTracking()
@@ -321,7 +321,7 @@ public sealed class PayrollService : IPayrollService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var record = await GetPayrollAsync(
             payrollRecordId,
@@ -881,7 +881,7 @@ case WageType.Daily:
         QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var record = await GetPayrollAsync(payrollRecordId, cancellationToken);
         EnsureCompanyAccess(actor, record.CompanyId);
@@ -1169,15 +1169,14 @@ case WageType.Daily:
         }
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.HROfficer) ||
-            HasRole(actor, AppRoles.Employee))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.HRM_Payroll_View.ToString(),
+                cancellationToken))
         {
             return;
         }

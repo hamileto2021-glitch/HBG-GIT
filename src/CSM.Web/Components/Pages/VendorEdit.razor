@@ -36,7 +36,7 @@
                 <div class="row g-3">
                     <div class="col-md-4">
                         <label class="form-label">Vendor Code *</label>
-                        <input class="form-control" @bind="model.VendorCode" />
+                        <input class="form-control" value="@model.VendorCode" readonly />
                     </div>
 
                     <div class="col-md-8">
@@ -126,11 +126,8 @@
     protected override async Task OnInitializedAsync()
     {
         var scope = await AuthService.GetCurrentUserScopeAsync();
-        _canManage = scope.Roles.Any(role =>
-            role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-            role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase) ||
-            role.Equals("SiteManager", StringComparison.OrdinalIgnoreCase) ||
-           role.Equals("Accountant", StringComparison.OrdinalIgnoreCase));
+        var permissions = await AuthService.GetPermissionsAsync();
+        _canManage = permissions.Contains("Procurement_Vendor_Manage");
 
         try
         {
@@ -171,10 +168,9 @@
     {
         errorMessage = null;
 
-        if (string.IsNullOrWhiteSpace(model.VendorCode) ||
-            string.IsNullOrWhiteSpace(model.Name))
+        if (string.IsNullOrWhiteSpace(model.Name))
         {
-            errorMessage = "Vendor Code and Vendor Name are required.";
+            errorMessage = "Vendor Name is required.";
             return;
         }
 

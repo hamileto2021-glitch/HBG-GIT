@@ -350,21 +350,6 @@ public sealed class ContractorService : IContractorService
     }
 
 
-private static void EnsureCanRead(
-    User actor)
-{
-    if (IsSuperAdmin(actor) ||
-        HasRole(actor, AppRoles.CompanyAdmin) ||
-        HasRole(actor, AppRoles.SiteManager) ||
-        HasRole(actor, AppRoles.Supervisor))
-    {
-        return;
-    }
-
-    throw new ContractorManagementException(
-        "You are not authorized to access contractors.");
-}
-
 private async Task EnsureCanManageAsync(
     Guid currentUserId,
     CancellationToken cancellationToken)

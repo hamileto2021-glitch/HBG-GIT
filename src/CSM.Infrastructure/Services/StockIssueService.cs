@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 using CSM.Application.Notifications;
 
@@ -16,15 +17,18 @@ public sealed class StockIssueService : IStockIssueService
     private readonly ApplicationDbContext _dbContext;
     private readonly ILowStockNotificationService _lowStockNotificationService;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockIssueService(
         ApplicationDbContext dbContext,
         ILowStockNotificationService lowStockNotificationService,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _lowStockNotificationService = lowStockNotificationService;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<StockIssueResponse>> GetAllAsync(
@@ -33,7 +37,7 @@ public sealed class StockIssueService : IStockIssueService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.StockMovements
             .AsNoTracking()
@@ -153,7 +157,7 @@ public sealed class StockIssueService : IStockIssueService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.StockMovements
             .AsNoTracking()
@@ -194,7 +198,7 @@ public sealed class StockIssueService : IStockIssueService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanAdjustAsync(currentUserId, cancellationToken);
 
         ValidateRequest(request);
 
@@ -530,15 +534,14 @@ public sealed class StockIssueService : IStockIssueService
         }
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
         {
             return;
         }
@@ -547,12 +550,14 @@ public sealed class StockIssueService : IStockIssueService
             "You are not authorized to view stock issues.");
     }
 
-    private static void EnsureCanManage(User actor)
+    private async Task EnsureCanAdjustAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
         {
             return;
         }

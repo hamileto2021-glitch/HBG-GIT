@@ -6,6 +6,8 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Entities.Projects;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
+using CSM.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -14,11 +16,14 @@ public sealed class DailyMaterialUsageService :
     IDailyMaterialUsageService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public DailyMaterialUsageService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<DailyMaterialUsageResponse>> GetAllAsync(
@@ -28,6 +33,8 @@ public sealed class DailyMaterialUsageService :
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var query = _dbContext.DailyMaterialUsages
             .AsNoTracking()
@@ -68,7 +75,7 @@ public sealed class DailyMaterialUsageService :
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanAdjustAsync(currentUserId, cancellationToken);
 
         ValidateRequest(request);
 
@@ -639,19 +646,34 @@ public sealed class DailyMaterialUsageService :
         }
     }
 
-    private static void EnsureCanManage(
-        User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
-        {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
             return;
-        }
 
         throw new DailyMaterialUsageManagementException(
-            "You are not authorized to manage daily material usage.", ManagementErrorType.Forbidden);
+            "You are not authorized to view daily material usage.",
+            ManagementErrorType.Forbidden);
+    }
+
+    private async Task EnsureCanAdjustAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_Adjust.ToString(),
+                cancellationToken))
+            return;
+
+        throw new DailyMaterialUsageManagementException(
+            "You are not authorized to manage daily material usage.",
+            ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(

@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,11 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class StockMovementService : IStockMovementService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public StockMovementService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<StockMovementResponse>> GetAllAsync(
@@ -33,7 +37,7 @@ public sealed class StockMovementService : IStockMovementService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         ValidateDateRange(
             fromUtc,
@@ -129,7 +133,7 @@ public sealed class StockMovementService : IStockMovementService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var record = await BuildQuery()
             .SingleOrDefaultAsync(
@@ -216,19 +220,20 @@ public sealed class StockMovementService : IStockMovementService
                 "Authenticated user was not found.");
     }
 
-    private static void EnsureCanManage(
-        User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.Storekeeper) ||
-            HasRole(actor, AppRoles.ProcurementOfficer) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Procurement_Inventory_View.ToString(),
+                cancellationToken))
         {
             return;
         }
 
         throw new StockMovementManagementException(
-            "You are not authorized to access stock movements.");
+            "You are not authorized to view stock movements.");
     }
 
     private static void EnsureCompanyAccess(
