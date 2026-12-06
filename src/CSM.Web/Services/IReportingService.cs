@@ -17,6 +17,7 @@ public interface IReportingService
     Task<FinancialSummaryResponse>
         GetSiteFinancialSummaryAsync(Guid constructionSiteId);
 
+    Task<byte[]> ExportAsync(string scope, Guid? constructionSiteId = null);
     Task<ManagementReportsResponse> GetManagementReportsAsync(
         Guid? constructionSiteId = null);
 }

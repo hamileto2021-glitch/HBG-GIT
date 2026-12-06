@@ -11,6 +11,7 @@
 @inject IProjectService ProjectService
 @inject IAuthService AuthService
 @inject ILogger<Reports> Logger
+@inject Microsoft.JSInterop.IJSRuntime JS
 
 <PageTitle>Reports & Analytics</PageTitle>
 
@@ -47,12 +48,23 @@
             </p>
         </div>
 
-        <button class="btn btn-outline-secondary"
-                @onclick="RefreshAsync"
-                disabled="@_busy">
-            <i class="bi bi-arrow-clockwise me-1"></i>
-            Refresh
+        <div class="d-flex gap-2">
+    @if (_canExportReports)
+    {
+        <button class="btn btn-outline-primary"
+                @onclick="ExportCsvAsync"
+                disabled="@(_busy || _exporting || (_scope == "Site" && !HasSelectedSite))">
+            <i class="bi bi-download me-1"></i>
+            @(_exporting ? "Exporting..." : "Export CSV")
         </button>
+    }
+    <button class="btn btn-outline-secondary"
+            @onclick="RefreshAsync"
+            disabled="@_busy">
+        <i class="bi bi-arrow-clockwise me-1"></i>
+        Refresh
+    </button>
+</div>
     </div>
 
     @if (_canViewFinancialReports || _canSelectSites)
@@ -593,6 +605,10 @@
     private string _selectedSiteId = string.Empty;
 
     private bool _busy = true;
+    private bool _exporting;
+    private string? _exportError;
+    private bool _canExportReports => HasPermission("Reports_Export");
+
     private bool _permissionsLoaded;
     private bool _permissionLoadFailed;
     private IReadOnlyCollection<string> _permissions = [];
@@ -635,11 +651,12 @@
         _scope != "Company" &&
         (_canViewSites || _canViewProjects || _canViewFinancialReports);
     private bool _hasManagementReports =>
-        _canViewProjects ||
-        _canViewSiteOperations ||
-        _canViewHrReports ||
-        _canViewProcurementReports ||
-        _canViewComplianceReports;
+        _canViewExecutiveReports &&
+        (_canViewProjects ||
+         _canViewSiteOperations ||
+         _canViewHrReports ||
+         _canViewProcurementReports ||
+         _canViewComplianceReports);
     private bool _hasVisibleReportContent =>
         _canViewSites ||
         _canViewProjects ||
@@ -842,6 +859,50 @@
         }
 
         await LoadSiteAsync(siteId);
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        if (!_canExportReports || _busy || _exporting)
+            return;
+
+        Guid? siteId = null;
+
+        if (_scope == "Site")
+        {
+            if (!Guid.TryParse(_selectedSiteId, out var parsedSiteId) ||
+                !VisibleSites.Any(site => site.Id == parsedSiteId))
+            {
+                _exportError = "Select an accessible construction site before exporting.";
+                return;
+            }
+
+            siteId = parsedSiteId;
+        }
+
+        _exporting = true;
+        _exportError = null;
+
+        try
+        {
+            var bytes = await ReportingService.ExportAsync(_scope, siteId);
+            var fileName = $"reports-{_scope.ToLowerInvariant()}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv";
+
+            await JS.InvokeVoidAsync(
+                "downloadFileFromBytes",
+                fileName,
+                "text/csv;charset=utf-8",
+                Convert.ToBase64String(bytes));
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Failed to export reports for scope {Scope}.", _scope);
+            _exportError = FriendlyError(ex);
+        }
+        finally
+        {
+            _exporting = false;
+        }
     }
 
     private async Task RefreshAsync()

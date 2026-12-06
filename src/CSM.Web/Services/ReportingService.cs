@@ -173,6 +173,35 @@ public sealed class ReportingService : IReportingService
                    "The API returned an empty site financial summary response.");
     }
 
+    public async Task<byte[]> ExportAsync(
+        string scope,
+        Guid? constructionSiteId = null)
+    {
+        var client = await ClientAsync();
+
+        var url = $"Reports/export?scope={Uri.EscapeDataString(scope)}";
+
+        if (constructionSiteId.HasValue)
+        {
+            url += $"&constructionSiteId={constructionSiteId.Value}";
+        }
+
+        using var response = await client.GetAsync(url);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+
+            throw new HttpRequestException(
+                $"Failed to export reports. " +
+                $"Status: {(int)response.StatusCode}. {error}",
+                null,
+                response.StatusCode);
+        }
+
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
     public async Task<ManagementReportsResponse> GetManagementReportsAsync(
         Guid? constructionSiteId = null)
     {
