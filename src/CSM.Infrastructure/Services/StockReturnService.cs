@@ -288,6 +288,7 @@ var strategy =
                             x.CompanyId == originalIssue.CompanyId &&
                             x.MovementType == StockMovementType.Return &&
                             x.ReferenceType == "StockReturn" &&
+                            x.ReferenceNumber != null &&
                             x.ReferenceNumber.StartsWith(numberPrefix))
                         .Select(x => x.ReferenceNumber)
                         .ToListAsync(cancellationToken);
@@ -295,7 +296,8 @@ var strategy =
                     long existingMaximum = 0;
                     foreach (var code in existingCodes)
                     {
-                        if (code.Length > numberPrefix.Length &&
+                        if (!string.IsNullOrEmpty(code) &&
+                            code.Length > numberPrefix.Length &&
                             long.TryParse(code.AsSpan(numberPrefix.Length), out var parsed) &&
                             parsed > existingMaximum)
                         {

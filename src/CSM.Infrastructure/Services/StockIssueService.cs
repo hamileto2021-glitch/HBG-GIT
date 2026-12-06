@@ -283,6 +283,7 @@ public sealed class StockIssueService : IStockIssueService
                             x.CompanyId == site.CompanyId &&
                             x.MovementType == StockMovementType.Issue &&
                             x.ReferenceType == "StockIssue" &&
+                            x.ReferenceNumber != null &&
                             x.ReferenceNumber.StartsWith(numberPrefix))
                         .Select(x => x.ReferenceNumber)
                         .ToListAsync(cancellationToken);
@@ -290,7 +291,8 @@ public sealed class StockIssueService : IStockIssueService
                     long existingMaximum = 0;
                     foreach (var code in existingCodes)
                     {
-                        if (code.Length > numberPrefix.Length &&
+                        if (!string.IsNullOrEmpty(code) &&
+                            code.Length > numberPrefix.Length &&
                             long.TryParse(code.AsSpan(numberPrefix.Length), out var parsed) &&
                             parsed > existingMaximum)
                         {
