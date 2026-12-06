@@ -14,8 +14,7 @@ public sealed class NotificationsController : ControllerBase
 {
     private readonly INotificationService _notificationService;
 
-    public NotificationsController(
-        INotificationService notificationService)
+    public NotificationsController(INotificationService notificationService)
     {
         _notificationService = notificationService;
     }
@@ -27,11 +26,10 @@ public sealed class NotificationsController : ControllerBase
     {
         try
         {
-            var result =
-                await _notificationService.GetAllAsync(
-                    GetCurrentUserId(),
-                    isRead,
-                    cancellationToken);
+            var result = await _notificationService.GetAllAsync(
+                GetCurrentUserId(),
+                isRead,
+                cancellationToken);
 
             return Ok(result);
         }
@@ -47,31 +45,9 @@ public sealed class NotificationsController : ControllerBase
     {
         try
         {
-            var result =
-                await _notificationService.GetUnreadCountAsync(
-                    GetCurrentUserId(),
-                    cancellationToken);
-
-            return Ok(result);
-        }
-        catch (ManagementException ex)
-        {
-            return ManagementExceptionHttp.ToActionResult(this, ex);
-        }
-    }
-
-    [HttpPost]
-    public async Task<ActionResult<NotificationResponse>> Create(
-        [FromBody] CreateNotificationRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var result =
-                await _notificationService.CreateAsync(
-                    GetCurrentUserId(),
-                    request,
-                    cancellationToken);
+            var result = await _notificationService.GetUnreadCountAsync(
+                GetCurrentUserId(),
+                cancellationToken);
 
             return Ok(result);
         }
@@ -89,12 +65,11 @@ public sealed class NotificationsController : ControllerBase
     {
         try
         {
-            var result =
-                await _notificationService.MarkReadAsync(
-                    GetCurrentUserId(),
-                    notificationId,
-                    request,
-                    cancellationToken);
+            var result = await _notificationService.MarkReadAsync(
+                GetCurrentUserId(),
+                notificationId,
+                request,
+                cancellationToken);
 
             return Ok(result);
         }
@@ -110,10 +85,9 @@ public sealed class NotificationsController : ControllerBase
     {
         try
         {
-            var count =
-                await _notificationService.MarkAllAsReadAsync(
-                    GetCurrentUserId(),
-                    cancellationToken);
+            var count = await _notificationService.MarkAllAsReadAsync(
+                GetCurrentUserId(),
+                cancellationToken);
 
             return Ok(count);
         }
@@ -125,9 +99,7 @@ public sealed class NotificationsController : ControllerBase
 
     private Guid GetCurrentUserId()
     {
-        var value =
-            User.FindFirstValue(
-                ClaimTypes.NameIdentifier);
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
 
         if (!Guid.TryParse(value, out var userId))
         {

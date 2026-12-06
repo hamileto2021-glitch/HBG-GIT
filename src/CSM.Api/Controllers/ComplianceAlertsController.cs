@@ -47,20 +47,11 @@ public class ComplianceAlertsController : ControllerBase
 
     private Guid? GetCurrentCompanyId()
     {
-        if (User.IsInRole(CSM.Domain.Constants.AppRoles.SuperAdmin))
-        {
-            return null;
-        }
-
         var value = User.FindFirst("company_id")?.Value;
 
-        if (!Guid.TryParse(value, out var companyId) ||
-            companyId == Guid.Empty)
-        {
-            throw new UnauthorizedAccessException(
-                "Authenticated user has no valid company scope.");
-        }
-
-        return companyId;
+        return Guid.TryParse(value, out var companyId) &&
+               companyId != Guid.Empty
+            ? companyId
+            : null;
     }
 }

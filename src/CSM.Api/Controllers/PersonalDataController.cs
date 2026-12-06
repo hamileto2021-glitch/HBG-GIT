@@ -36,6 +36,19 @@ public sealed class PersonalDataController : ControllerBase
             return Unauthorized();
         }
 
+        var isActiveAccount = await _dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(user =>
+                user.Id == userId &&
+                user.IsActive &&
+                !user.IsDeleted,
+                cancellationToken);
+
+        if (!isActiveAccount)
+        {
+            return Forbid();
+        }
+
         var isSuperAdmin = User.IsInRole(CSM.Domain.Constants.AppRoles.SuperAdmin);
         Guid? companyId = null;
 

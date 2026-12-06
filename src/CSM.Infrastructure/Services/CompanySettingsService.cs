@@ -118,18 +118,38 @@ public sealed class CompanySettingsService : ICompanySettingsService
     }
 
     public async Task<GetCompanySettingsResponse> GetByCompanyIdAsync(
+        Guid currentUserId,
         Guid companyId,
         CancellationToken cancellationToken)
     {
+        var user = await GetUserAsync(currentUserId, cancellationToken);
+
+        var hasAllowedRole = user.UserRoles.Any(x =>
+            x.Role.Name == AppRoles.Administrator ||
+            x.Role.Name == AppRoles.CompanyAdmin ||
+            x.Role.Name == AppRoles.SuperAdmin);
+
+        if (!hasAllowedRole)
+        {
+            throw new CompanyManagementException(
+                "You are not authorized to view company settings.");
+        }
+
+        var isSuperAdmin = user.UserRoles.Any(x =>
+            x.Role.Name == AppRoles.SuperAdmin);
+
+        if (!isSuperAdmin && user.CompanyId != companyId)
+        {
+            throw new CompanyManagementException(
+                "You do not have access to this company's settings.");
+        }
+
         var company = await _context.Companies
-            .FirstOrDefaultAsync(
-                x => x.Id == companyId,
-                cancellationToken);
+            .FirstOrDefaultAsync(x => x.Id == companyId, cancellationToken);
 
         if (company is null)
         {
-            throw new CompanyManagementException(
-                "Company not found.");
+            throw new CompanyManagementException("Company not found.");
         }
 
         return Map(company);

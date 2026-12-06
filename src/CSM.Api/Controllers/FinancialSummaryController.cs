@@ -8,7 +8,7 @@ namespace CSM.API.Controllers;
 
 [ApiController]
 [Route("api/FinancialSummary")]
-[Authorize]
+[Authorize(Policy = "Reports.FinancialSummary.View")]
 public sealed class FinancialSummaryController : ControllerBase
 {
     private readonly IFinancialSummaryService _service;

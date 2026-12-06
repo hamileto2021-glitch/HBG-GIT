@@ -19,8 +19,18 @@ public sealed class TaskResourceAssignmentsController : ControllerBase
         _service = service;
     }
 
-    private Guid CurrentUserId =>
-        Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private Guid CurrentUserId
+    {
+        get
+        {
+            var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+            if (!Guid.TryParse(value, out var userId))
+                throw new UnauthorizedAccessException("The authenticated user ID is invalid.");
+
+            return userId;
+        }
+    }
 
     [HttpGet("task/{wbsTaskId:guid}")]
     public async Task<ActionResult<IReadOnlyList<TaskResourceAssignmentResponse>>> GetByTask(

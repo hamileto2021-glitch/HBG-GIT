@@ -1,11 +1,12 @@
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.DailyProgressTaskEntries;
 using CSM.Application.Projects.DailyProgressTaskEntries.Dtos;
+using CSM.Domain.Constants;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Entities.Identity;
-using CSM.Domain.Constants;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,10 +14,14 @@ namespace CSM.Infrastructure.Services;
 public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 {
     private readonly ApplicationDbContext _db;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public DailyProgressTaskEntryService(ApplicationDbContext db)
+    public DailyProgressTaskEntryService(
+        ApplicationDbContext db,
+        IPermissionEvaluator permissionEvaluator)
     {
         _db = db;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<DailyProgressTaskEntryResponse> CreateAsync(
@@ -25,25 +30,44 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId, GranularPermission.Projects_Manage, cancellationToken);
 
-        var log = await _db.DailyProgressLogs
+        var logQuery = _db.DailyProgressLogs
             .Include(x => x.Project)
-            .FirstOrDefaultAsync(
-                x => x.Id == request.DailyProgressLogId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Daily log not found.", ManagementErrorType.NotFound);
+            .AsQueryable();
 
-        var task = await _db.WorkTasks
+        if (IsSuperAdmin(actor))
+            logQuery = logQuery.IgnoreQueryFilters();
+
+        var log = await logQuery.FirstOrDefaultAsync(
+            x => x.Id == request.DailyProgressLogId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Daily log not found.", ManagementErrorType.NotFound);
+
+        if (log.Project.CompanyId != log.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The daily log has an invalid company relationship.");
+
+        var taskQuery = _db.WorkTasks
             .Include(x => x.Project)
             .Include(x => x.ProjectPhase)
                 .ThenInclude(x => x!.Tasks)
-            .FirstOrDefaultAsync(
-                x => x.Id == request.WorkTaskId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task not found.", ManagementErrorType.NotFound);
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            taskQuery = taskQuery.IgnoreQueryFilters();
+
+        var task = await taskQuery.FirstOrDefaultAsync(
+            x => x.Id == request.WorkTaskId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Task not found.", ManagementErrorType.NotFound);
 
         if (task.CompanyId != log.CompanyId ||
-            task.ProjectId != log.ProjectId)
+            task.ProjectId != log.ProjectId ||
+            task.Project.CompanyId != log.CompanyId)
         {
             throw new DailyProgressLogManagementException(
                 "The task must belong to the same project and company as the daily log.");
@@ -65,7 +89,6 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 
         _db.DailyProgressTaskEntries.Add(entry);
 
-        // Update task
         task.ProgressPercentage = request.ProgressPercentage;
         task.Status = request.ProgressPercentage switch
         {
@@ -74,7 +97,6 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             _ => WorkTaskStatus.InProgress
         };
 
-        // Update phase
         var phase = task.ProjectPhase;
 
         if (phase is not null)
@@ -100,7 +122,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             task.Title,
             entry.ProgressPercentage,
             entry.LabourCount,
-            0,                          // EquipmentCount
+            0,
             entry.EquipmentHours,
             entry.WorkCompleted,
             entry.Remarks);
@@ -112,19 +134,29 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId, GranularPermission.Projects_Manage, cancellationToken);
 
-        var taskEntry = await _db.DailyProgressTaskEntries
+        var query = _db.DailyProgressTaskEntries
             .Include(x => x.DailyProgressLog)
                 .ThenInclude(x => x.Project)
-            .SingleOrDefaultAsync(
-                x => x.Id == request.DailyProgressTaskEntryId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task entry not found.", ManagementErrorType.NotFound);
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            query = query.IgnoreQueryFilters();
+
+        var taskEntry = await query.SingleOrDefaultAsync(
+            x => x.Id == request.DailyProgressTaskEntryId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Task entry not found.", ManagementErrorType.NotFound);
+
+        if (taskEntry.CompanyId != taskEntry.DailyProgressLog.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The task entry has an invalid company relationship.");
 
         await EnsureProjectAccessAsync(
-            actor,
-            taskEntry.DailyProgressLog.Project,
-            cancellationToken);
+            actor, taskEntry.DailyProgressLog.Project, cancellationToken);
 
         var equipment = new DailyProgressEquipmentEntry
         {
@@ -139,7 +171,6 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 
         _db.DailyProgressEquipmentEntries.Add(equipment);
 
-        // Update total equipment hours on the task entry
         taskEntry.EquipmentHours += request.HoursUsed;
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -159,18 +190,38 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId, GranularPermission.Projects_View, cancellationToken);
 
-        var log = await _db.DailyProgressLogs
+        var query = _db.DailyProgressLogs
             .Include(x => x.Project)
-            .SingleOrDefaultAsync(
-                x => x.Id == dailyProgressLogId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Daily log not found.", ManagementErrorType.NotFound);
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            query = query.IgnoreQueryFilters();
+
+        var log = await query.SingleOrDefaultAsync(
+            x => x.Id == dailyProgressLogId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Daily log not found.", ManagementErrorType.NotFound);
+
+        if (log.Project.CompanyId != log.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The daily log has an invalid company relationship.");
 
         await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
 
-        return await _db.DailyProgressTaskEntries
-            .Where(x => x.DailyProgressLogId == dailyProgressLogId && !x.IsDeleted)
+        var entriesQuery = _db.DailyProgressTaskEntries
+            .Where(x =>
+                x.DailyProgressLogId == dailyProgressLogId &&
+                x.CompanyId == log.CompanyId &&
+                !x.IsDeleted);
+
+        if (IsSuperAdmin(actor))
+            entriesQuery = entriesQuery.IgnoreQueryFilters();
+
+        return await entriesQuery
             .Include(x => x.WorkTask)
             .Include(x => x.EquipmentEntries)
             .Select(x => new DailyProgressTaskEntryResponse(
@@ -193,22 +244,40 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId, GranularPermission.Projects_View, cancellationToken);
 
-        var taskEntry = await _db.DailyProgressTaskEntries
+        var query = _db.DailyProgressTaskEntries
             .Include(x => x.DailyProgressLog)
                 .ThenInclude(x => x.Project)
-            .SingleOrDefaultAsync(
-                x => x.Id == taskEntryId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new DailyProgressLogManagementException("Task entry not found.", ManagementErrorType.NotFound);
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            query = query.IgnoreQueryFilters();
+
+        var taskEntry = await query.SingleOrDefaultAsync(
+            x => x.Id == taskEntryId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Task entry not found.", ManagementErrorType.NotFound);
+
+        if (taskEntry.CompanyId != taskEntry.DailyProgressLog.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The task entry has an invalid company relationship.");
 
         await EnsureProjectAccessAsync(
-            actor,
-            taskEntry.DailyProgressLog.Project,
-            cancellationToken);
+            actor, taskEntry.DailyProgressLog.Project, cancellationToken);
 
-        return await _db.DailyProgressEquipmentEntries
-            .Where(x => x.DailyProgressTaskEntryId == taskEntryId && !x.IsDeleted)
+        var equipmentQuery = _db.DailyProgressEquipmentEntries
+            .Where(x =>
+                x.DailyProgressTaskEntryId == taskEntryId &&
+                x.CompanyId == taskEntry.CompanyId &&
+                !x.IsDeleted);
+
+        if (IsSuperAdmin(actor))
+            equipmentQuery = equipmentQuery.IgnoreQueryFilters();
+
+        return await equipmentQuery
             .Select(x => new EquipmentEntryResponse(
                 x.Id,
                 x.EquipmentId,
@@ -228,14 +297,28 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             .Include(x => x.UserRoles.Where(userRole =>
                 !userRole.IsDeleted &&
                 !userRole.Role.IsDeleted))
-                .ThenInclude(x => x.Role)
+            .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
-                x => x.Id == userId &&
-                     x.IsActive &&
-                     !x.IsDeleted,
+                x => x.Id == userId && x.IsActive && !x.IsDeleted,
                 cancellationToken)
             ?? throw new DailyProgressLogManagementException(
                 "Current user was not found or is inactive.");
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            permission.ToString(),
+            cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "You do not have permission to perform this daily progress task entry operation.",
+                ManagementErrorType.Forbidden);
+        }
     }
 
     private async Task EnsureProjectAccessAsync(
@@ -243,35 +326,38 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         Project project,
         CancellationToken cancellationToken)
     {
-        var isSuperAdmin = actor.UserRoles.Any(userRole =>
+        if (IsSuperAdmin(actor))
+            return;
+
+        if (!actor.CompanyId.HasValue ||
+            actor.CompanyId.Value != project.CompanyId)
+        {
+            throw new DailyProgressLogManagementException(
+                "You cannot access this project outside your company.",
+                ManagementErrorType.Forbidden);
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+            _db,
+            actor,
+            project.CompanyId,
+            project.ConstructionSiteId,
+            cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "You are not assigned to this project's site.",
+                ManagementErrorType.Forbidden);
+        }
+    }
+
+    private static bool IsSuperAdmin(User actor)
+    {
+        return actor.UserRoles.Any(userRole =>
             !userRole.IsDeleted &&
             !userRole.Role.IsDeleted &&
             string.Equals(
                 userRole.Role.Name,
                 AppRoles.SuperAdmin,
                 StringComparison.OrdinalIgnoreCase));
-
-        if (isSuperAdmin)
-        {
-            return;
-        }
-
-        if (!actor.CompanyId.HasValue ||
-            actor.CompanyId.Value != project.CompanyId)
-        {
-            throw new DailyProgressLogManagementException(
-                "You cannot access this project outside your company.");
-        }
-
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _db,
-                actor,
-                project.CompanyId,
-                project.ConstructionSiteId,
-                cancellationToken))
-        {
-            throw new DailyProgressLogManagementException(
-                "You are not assigned to this project's site.");
-        }
     }
 }

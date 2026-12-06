@@ -197,8 +197,15 @@ public sealed class UserService : IUserService
 
         _dbContext.Users.Add(user);
 
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
+        _dbContext.UserAudits.Add(new UserAudit
+        {
+            ActorUserId = currentUserId,
+            TargetUserId = user.Id,
+            Action = "Create User",
+            Details = $"{requestedRoles.Count} assigned role(s)"
+        });
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return Map(user);
     }
@@ -244,8 +251,15 @@ public sealed class UserService : IUserService
         target.LastName = request.LastName.Trim();
         target.EmployeeId = request.EmployeeId;
 
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
+        _dbContext.UserAudits.Add(new UserAudit
+        {
+            ActorUserId = currentUserId,
+            TargetUserId = target.Id,
+            Action = "Update User",
+            Details = "Updated profile details"
+        });
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return Map(target);
     }
@@ -336,16 +350,19 @@ public sealed class UserService : IUserService
                     }
                 }
 
-                await _dbContext.SaveChangesAsync(cancellationToken);
+                _dbContext.UserAudits.Add(new UserAudit
+            {
+                ActorUserId = currentUserId,
+                TargetUserId = userId,
+                Action = "Update Roles",
+                Details = $"{requestedNames.Count} assigned role(s)"
+            });
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
             });
 
-        await WriteAuditAsync(
-            currentUserId,
-            userId,
-            "Update Roles",
-            $"{requestedNames.Count} assigned role(s)",
-            cancellationToken);
+
     }
     public async Task SetActiveStatusAsync(
         Guid currentUserId,
@@ -369,14 +386,15 @@ public sealed class UserService : IUserService
 
         target.IsActive = isActive;
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        _dbContext.UserAudits.Add(new UserAudit
+        {
+            ActorUserId = currentUserId,
+            TargetUserId = target.Id,
+            Action = isActive ? "Activate User" : "Deactivate User",
+            Details = string.Empty
+        });
 
-        await WriteAuditAsync(
-            currentUserId,
-            target.Id,
-            isActive ? "Activate User" : "Deactivate User",
-            string.Empty,
-            cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task SetSitesAsync(
@@ -422,31 +440,44 @@ public sealed class UserService : IUserService
                 "One or more selected sites are invalid or belong to another company.");
         }
 
-        target.DefaultSiteId = request.DefaultSiteId;
-        await _dbContext.UserSiteAccesses
-            .Where(access => access.UserId == target.Id)
-            .ExecuteDeleteAsync(cancellationToken);
+        var executionStrategy =
+            _dbContext.Database.CreateExecutionStrategy();
 
-        foreach (var siteId in siteIds)
+        await executionStrategy.ExecuteAsync(async () =>
         {
-            _dbContext.UserSiteAccesses.Add(new UserSiteAccess
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync(
+                    cancellationToken);
+
+            target.DefaultSiteId = request.DefaultSiteId;
+
+            await _dbContext.UserSiteAccesses
+                .Where(access => access.UserId == target.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+
+            foreach (var siteId in siteIds)
             {
-                CompanyId = target.CompanyId.Value,
-                UserId = target.Id,
-                SiteId = siteId,
-                IsDefault = siteId == request.DefaultSiteId,
-                IsActive = true
+                _dbContext.UserSiteAccesses.Add(new UserSiteAccess
+                {
+                    CompanyId = target.CompanyId.Value,
+                    UserId = target.Id,
+                    SiteId = siteId,
+                    IsDefault = siteId == request.DefaultSiteId,
+                    IsActive = true
+                });
+            }
+
+            _dbContext.UserAudits.Add(new UserAudit
+            {
+                ActorUserId = currentUserId,
+                TargetUserId = target.Id,
+                Action = "Update Sites",
+                Details = $"{siteIds.Length} assigned site(s)"
             });
-        }
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        await WriteAuditAsync(
-            currentUserId,
-            userId,
-            "Update Sites",
-            $"{siteIds.Length} assigned site(s)",
-            cancellationToken);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        });
     }
 
     public async Task DeleteAsync(
@@ -470,14 +501,16 @@ public sealed class UserService : IUserService
 
         target.IsDeleted = true;
         target.IsActive = false;
-        await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await WriteAuditAsync(
-            currentUserId,
-            target.Id,
-            "Delete User",
-            "Soft deleted",
-            cancellationToken);
+        _dbContext.UserAudits.Add(new UserAudit
+        {
+            ActorUserId = currentUserId,
+            TargetUserId = target.Id,
+            Action = "Delete User",
+            Details = "Soft deleted"
+        });
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<UserProfileResponse> GetProfileAsync(
@@ -568,9 +601,11 @@ public sealed class UserService : IUserService
             cancellationToken);
 
         IQueryable<UserAudit> query = _dbContext.UserAudits
+            .IgnoreQueryFilters()
             .AsNoTracking()
             .Include(x => x.ActorUser)
-            .Include(x => x.TargetUser);
+            .Include(x => x.TargetUser)
+            .Where(audit => !audit.ActorUser.IsDeleted);
 
         if (!IsSuperAdmin(actor))
         {
@@ -596,24 +631,6 @@ public sealed class UserService : IUserService
                 x.TargetUser.FirstName + " " + x.TargetUser.LastName,
                 x.Details))
             .ToListAsync(cancellationToken);
-    }
-
-    private async Task WriteAuditAsync(
-        Guid actorUserId,
-        Guid targetUserId,
-        string action,
-        string details,
-        CancellationToken cancellationToken)
-    {
-        _dbContext.UserAudits.Add(new UserAudit
-        {
-            ActorUserId = actorUserId,
-            TargetUserId = targetUserId,
-            Action = action,
-            Details = details
-        });
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<User> GetActorAsync(
@@ -678,10 +695,12 @@ public sealed class UserService : IUserService
 
     private static void EnsureCompanyAdmin(User user)
     {
-        if (!HasRole(user, AppRoles.CompanyAdmin))
+        if (!HasRole(user, AppRoles.CompanyAdmin) &&
+            !HasRole(user, AppRoles.Administrator))
         {
             throw new UserManagementException(
-                "You are not authorized to manage users.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+                "You are not authorized to manage users.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
     }
 

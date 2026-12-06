@@ -85,6 +85,14 @@ public class EquipmentUtilizationService
             downtimeQuery = downtimeQuery.Where(
                 x => x.ConstructionSiteId.HasValue &&
                      authorizedSiteIds.Contains(x.ConstructionSiteId.Value));
+
+            fuelLogQuery = fuelLogQuery.Where(
+                x => x.SiteId.HasValue &&
+                     authorizedSiteIds.Contains(x.SiteId.Value));
+
+            hourLogQuery = hourLogQuery.Where(
+                x => x.ProjectId.HasValue &&
+                     authorizedSiteIds.Contains(x.ProjectId.Value));
         }
 
         var equipment = await equipmentQuery.ToListAsync(cancellationToken);

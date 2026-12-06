@@ -9,6 +9,7 @@ public interface ICompanySettingsService
         CancellationToken cancellationToken);
 
     Task<GetCompanySettingsResponse> GetByCompanyIdAsync(
+        Guid currentUserId,
         Guid companyId,
         CancellationToken cancellationToken);
 

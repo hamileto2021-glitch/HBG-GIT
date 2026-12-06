@@ -1,10 +1,8 @@
 using System.Security.Claims;
 using CSM.Application.Features.Compliance.QualityChecklists;
 using CSM.Infrastructure.Features.Compliance.QualityChecklists;
-using CSM.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Api.Controllers;
 
@@ -14,33 +12,25 @@ namespace CSM.Api.Controllers;
 public class QualityChecklistController : ControllerBase
 {
     private readonly QualityChecklistService _service;
-    private readonly ApplicationDbContext _db;
 
-    public QualityChecklistController(
-        QualityChecklistService service,
-        ApplicationDbContext db)
+    public QualityChecklistController(QualityChecklistService service)
     {
         _service = service;
-        _db = db;
     }
 
     private Guid UserId =>
-        Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-
-    private async Task<Guid> GetCompanyId(CancellationToken ct)
-    {
-        return await _db.Users
-            .Where(x => x.Id == UserId)
-            .Select(x => x.CompanyId!.Value)
-            .FirstAsync(ct);
-    }
+        Guid.TryParse(
+            User.FindFirstValue(ClaimTypes.NameIdentifier),
+            out var userId)
+            ? userId
+            : throw new UnauthorizedAccessException(
+                "Authenticated user ID is invalid.");
 
     [HttpGet]
     public async Task<ActionResult<List<QualityChecklistResponse>>> GetAll(
         CancellationToken ct)
     {
-        var companyId = await GetCompanyId(ct);
-        return Ok(await _service.GetAllAsync(companyId, ct));
+        return Ok(await _service.GetAllAsync(UserId, ct));
     }
 
     [HttpGet("{id:guid}")]
@@ -48,9 +38,7 @@ public class QualityChecklistController : ControllerBase
         Guid id,
         CancellationToken ct)
     {
-        var companyId = await GetCompanyId(ct);
-
-        var result = await _service.GetByIdAsync(companyId, id, ct);
+        var result = await _service.GetByIdAsync(UserId, id, ct);
 
         if (result == null)
             return NotFound();
@@ -65,7 +53,10 @@ public class QualityChecklistController : ControllerBase
     {
         var result = await _service.CreateAsync(UserId, request, ct);
 
-        return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
+        return CreatedAtAction(
+            nameof(GetById),
+            new { id = result.Id },
+            result);
     }
 
     [HttpPut("{id:guid}")]
@@ -74,18 +65,8 @@ public class QualityChecklistController : ControllerBase
         UpdateQualityChecklistRequest request,
         CancellationToken ct)
     {
-        Console.WriteLine("========== QC UPDATE ==========");
-        Console.WriteLine($"Checklist Id       : {id}");
-        Console.WriteLine($"ConstructionSiteId : {request.ConstructionSiteId}");
-        Console.WriteLine($"Name               : {request.Name}");
-
-        var companyId = await GetCompanyId(ct);
-
         var result = await _service.UpdateAsync(
-            companyId,
-            id,
-            request,
-            ct);
+            UserId, id, request, ct);
 
         return Ok(result);
     }

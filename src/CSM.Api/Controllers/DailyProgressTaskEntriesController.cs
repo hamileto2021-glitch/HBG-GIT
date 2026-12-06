@@ -13,6 +13,19 @@ public class DailyProgressTaskEntriesController : ControllerBase
 {
     private readonly IDailyProgressTaskEntryService _service;
 
+    private Guid CurrentUserId
+    {
+        get
+        {
+            var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+            if (!Guid.TryParse(value, out var userId))
+                throw new UnauthorizedAccessException("The authenticated user ID is invalid.");
+
+            return userId;
+        }
+    }
+
     public DailyProgressTaskEntriesController(
         IDailyProgressTaskEntryService service)
     {
@@ -23,8 +36,7 @@ public class DailyProgressTaskEntriesController : ControllerBase
     public async Task<IActionResult> Create(
         CreateDailyProgressTaskEntryRequest request)
     {
-        var userId = Guid.Parse(
-            User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var userId = CurrentUserId;
 
         var result = await _service.CreateAsync(userId, request);
 
@@ -34,8 +46,7 @@ public class DailyProgressTaskEntriesController : ControllerBase
     [HttpGet("{logId:guid}")]
     public async Task<IActionResult> Get(Guid logId)
     {
-        var userId = Guid.Parse(
-            User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var userId = CurrentUserId;
 
         var result = await _service.GetByLogAsync(userId, logId);
 
@@ -46,8 +57,7 @@ public class DailyProgressTaskEntriesController : ControllerBase
     public async Task<IActionResult> AddEquipment(
         CreateEquipmentEntryRequest request)
     {
-        var userId = Guid.Parse(
-            User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var userId = CurrentUserId;
 
         return Ok(await _service.AddEquipmentAsync(userId, request));
     }
@@ -55,8 +65,7 @@ public class DailyProgressTaskEntriesController : ControllerBase
     [HttpGet("{taskEntryId:guid}/equipment")]
     public async Task<IActionResult> GetEquipment(Guid taskEntryId)
     {
-        var userId = Guid.Parse(
-            User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+        var userId = CurrentUserId;
 
         return Ok(await _service.GetEquipmentAsync(userId, taskEntryId));
     }

@@ -19,9 +19,19 @@ public class SafetyObservationController : ControllerBase
         _service = service;
     }
 
-    private Guid CurrentUserId =>
-        Guid.Parse(
-            User.FindFirstValue(ClaimTypes.NameIdentifier)!);
+    private Guid CurrentUserId
+    {
+        get
+        {
+            var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+            if (!Guid.TryParse(value, out var userId))
+                throw new UnauthorizedAccessException(
+                    "Authenticated user ID is missing or invalid.");
+
+            return userId;
+        }
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<SafetyObservationListItem>>> GetAll(

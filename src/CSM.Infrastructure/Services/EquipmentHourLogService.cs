@@ -14,7 +14,10 @@ public class EquipmentHourLogService
 {
     private readonly ApplicationDbContext _dbContext;
     private readonly IPermissionEvaluator _permissionEvaluator;
-    public EquipmentHourLogService(ApplicationDbContext dbContext, IPermissionEvaluator permissionEvaluator)
+
+    public EquipmentHourLogService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _permissionEvaluator = permissionEvaluator;
@@ -26,25 +29,27 @@ public class EquipmentHourLogService
         CancellationToken cancellationToken)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        if (!await _permissionEvaluator.HasPermissionAsync(
-                currentUserId, GranularPermission.Equipment_Manage.ToString(), cancellationToken))
-        {
-            throw new EquipmentManagementException("You are not authorized to manage equipment hour logs.");
-        }
-        if (!await _permissionEvaluator.HasPermissionAsync(
-                currentUserId, GranularPermission.Equipment_View.ToString(), cancellationToken))
-        {
-            throw new EquipmentManagementException("You are not authorized to view equipment hour logs.");
-        }
+
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_View,
+            cancellationToken);
 
         var query = _dbContext.EquipmentHourLogs
             .AsNoTracking()
             .Include(x => x.Equipment)
+            .Where(x => !x.IsDeleted)
             .AsQueryable();
 
-        if (!IsSuperAdmin(actor))
+        if (IsSuperAdmin(actor))
+        {
+            query = query.IgnoreQueryFilters();
+            query = query.Where(x => !x.IsDeleted);
+        }
+        else
         {
             var companyId = GetActorCompanyId(actor);
+
             query = query.Where(x => x.CompanyId == companyId);
 
             var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
@@ -58,10 +63,11 @@ public class EquipmentHourLogService
                 query = query.Where(
                     x => x.ProjectId.HasValue &&
                          assignedSiteIds.Contains(x.ProjectId.Value));
-            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
-        {
-            query = query.Where(_ => false);
-        }
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(_ => false);
+            }
         }
 
         if (equipmentId.HasValue)
@@ -96,6 +102,11 @@ public class EquipmentHourLogService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_Manage,
+            cancellationToken);
+
         var logDateUtc = request.LogDateUtc.Kind switch
         {
             DateTimeKind.Local => request.LogDateUtc.ToUniversalTime(),
@@ -104,10 +115,16 @@ public class EquipmentHourLogService
             _ => request.LogDateUtc
         };
 
-        var equipment = await _dbContext.Equipment
-            .FirstOrDefaultAsync(
-                x => x.Id == request.EquipmentId && x.IsActive,
-                cancellationToken)
+        var equipmentQuery = _dbContext.Equipment.AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            equipmentQuery = equipmentQuery.IgnoreQueryFilters();
+
+        var equipment = await equipmentQuery.FirstOrDefaultAsync(
+            x => x.Id == request.EquipmentId &&
+                 x.IsActive &&
+                 !x.IsDeleted,
+            cancellationToken)
             ?? throw new EquipmentManagementException(
                 $"Active equipment was not found. EquipmentId={request.EquipmentId}");
 
@@ -117,29 +134,34 @@ public class EquipmentHourLogService
 
         EnsureCompanyAccess(actor, equipment.CompanyId);
 
-        var site = await _dbContext.ConstructionSites
-            .SingleOrDefaultAsync(
-                x =>
-                    x.Id == request.SiteId &&
-                    x.CompanyId == companyId &&
-                    x.IsActive &&
-                    !x.IsDeleted,
-                cancellationToken)
+        var siteQuery = _dbContext.ConstructionSites.AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            siteQuery = siteQuery.IgnoreQueryFilters();
+
+        var site = await siteQuery.SingleOrDefaultAsync(
+            x =>
+                x.Id == request.SiteId &&
+                x.CompanyId == companyId &&
+                x.IsActive &&
+                !x.IsDeleted,
+            cancellationToken)
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the selected company.");
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                companyId,
-                site.Id,
-                cancellationToken))
+            _dbContext,
+            actor,
+            companyId,
+            site.Id,
+            cancellationToken))
         {
             throw new EquipmentManagementException(
                 "You are not assigned to this site's equipment scope.");
         }
 
         var hoursWorked = request.CurrentMeter - request.PreviousMeter;
+
         if (hoursWorked < 0)
         {
             throw new EquipmentManagementException(
@@ -165,9 +187,25 @@ public class EquipmentHourLogService
         equipment.CurrentMeterReading = request.CurrentMeter;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+
         entity.Equipment = equipment;
 
         return Map(entity);
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            permission.ToString(),
+            cancellationToken))
+        {
+            throw new EquipmentManagementException(
+                "You are not authorized to perform this equipment hour log operation.");
+        }
     }
 
     private async Task<User> GetActorAsync(
@@ -179,7 +217,7 @@ public class EquipmentHourLogService
             .Include(x => x.UserRoles.Where(userRole =>
                 !userRole.IsDeleted &&
                 !userRole.Role.IsDeleted))
-                .ThenInclude(x => x.Role)
+            .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
                 x => x.Id == userId &&
                      x.IsActive &&
@@ -199,9 +237,7 @@ public class EquipmentHourLogService
     private static void EnsureCompanyAccess(User actor, Guid companyId)
     {
         if (IsSuperAdmin(actor))
-        {
             return;
-        }
 
         if (actor.CompanyId != companyId)
         {

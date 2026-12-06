@@ -1,28 +1,17 @@
 @page "/users/audit"
-
 @using CSM.Web.Models.Users
 @using CSM.Web.Services
-
 @inject UserWebService UserService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>User Audit Trail</PageTitle>
 
 <div class="d-flex justify-content-between align-items-center mb-4">
     <h3 class="mb-0">User Audit Trail</h3>
-
-    <button class="btn btn-outline-secondary"
-            @onclick="Back">
+    <button class="btn btn-outline-secondary" @onclick="Back">
         Back
     </button>
-</div>
-
-<div class="row mb-3">
-    <div class="col-md-4">
-        <input class="form-control"
-               placeholder="Search..."
-               @bind="search" />
-    </div>
 </div>
 
 @if (loading)
@@ -31,10 +20,27 @@
         <div class="spinner-border text-primary"></div>
     </div>
 }
+else if (!authorized)
+{
+    <div class="alert alert-danger">
+        You do not have permission to view the user audit trail.
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(error))
+{
+    <div class="alert alert-danger">@error</div>
+}
 else
 {
-    <table class="table table-hover align-middle">
+    <div class="row mb-3">
+        <div class="col-md-4">
+            <input class="form-control"
+                   placeholder="Search..."
+                   @bind="search" />
+        </div>
+    </div>
 
+    <table class="table table-hover align-middle">
         <thead class="table-light">
             <tr>
                 <th>Time</th>
@@ -44,64 +50,91 @@ else
                 <th>Details</th>
             </tr>
         </thead>
-
         <tbody>
-
-        @foreach (var item in Filtered)
-        {
-            <tr>
-                <td>
-                    @(item.PerformedAtUtc
-                        .ToLocalTime()
-                        .ToString("dd MMM yyyy HH:mm"))
-                </td>
-
-                <td>@item.ActorName</td>
-
-                <td>
-                    <span class="badge bg-primary">
-                        @item.Action
-                    </span>
-                </td>
-
-                <td>@item.TargetName</td>
-
-                <td>@item.Details</td>
-            </tr>
-        }
-
+            @if (!Filtered.Any())
+            {
+                <tr>
+                    <td colspan="5" class="text-center text-muted py-4">
+                        No audit records found.
+                    </td>
+                </tr>
+            }
+            else
+            {
+                @foreach (var item in Filtered)
+                {
+                    <tr>
+                        <td>
+                            @item.PerformedAtUtc.ToLocalTime()
+                                .ToString("dd MMM yyyy HH:mm")
+                        </td>
+                        <td>@item.ActorName</td>
+                        <td>
+                            <span class="badge bg-primary">
+                                @item.Action
+                            </span>
+                        </td>
+                        <td>@item.TargetName</td>
+                        <td>@item.Details</td>
+                    </tr>
+                }
+            }
         </tbody>
-
     </table>
 }
 
 @code {
+    private static readonly string[] AllowedRoles =
+    [
+        "Administrator",
+        "CompanyAdmin",
+        "SuperAdmin"
+    ];
 
     private List<UserAuditModel> audits = [];
-
     private bool loading = true;
-
+    private bool authorized;
     private string search = "";
+    private string? error;
 
     private IEnumerable<UserAuditModel> Filtered =>
         audits.Where(x =>
             string.IsNullOrWhiteSpace(search)
-            || x.ActorName.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || x.TargetName.Contains(search, StringComparison.OrdinalIgnoreCase)
-            || x.Action.Contains(search, StringComparison.OrdinalIgnoreCase));
+            || Contains(x.ActorName, search)
+            || Contains(x.TargetName, search)
+            || Contains(x.Action, search)
+            || Contains(x.Details, search));
+
+    private static bool Contains(string? value, string searchTerm) =>
+        !string.IsNullOrEmpty(value)
+        && value.Contains(searchTerm, StringComparison.OrdinalIgnoreCase);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender)
             return;
 
-        audits = await UserService.GetAuditAsync();
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
 
-        loading = false;
+            authorized = scope.Roles.Any(role =>
+                AllowedRoles.Contains(role, StringComparer.OrdinalIgnoreCase));
 
-        StateHasChanged();
+            if (authorized)
+                audits = await UserService.GetAuditAsync();
+        }
+        catch
+        {
+            error = "Unable to verify access or load the user audit trail.";
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
     }
 
-    private void Back()
-        => Navigation.NavigateTo("/users");
+    private void Back() =>
+        Navigation.NavigateTo("/users");
 }

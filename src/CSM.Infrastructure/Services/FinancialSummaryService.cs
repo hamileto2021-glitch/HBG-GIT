@@ -5,6 +5,7 @@ using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -12,16 +13,29 @@ namespace CSM.Infrastructure.Services;
 public sealed class FinancialSummaryService : IFinancialSummaryService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public FinancialSummaryService(ApplicationDbContext dbContext)
+    public FinancialSummaryService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<CompanyFinancialSummaryResponse> GetCompanySummaryAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Reports_FinancialSummary_View.ToString(),
+                cancellationToken))
+        {
+            throw new UnauthorizedAccessException(
+                "You do not have permission to view financial summaries.");
+        }
+
         var actor = await _dbContext.Users
             .IgnoreQueryFilters()
             .Include(x => x.UserRoles.Where(userRole =>
@@ -397,12 +411,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         Guid constructionSiteId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Reports_FinancialSummary_View.ToString(),
+                cancellationToken))
+        {
+            throw new UnauthorizedAccessException(
+                "You do not have permission to view financial summaries.");
+        }
+
         var actor = await _dbContext.Users
-            .Include(x => x.UserRoles)
-            .ThenInclude(x => x.Role)
+            .IgnoreQueryFilters()
+            .Include(x => x.UserRoles.Where(userRole =>
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted))
+                .ThenInclude(x => x.Role)
             .AsNoTracking()
             .SingleOrDefaultAsync(
-                x => x.Id == currentUserId,
+                x => x.Id == currentUserId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new UnauthorizedAccessException();
 
@@ -426,6 +454,18 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 "Construction site not found.");
 
         var companyId = site.CompanyId;
+
+        if (!isSuperAdmin &&
+            !await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                constructionSiteId,
+                cancellationToken))
+        {
+            throw new UnauthorizedAccessException(
+                "The requested site is outside your assigned site scope.");
+        }
 
         var budget = await _dbContext.Budgets
             .Where(x =>

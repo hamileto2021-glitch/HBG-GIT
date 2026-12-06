@@ -70,7 +70,15 @@ public sealed class EquipmentUtilizationController : ControllerBase
 
             IReadOnlyCollection<Guid>? authorizedSiteIds = null;
 
-            if (!isSuperAdmin)
+            var isCompanyAdmin = user.UserRoles.Any(role =>
+                !role.IsDeleted &&
+                !role.Role.IsDeleted &&
+                string.Equals(
+                    role.Role.Name,
+                    AppRoles.CompanyAdmin,
+                    StringComparison.OrdinalIgnoreCase));
+
+            if (!isSuperAdmin && !isCompanyAdmin)
             {
                 var assignedSiteIds = await _dbContext.UserSiteAccesses
                     .AsNoTracking()
@@ -94,9 +102,8 @@ public sealed class EquipmentUtilizationController : ControllerBase
                     var hasCompanyWideSiteAccess = user.UserRoles.Any(role =>
                         !role.IsDeleted &&
                         !role.Role.IsDeleted &&
-                        (role.Role.Name == AppRoles.CompanyAdmin ||
-                         role.Role.Name == AppRoles.Accountant ||
-                         role.Role.Name == AppRoles.SiteManager));
+                        (string.Equals(role.Role.Name, AppRoles.Accountant, StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(role.Role.Name, AppRoles.SiteManager, StringComparison.OrdinalIgnoreCase)));
 
                     if (!hasCompanyWideSiteAccess)
                     {

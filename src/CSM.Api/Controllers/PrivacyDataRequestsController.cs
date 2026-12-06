@@ -112,6 +112,7 @@ public sealed class PrivacyDataRequestsController : ControllerBase
             .AnyAsync(user =>
                 user.Id == userId &&
                 user.CompanyId == companyId &&
+                user.IsActive &&
                 !user.IsDeleted,
                 cancellationToken);
 

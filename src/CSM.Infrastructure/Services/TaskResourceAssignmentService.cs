@@ -1,9 +1,12 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.ResourceAssignments;
 using CSM.Application.Projects.ResourceAssignments.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -11,10 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public TaskResourceAssignmentService(ApplicationDbContext context)
+    public TaskResourceAssignmentService(
+        ApplicationDbContext context,
+        IPermissionEvaluator permissionEvaluator)
     {
         _context = context;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyList<TaskResourceAssignmentResponse>> GetByTaskAsync(
@@ -24,7 +31,19 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        var task = await _context.WbsTasks
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            cancellationToken);
+
+        var taskQuery = _context.WbsTasks.AsQueryable();
+
+        if (IsSuperAdmin(actor))
+        {
+            taskQuery = taskQuery.IgnoreQueryFilters();
+        }
+
+        var task = await taskQuery
             .Include(x => x.Project)
             .SingleOrDefaultAsync(
                 x => x.Id == wbsTaskId && !x.IsDeleted,
@@ -38,7 +57,11 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             .Include(x => x.Employee)
             .Where(x => x.WbsTaskId == wbsTaskId && !x.IsDeleted);
 
-        if (!IsSuperAdmin(actor))
+        if (IsSuperAdmin(actor))
+        {
+            query = query.IgnoreQueryFilters();
+        }
+        else
         {
             query = query.Where(x => x.CompanyId == GetActorCompanyId(actor));
         }
@@ -66,14 +89,19 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        var employee = await _context.Employees
-            .Include(x => x.SiteAssignments)
-            .SingleOrDefaultAsync(
-                x => x.Id == request.EmployeeId && !x.IsDeleted,
-                cancellationToken)
-            ?? throw new InvalidOperationException("Employee not found.");
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            cancellationToken);
 
-        var task = await _context.WbsTasks
+        var taskQuery = _context.WbsTasks.AsQueryable();
+
+        if (IsSuperAdmin(actor))
+        {
+            taskQuery = taskQuery.IgnoreQueryFilters();
+        }
+
+        var task = await taskQuery
             .Include(x => x.Project)
             .SingleOrDefaultAsync(
                 x => x.Id == request.WbsTaskId && !x.IsDeleted,
@@ -81,6 +109,21 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             ?? throw new InvalidOperationException("WBS task not found.");
 
         await EnsureProjectAccessAsync(actor, task.Project, cancellationToken);
+
+        var employeeQuery = _context.Employees
+            .Include(x => x.SiteAssignments)
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+        {
+            employeeQuery = employeeQuery.IgnoreQueryFilters();
+        }
+
+        var employee = await employeeQuery
+            .SingleOrDefaultAsync(
+                x => x.Id == request.EmployeeId && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new InvalidOperationException("Employee not found.");
 
         if (employee.CompanyId != task.CompanyId)
         {
@@ -98,13 +141,9 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
                 "The employee is not assigned to the WBS task's construction site.");
         }
 
-        var companyId = IsSuperAdmin(actor)
-            ? task.CompanyId
-            : GetActorCompanyId(actor);
-
         var entity = new TaskResourceAssignment
         {
-            CompanyId = companyId,
+            CompanyId = task.CompanyId,
             WbsTaskId = request.WbsTaskId,
             EmployeeId = request.EmployeeId,
             Role = request.Role,
@@ -139,10 +178,27 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        var entity = await _context.TaskResourceAssignments
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            cancellationToken);
+
+        var query = _context.TaskResourceAssignments
             .Include(x => x.Employee)
             .Include(x => x.WbsTask)
-                .ThenInclude(x => x.Project)
+            .ThenInclude(x => x.Project)
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+        {
+            query = query.IgnoreQueryFilters();
+        }
+        else
+        {
+            query = query.Where(x => x.CompanyId == GetActorCompanyId(actor));
+        }
+
+        var entity = await query
             .SingleOrDefaultAsync(
                 x => x.Id == id && !x.IsDeleted,
                 cancellationToken)
@@ -152,13 +208,6 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             actor,
             entity.WbsTask.Project,
             cancellationToken);
-
-        if (!IsSuperAdmin(actor) &&
-            entity.CompanyId != GetActorCompanyId(actor))
-        {
-            throw new InvalidOperationException(
-                "You are not authorized to update this assignment.");
-        }
 
         entity.Role = request.Role;
         entity.PlannedHours = request.PlannedHours;
@@ -189,9 +238,26 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        var entity = await _context.TaskResourceAssignments
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            cancellationToken);
+
+        var query = _context.TaskResourceAssignments
             .Include(x => x.WbsTask)
-                .ThenInclude(x => x.Project)
+            .ThenInclude(x => x.Project)
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+        {
+            query = query.IgnoreQueryFilters();
+        }
+        else
+        {
+            query = query.Where(x => x.CompanyId == GetActorCompanyId(actor));
+        }
+
+        var entity = await query
             .SingleOrDefaultAsync(
                 x => x.Id == id && !x.IsDeleted,
                 cancellationToken)
@@ -201,13 +267,6 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             actor,
             entity.WbsTask.Project,
             cancellationToken);
-
-        if (!IsSuperAdmin(actor) &&
-            entity.CompanyId != GetActorCompanyId(actor))
-        {
-            throw new InvalidOperationException(
-                "You are not authorized to delete this assignment.");
-        }
 
         _context.TaskResourceAssignments.Remove(entity);
         await _context.SaveChangesAsync(cancellationToken);
@@ -222,7 +281,7 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             .Include(x => x.UserRoles.Where(userRole =>
                 !userRole.IsDeleted &&
                 !userRole.Role.IsDeleted))
-                .ThenInclude(x => x.Role)
+            .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
                 x => x.Id == userId &&
                      x.IsActive &&
@@ -230,6 +289,22 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
                 cancellationToken)
             ?? throw new InvalidOperationException(
                 "Current user was not found or is inactive.");
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            permission.ToString(),
+            cancellationToken))
+        {
+            throw new ProjectManagementException(
+                "You do not have permission to perform this resource assignment operation.",
+                ManagementErrorType.Forbidden);
+        }
     }
 
     private async Task EnsureProjectAccessAsync(
@@ -249,11 +324,11 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
         }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
-                _context,
-                actor,
-                project.CompanyId,
-                project.ConstructionSiteId,
-                cancellationToken))
+            _context,
+            actor,
+            project.CompanyId,
+            project.ConstructionSiteId,
+            cancellationToken))
         {
             throw new InvalidOperationException(
                 "You are not assigned to this project's site.");

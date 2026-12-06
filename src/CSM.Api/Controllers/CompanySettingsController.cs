@@ -61,8 +61,9 @@ public sealed class CompanySettingsController : ControllerBase
         CancellationToken cancellationToken)
     {
         return Ok(await _service.GetByCompanyIdAsync(
-            companyId,
-            cancellationToken));
+                GetCurrentUserId(),
+                companyId,
+                cancellationToken));
     }
 
 

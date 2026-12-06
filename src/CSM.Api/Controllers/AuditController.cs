@@ -2,6 +2,8 @@
 using System.Security.Claims;
 using CSM.Application.Common.Audit;
 using CSM.Infrastructure.Security;
+using CSM.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,13 +16,16 @@ public sealed class AuditController : ControllerBase
 {
     private readonly IAuditQueryService _service;
     private readonly IPermissionEvaluator _permissionEvaluator;
+    private readonly ApplicationDbContext _dbContext;
 
     public AuditController(
         IAuditQueryService service,
-        IPermissionEvaluator permissionEvaluator)
+        IPermissionEvaluator permissionEvaluator,
+        ApplicationDbContext dbContext)
     {
         _service = service;
         _permissionEvaluator = permissionEvaluator;
+        _dbContext = dbContext;
     }
 
     [HttpGet]
@@ -34,6 +39,19 @@ public sealed class AuditController : ControllerBase
         if (!Guid.TryParse(userIdValue, out var userId))
         {
             return Unauthorized();
+        }
+
+        var isActiveAccount = await _dbContext.Users
+            .AsNoTracking()
+            .AnyAsync(user =>
+                user.Id == userId &&
+                user.IsActive &&
+                !user.IsDeleted,
+                cancellationToken);
+
+        if (!isActiveAccount)
+        {
+            return Forbid();
         }
 
         Guid? companyId = null;

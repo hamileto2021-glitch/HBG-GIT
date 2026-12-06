@@ -68,13 +68,16 @@ public sealed class EquipmentAssignmentService :
                 GetActorCompanyId(actor),
                 cancellationToken);
 
-            if (assignedSiteIds.Count > 0)
+            if (assignedSiteIds.Count > 0 &&
+                !HasRole(actor, AppRoles.CompanyAdmin))
             {
                 query = query.Where(x => assignedSiteIds.Contains(x.ConstructionSiteId));
-            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
-        {
-            query = query.Where(_ => false);
-        }
+            }
+            else if (assignedSiteIds.Count == 0 &&
+                !UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(_ => false);
+            }
         }
 
         if (equipmentId.HasValue)
@@ -137,7 +140,7 @@ public sealed class EquipmentAssignmentService :
             actor,
             assignment.CompanyId);
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
+        if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,
                 actor,
                 assignment.CompanyId,
@@ -234,7 +237,7 @@ public sealed class EquipmentAssignmentService :
                 "Equipment and construction site must belong to the same company.");
         }
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
+        if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,
                 actor,
                 site.CompanyId,
@@ -347,7 +350,7 @@ public sealed class EquipmentAssignmentService :
             actor,
             assignment.CompanyId);
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
+        if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,
                 actor,
                 assignment.CompanyId,
@@ -464,7 +467,7 @@ public sealed class EquipmentAssignmentService :
             actor,
             assignment.CompanyId);
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
+        if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,
                 actor,
                 assignment.CompanyId,
@@ -591,6 +594,26 @@ public sealed class EquipmentAssignmentService :
             .Max();
 
         return $"EA-{maxNumber + 1:000000}";
+    }
+
+    private Task<bool> HasAssignmentSiteAccessAsync(
+        ApplicationDbContext dbContext,
+        User actor,
+        Guid companyId,
+        Guid? siteId,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor) || HasRole(actor, AppRoles.CompanyAdmin))
+        {
+            return Task.FromResult(true);
+        }
+
+        return UserSiteScope.HasAccessToSiteAsync(
+            dbContext,
+            actor,
+            companyId,
+            siteId,
+            cancellationToken);
     }
 
     private static void EnsureCanAccess(User actor)
