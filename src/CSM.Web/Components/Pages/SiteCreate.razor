@@ -4,93 +4,92 @@
 
 @using CSM.Web.Services
 @using CSM.Web.Models.Sites
-
 @using Microsoft.JSInterop
+
 @inject IJSRuntime JS
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Construction Site</PageTitle>
 
 <div class="container py-4">
-
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 class="mb-0">New Construction Site</h2>
-
-        <button class="btn btn-outline-secondary"
-                @onclick="Back">
-            Back
-        </button>
+        <button class="btn btn-outline-secondary" @onclick="Back">Back</button>
     </div>
 
+    @if (!string.IsNullOrWhiteSpace(ErrorMessage))
+    {
+        <div class="alert alert-danger">@ErrorMessage</div>
+    }
+
     <div class="card shadow-sm">
-
         <div class="card-body">
-
             <div class="row g-3">
+
+                @if (_isSuperAdmin)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label">Company *</label>
+                        <select class="form-select" @bind="SelectedCompanyId">
+                            <option value="">-- Select Company --</option>
+                            @foreach (var company in Companies)
+                            {
+                                <option value="@company.Id">@company.Name</option>
+                            }
+                        </select>
+                    </div>
+                }
 
                 <div class="col-md-6">
                     <label class="form-label">Site Name</label>
-                    <input class="form-control" @bind="Name"/>
+                    <input class="form-control" @bind="Name" />
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label">Site Code</label>
-                    <input class="form-control" @bind="SiteCode"/>
+                    <input class="form-control" @bind="SiteCode" />
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label">City</label>
-                    <input class="form-control" @bind="City"/>
+                    <input class="form-control" @bind="City" />
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label">Region</label>
-                    <input class="form-control" @bind="Region"/>
+                    <input class="form-control" @bind="Region" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Latitude</label>
-                    <input type="number"
-                           step="0.000001"
-                           class="form-control"
-                           @bind="Latitude" />
+                    <input type="number" step="0.000001" class="form-control" @bind="Latitude" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Longitude</label>
-                    <input type="number"
-                           step="0.000001"
-                           class="form-control"
-                           @bind="Longitude" />
+                    <input type="number" step="0.000001" class="form-control" @bind="Longitude" />
                 </div>
 
                 <div class="col-md-4">
                     <label class="form-label">Geofence (m)</label>
-                    <input type="number"
-                           class="form-control"
-                           @bind="GeofenceRadiusMeters" />
+                    <input type="number" class="form-control" @bind="GeofenceRadiusMeters" />
                 </div>
 
                 <div class="col-12">
                     <label class="form-label">Description</label>
-                    <textarea class="form-control"
-                              rows="3"
-                              @bind="Description">
-                    </textarea>
+                    <textarea class="form-control" rows="3" @bind="Description"></textarea>
                 </div>
 
                 <div class="col-md-6">
                     <label class="form-label">Business Unit</label>
-
                     <select class="form-select" @bind="BusinessUnitId">
                         <option value="">-- None --</option>
-
                         @foreach (var unit in BusinessUnits)
                         {
-                            <option value="@unit.Id">
-                                @unit.Code - @unit.Name
-                            </option>
+                            <option value="@unit.Id">@unit.Code - @unit.Name</option>
                         }
                     </select>
                 </div>
@@ -106,9 +105,7 @@
                     <input class="form-control"
                            placeholder="Search Dire Dawa or address..."
                            @bind="SearchText" />
-
-                    <button class="btn btn-outline-primary"
-                            @onclick="SearchLocation">
+                    <button class="btn btn-outline-primary" @onclick="SearchLocation">
                         Search
                     </button>
                 </div>
@@ -118,90 +115,110 @@
                 </div>
 
                 <div class="row mt-3">
-
                     <div class="col-md-6">
                         <label class="form-label">Planned Start</label>
-                        <InputDate class="form-control"
-                                   @bind-Value="PlannedStartDate" />
+                        <InputDate class="form-control" @bind-Value="PlannedStartDate" />
                     </div>
-
                     <div class="col-md-6">
                         <label class="form-label">Planned Finish</label>
-                        <InputDate class="form-control"
-                                   @bind-Value="PlannedEndDate" />
+                        <InputDate class="form-control" @bind-Value="PlannedEndDate" />
                     </div>
-
                 </div>
 
                 <div class="row mt-3">
-
                     <div class="col-md-4">
                         <label class="form-label">Latitude</label>
                         <input class="form-control" readonly value="@Latitude" />
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label">Longitude</label>
                         <input class="form-control" readonly value="@Longitude" />
                     </div>
-
                     <div class="col-md-4">
                         <label class="form-label">Geofence Radius (m)</label>
                         <input class="form-control" type="number" @bind="GeofenceRadiusMeters" />
                     </div>
-
                 </div>
-
             </div>
 
-            <hr/>
+            <hr />
 
             <div class="d-flex justify-content-end gap-2">
-
-                <button class="btn btn-outline-secondary"
-                        @onclick="Back">
-                    Cancel
+                <button class="btn btn-outline-secondary" @onclick="Back">Cancel</button>
+                <button class="btn btn-primary" @onclick="Save" disabled="@_saving">
+                    @(_saving ? "Saving..." : "Save Site")
                 </button>
-
-                <button class="btn btn-primary" @onclick="Save">
-                    Save Site
-                </button>
-
             </div>
-
         </div>
-
     </div>
-
 </div>
 
-@code{
+@code {
     private string Name = "";
     private string SiteCode = "";
-
     private string Address = "";
     private string City = "";
     private string Region = "";
-
     private decimal? Latitude = 9.5931M;
     private decimal? Longitude = 41.8661M;
     private decimal? GeofenceRadiusMeters = 100;
+    private string? Description;
 
     private List<BusinessUnitModel> BusinessUnits = [];
     private Guid? BusinessUnitId;
-    private string? Description;
 
     private DateOnly? PlannedStartDate;
     private DateOnly? PlannedEndDate;
     private string SearchText = "Dire Dawa";
 
+    private List<CompanyLookupApiResponse> Companies = [];
+    private Guid? SelectedCompanyId;
+    private Guid? CurrentCompanyId;
+    private bool _isSuperAdmin;
+    private bool _saving;
+    private string? ErrorMessage;
+
     private DotNetObjectReference<SiteCreate>? mapReference;
 
-    private static readonly Guid HbgCompanyId =
-        Guid.Parse("a537c6d5-c92c-42a4-83fd-577aa14a863b");
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
 
-    private void setLatitude(decimal? value) => Latitude = value;
-    private void setLongitude(decimal? value) => Longitude = value;
+            _isSuperAdmin = scope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase);
+
+            CurrentCompanyId = await AuthService.GetCurrentCompanyIdAsync();
+
+            if (_isSuperAdmin)
+            {
+                Companies = (
+                    await CompanyWebService.GetCompaniesAsync()
+                ).ToList();
+
+                if (Companies.Count == 1)
+                    SelectedCompanyId = Companies[0].Id;
+            }
+            else
+            {
+                if (!CurrentCompanyId.HasValue)
+                {
+                    ErrorMessage = "Your account is not assigned to a company.";
+                    return;
+                }
+
+                SelectedCompanyId = CurrentCompanyId.Value;
+            }
+
+            BusinessUnits = await ProjectService.GetBusinessUnitsAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -209,8 +226,6 @@
             return;
 
         mapReference = DotNetObjectReference.Create(this);
-
-
 
         await JS.InvokeVoidAsync(
             "siteMap.initialize",
@@ -222,9 +237,7 @@
 
     private async Task SearchLocation()
     {
-        await JS.InvokeVoidAsync(
-            "siteMap.search",
-            SearchText);
+        await JS.InvokeVoidAsync("siteMap.search", SearchText);
     }
 
     [JSInvokable]
@@ -232,7 +245,6 @@
     {
         Latitude = (decimal)latitude;
         Longitude = (decimal)longitude;
-
         StateHasChanged();
     }
 
@@ -246,30 +258,56 @@
 
     private async Task Save()
     {
-        var request = new CreateSiteRequest
+        if (_saving)
+            return;
+
+        ErrorMessage = null;
+
+        if (!SelectedCompanyId.HasValue ||
+            SelectedCompanyId.Value == Guid.Empty)
         {
-            CompanyId = HbgCompanyId,
+            ErrorMessage = "Please select a company.";
+            return;
+        }
 
-            Name = Name,
-            SiteCode = SiteCode,
-            Address = Address,
-            City = City,
-            Region = Region,
-            Country = "Ethiopia",
+        if (!_isSuperAdmin && CurrentCompanyId != SelectedCompanyId)
+        {
+            ErrorMessage = "You cannot create a site for another company.";
+            return;
+        }
 
-            Latitude = Latitude,
-            Longitude = Longitude,
-            GeofenceRadiusMeters = GeofenceRadiusMeters,
+        _saving = true;
 
-            BusinessUnitId = BusinessUnitId,
-            Description = Description,
+        try
+        {
+            var request = new CreateSiteRequest
+            {
+                CompanyId = SelectedCompanyId.Value,
+                Name = Name,
+                SiteCode = SiteCode,
+                Address = Address,
+                City = City,
+                Region = Region,
+                Country = "Ethiopia",
+                Latitude = Latitude,
+                Longitude = Longitude,
+                GeofenceRadiusMeters = GeofenceRadiusMeters,
+                BusinessUnitId = BusinessUnitId,
+                Description = Description,
+                PlannedStartDate = PlannedStartDate,
+                PlannedEndDate = PlannedEndDate
+            };
 
-            PlannedStartDate = PlannedStartDate,
-            PlannedEndDate = PlannedEndDate
-        };
-
-        await ProjectService.CreateSiteAsync(request);
-
-        Navigation.NavigateTo("/project-tracking", true);
+            await ProjectService.CreateSiteAsync(request);
+            Navigation.NavigateTo("/project-tracking", true);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 }
