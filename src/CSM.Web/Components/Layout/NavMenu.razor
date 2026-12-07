@@ -297,19 +297,30 @@
 
     private void OnNotificationsChanged()
     {
-        _ = RefreshUnreadCountAsync();
+        _ = InvokeAsync(async () =>
+        {
+            if (_cts.IsCancellationRequested)
+                return;
+
+            await RefreshUnreadCountAsync();
+        });
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender)
+        if (!firstRender)
+            return;
+
+        try
         {
             try
             {
                 _permissions = await AuthService.GetPermissionsAsync();
+
                 var userScope = await AuthService.GetCurrentUserScopeAsync();
                 _isSuperAdmin = userScope.Roles.Contains(
-                    "SuperAdmin", StringComparer.OrdinalIgnoreCase);
+                    "SuperAdmin",
+                    StringComparer.OrdinalIgnoreCase);
             }
             catch (Exception ex)
             {
@@ -320,7 +331,9 @@
                 _permissionsLoaded = true;
             }
 
-            if (string.IsNullOrWhiteSpace(await AuthService.GetTokenAsync()))
+            var token = await AuthService.GetTokenAsync();
+
+            if (string.IsNullOrWhiteSpace(token))
             {
                 _navigationPreferenceLoaded = true;
             }
@@ -330,15 +343,37 @@
                 {
                     await InitializeRememberNavigationAsync();
                 }
+                catch (Microsoft.JSInterop.JSDisconnectedException)
+                {
+                    _navigationPreferenceLoaded = true;
+                }
+                catch (OperationCanceledException)
+                {
+                    _navigationPreferenceLoaded = true;
+                    Logger.LogDebug(
+                        "Remembered navigation initialization was cancelled.");
+                }
                 catch (Exception ex)
                 {
-                    Logger.LogDebug(ex, "Unable to initialize remembered navigation.");
+                    Logger.LogDebug(
+                        ex,
+                        "Unable to initialize remembered navigation.");
+
                     _navigationPreferenceLoaded = true;
                 }
             }
 
             await RefreshUnreadCountAsync();
             await InvokeAsync(StateHasChanged);
+        }
+        catch (Microsoft.JSInterop.JSDisconnectedException)
+        {
+            Logger.LogDebug(
+                "Navigation initialization stopped because the circuit disconnected.");
+        }
+        catch (OperationCanceledException)
+        {
+            Logger.LogDebug("Navigation initialization was cancelled.");
         }
     }
 
@@ -460,6 +495,10 @@
         catch (JSDisconnectedException)
         {
             // The browser circuit disconnected during navigation.
+        }
+        catch (OperationCanceledException)
+        {
+            // Navigation work was cancelled during circuit shutdown.
         }
     }
 
