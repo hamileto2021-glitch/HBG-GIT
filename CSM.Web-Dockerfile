@@ -10,7 +10,6 @@ RUN dotnet publish src/CSM.Web/CSM.Web.csproj \
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
-ENV ASPNETCORE_HTTP_PORTS=10000
 EXPOSE 10000
 COPY --from=build /app/publish .
-ENTRYPOINT ["dotnet", "CSM.Web.dll"]
+ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-10000} exec dotnet CSM.Web.dll"]
