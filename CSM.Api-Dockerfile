@@ -10,6 +10,11 @@ RUN dotnet publish src/CSM.Api/CSM.Api.csproj \
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libgssapi-krb5-2 \
+    && rm -rf /var/lib/apt/lists/*
+
 EXPOSE 10000
 COPY --from=build /app/publish .
 ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-10000} exec dotnet CSM.Api.dll"]
