@@ -130,6 +130,41 @@ public static class DependencyInjection
                         "DATABASE_URL must include a database name, username, and password.");
                 }
 
+                var sslMode = Npgsql.SslMode.Require;
+
+                foreach (var parameter in databaseUri.Query
+                    .TrimStart('?')
+                    .Split('&', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var parts = parameter.Split('=', 2);
+
+                    if (parts.Length != 2 ||
+                        !string.Equals(
+                            Uri.UnescapeDataString(parts[0]),
+                            "sslmode",
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var requestedSslMode = Uri.UnescapeDataString(
+                        parts[1].Replace('+', ' '));
+
+                    sslMode = requestedSslMode.ToLowerInvariant() switch
+                    {
+                        "disable" => Npgsql.SslMode.Disable,
+                        "allow" => Npgsql.SslMode.Allow,
+                        "prefer" => Npgsql.SslMode.Prefer,
+                        "require" => Npgsql.SslMode.Require,
+                        "verify-ca" => Npgsql.SslMode.VerifyCA,
+                        "verify-full" => Npgsql.SslMode.VerifyFull,
+                        _ => throw new InvalidOperationException(
+                            "DATABASE_URL contains an unsupported sslmode value.")
+                    };
+
+                    break;
+                }
+
                 connectionString = new Npgsql.NpgsqlConnectionStringBuilder
                 {
                     Host = databaseUri.Host,
@@ -140,7 +175,7 @@ public static class DependencyInjection
                         databaseUri.AbsolutePath.Trim('/')),
                     Username = Uri.UnescapeDataString(credentials[0]),
                     Password = Uri.UnescapeDataString(credentials[1]),
-                    SslMode = Npgsql.SslMode.Require
+                    SslMode = sslMode
                 }.ConnectionString;
             }
         }
