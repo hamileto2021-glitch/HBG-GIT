@@ -1,0 +1,96 @@
+@page "/production-diagnostics"
+@using System.Net.Http.Headers
+@using CSM.Web.Services
+@inject AuthService AuthService
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Production Diagnostics</PageTitle>
+
+<h3>Production Diagnostics</h3>
+
+@if (_loading)
+{
+    <p>Checking authorization...</p>
+}
+else if (!_isSuperAdmin)
+{
+    <p>Access denied. SuperAdmin role required.</p>
+}
+else
+{
+    <button class="btn btn-primary" @onclick="RunDiagnosticsAsync">
+        Run diagnostics
+    </button>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger mt-3">@_error</div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_result))
+    {
+        <pre class="mt-3 p-3 border rounded text-wrap"
+             style="white-space:pre-wrap;overflow-wrap:anywhere">@_result</pre>
+    }
+}
+
+@code {
+    private bool _loading = true;
+    private bool _isSuperAdmin;
+    private string? _error;
+    private string? _result;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+            _isSuperAdmin = scope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        finally
+        {
+            _loading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task RunDiagnosticsAsync()
+    {
+        _error = null;
+        _result = null;
+
+        try
+        {
+            var token = await AuthService.GetTokenAsync();
+
+            if (string.IsNullOrWhiteSpace(token))
+                throw new InvalidOperationException(
+                    "No authenticated session is available. Sign in again.");
+
+            var client = HttpClientFactory.CreateClient("CSM.Api");
+            client.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", token);
+
+            using var response = await client.GetAsync(
+                "Diagnostics/production-check");
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            _result =
+                $"HTTP {(int)response.StatusCode} {response.ReasonPhrase}\n\n{body}";
+        }
+        catch (Exception ex)
+        {
+            _error = $"{ex.GetType().Name}: {ex.Message}";
+        }
+    }
+}
