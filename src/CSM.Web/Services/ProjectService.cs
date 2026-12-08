@@ -263,6 +263,21 @@ public class ProjectService : IProjectService
                 new AuthenticationHeaderValue("Bearer", token.Value);
         }
 
+        using var response = await client.GetAsync("sites");
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var responseBody =
+                await response.Content.ReadAsStringAsync();
+
+            throw new HttpRequestException(
+                $"GET {response.RequestMessage?.RequestUri} returned " +
+                $"{(int)response.StatusCode} ({response.StatusCode}). " +
+                $"Response: {responseBody}",
+                null,
+                response.StatusCode);
+        }
+
         var options = new JsonSerializerOptions
         {
             PropertyNameCaseInsensitive = true
@@ -270,8 +285,7 @@ public class ProjectService : IProjectService
 
         options.Converters.Add(new JsonStringEnumConverter());
 
-        return await client.GetFromJsonAsync<List<SiteResponse>>(
-                   "sites",
+        return await response.Content.ReadFromJsonAsync<List<SiteResponse>>(
                    options)
                ?? [];
     }
