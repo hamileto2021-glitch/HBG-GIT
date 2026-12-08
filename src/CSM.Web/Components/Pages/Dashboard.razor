@@ -355,16 +355,23 @@
         if (!firstRender)
             return;
 
-        var token = await SessionStorage.GetAsync<string>("jwt");
+        var token = await AuthService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
         {
             Navigation.NavigateTo("/login", true);
             return;
         }
 
-        var name = await SessionStorage.GetAsync<string>("userName");
-        _userName = name.Success ? name.Value ?? "" : "";
+        try
+        {
+            var name = await SessionStorage.GetAsync<string>("userName");
+            _userName = name.Success ? name.Value ?? "" : "";
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            _userName = "";
+        }
 
         var permissions = await AuthService.GetPermissionsAsync();
         _accessDenied = !HasDashboardPermission(permissions);

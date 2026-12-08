@@ -1,7 +1,8 @@
-﻿@page "/"
+@using CSM.Web.Services
+@page "/"
 @rendermode InteractiveServer
 
-@inject ProtectedSessionStorage SessionStorage
+@inject AuthService AuthService
 @inject NavigationManager Navigation
 
 @if (!_checked)
@@ -16,12 +17,12 @@
     {
         if (!firstRender) return;
 
-        var token = await SessionStorage.GetAsync<string>("jwt");
+        var token = await AuthService.GetTokenAsync();
 
         _checked = true;
 
         Navigation.NavigateTo(
-            token.Success && !string.IsNullOrWhiteSpace(token.Value)
+            !string.IsNullOrWhiteSpace(token)
                 ? "/dashboard"
                 : "/login",
             true);

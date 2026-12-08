@@ -4,7 +4,7 @@
 @inject IOfflineSyncService OfflineSyncService
 @inject IOfflineSyncCoordinator OfflineSyncCoordinator
 @inject Microsoft.JSInterop.IJSRuntime JSRuntime
-@inject Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage SessionStorage
+@inject AuthService AuthService
 @inject IConfiguration Configuration
 
 
@@ -21,11 +21,9 @@
 
         _initialized = true;
 
-        var token =
-            await SessionStorage.GetAsync<string>("jwt");
+        var token = await AuthService.GetTokenAsync();
 
-        if (token.Success &&
-            !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             var apiBaseUrl =
                 Configuration["ApiSettings:BaseUrl"];
@@ -35,7 +33,7 @@
                 await JSRuntime.InvokeVoidAsync(
                     "csmOfflineSync.configureApi",
                     apiBaseUrl,
-                    token.Value);
+                    token);
 
                 await JSRuntime.InvokeVoidAsync(
                     "csmConnectionState.registerBrowserSyncHandler");

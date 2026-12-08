@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../CSM.Application/CSM.Application.csproj" />
+    <ProjectReference Include="../CSM.Infrastructure/CSM.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

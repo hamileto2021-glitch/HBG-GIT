@@ -91,7 +91,7 @@ namespace CSM.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(
+    public static IServiceCollection AddApplicationDbContext(
         this IServiceCollection services,
         IConfiguration configuration)
     {
@@ -216,6 +216,14 @@ public static class DependencyInjection
                         $"Unsupported Database:Provider '{databaseProvider}'. Use SqlServer or PostgreSQL.");
             }
         });
+        return services;
+    }
+
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        AddApplicationDbContext(services, configuration);
 
         services.Configure<JwtSettings>(
             configuration.GetSection(JwtSettings.SectionName));

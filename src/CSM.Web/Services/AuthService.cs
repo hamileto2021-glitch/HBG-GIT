@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -90,12 +91,32 @@ private sealed class CurrentUserScopeResponse
 
     public async Task<string?> GetRefreshTokenAsync()
     {
-        var token = await _sessionStorage.GetAsync<string>("refreshToken");
+        try
+        {
+            var token = await _sessionStorage.GetAsync<string>("refreshToken");
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+            if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+                return null;
+
+            return token.Value;
+        }
+        catch (CryptographicException)
+        {
+            _permissions = null;
+            _companyId = null;
+
+            try
+            {
+                await _sessionStorage.DeleteAsync("jwt");
+                await _sessionStorage.DeleteAsync("refreshToken");
+            }
+            catch
+            {
+                // Best effort: the user must sign in again.
+            }
+
             return null;
-
-        return token.Value;
+        }
     }
 
     public async Task LogoutAsync()
@@ -127,12 +148,34 @@ private sealed class CurrentUserScopeResponse
     // NEW METHOD
     public async Task<string?> GetTokenAsync()
     {
-        var token = await _sessionStorage.GetAsync<string>("jwt");
+        try
+        {
+            var token = await _sessionStorage.GetAsync<string>("jwt");
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+            if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+                return null;
+
+            return token.Value;
+        }
+        catch (CryptographicException)
+        {
+            // The stored session was encrypted with a Data Protection
+            // key that is no longer available. Treat it as signed out.
+            _permissions = null;
+            _companyId = null;
+
+            try
+            {
+                await _sessionStorage.DeleteAsync("jwt");
+                await _sessionStorage.DeleteAsync("refreshToken");
+            }
+            catch
+            {
+                // Best effort: the user must sign in again.
+            }
+
             return null;
-
-        return token.Value;
+        }
     }
 
     public async Task<IReadOnlyCollection<string>> GetPermissionsAsync()

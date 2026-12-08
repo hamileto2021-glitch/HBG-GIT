@@ -4,6 +4,7 @@ using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Organization;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Entities.Projects;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using CSM.Domain.Common;
 using CSM.Domain.Entities.Common;
@@ -20,13 +21,15 @@ using CSM.Infrastructure.Services;
 
 namespace CSM.Infrastructure.Persistence;
 
-public class ApplicationDbContext : DbContext
+public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
 {
     public ApplicationDbContext(
         DbContextOptions<ApplicationDbContext> options)
         : base(options)
     {
     }
+
+    public DbSet<DataProtectionKey> DataProtectionKeys { get; set; }
 
     // Organization
     public DbSet<DocumentNumberSequence> DocumentNumberSequences => Set<DocumentNumberSequence>();

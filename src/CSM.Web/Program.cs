@@ -1,3 +1,7 @@
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
+using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure;
 using CSM.Web.Components;
 using CSM.Web.Services;
 using CSM.Web.Services.HRM;
@@ -9,6 +13,15 @@ using Microsoft.AspNetCore.Localization;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddLocalization();
+
+builder.Services.AddApplicationDbContext(builder.Configuration);
+
+builder.Services
+    .AddDataProtection()
+    .SetApplicationName("CSM.Web")
+    .PersistKeysToDbContext<ApplicationDbContext>();
+
+
 
 var apiBaseUrl = builder.Configuration["ApiSettings:BaseUrl"];
 var apiHost = builder.Configuration["CSM_API_HOST"];
