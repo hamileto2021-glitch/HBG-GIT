@@ -126,22 +126,29 @@ else
 
                 var normalizedPath = path.Split('?', '#')[0].Trim('/');
 
-                if (required.Contains("__CompanyManagement"))
-
+                if (string.Equals(
+                        normalizedPath,
+                        "production-diagnostics",
+                        StringComparison.OrdinalIgnoreCase))
                 {
-
                     var scope = await AuthService.GetCurrentUserScopeAsync();
 
                     _isAllowed = scope.Roles.Contains(
-
-                        "SuperAdmin", StringComparer.OrdinalIgnoreCase);
-
+                        "SuperAdmin",
+                        StringComparer.OrdinalIgnoreCase);
                 }
+                else if (required.Contains("__CompanyManagement"))
+                {
+                    var scope = await AuthService.GetCurrentUserScopeAsync();
 
+                    _isAllowed = scope.Roles.Contains(
+                        "SuperAdmin",
+                        StringComparer.OrdinalIgnoreCase);
+                }
                 else if (string.Equals(
-                    normalizedPath,
-                    "create-hbg-company",
-                    StringComparison.OrdinalIgnoreCase))
+                             normalizedPath,
+                             "create-hbg-company",
+                             StringComparison.OrdinalIgnoreCase))
                 {
                     var scope = await AuthService.GetCurrentUserScopeAsync();
 
@@ -157,6 +164,7 @@ else
                 else
                 {
                     var permissions = await AuthService.GetPermissionsAsync();
+
                     _isAllowed = required.Contains("__AnyPermission")
                         ? permissions.Count > 0
                         : required.Any(permissions.Contains);
