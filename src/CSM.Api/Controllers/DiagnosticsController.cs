@@ -107,12 +107,28 @@ public sealed class DiagnosticsController : ControllerBase
         }
 
         int? siteCount = null;
+        int? totalSiteCount = null;
+        int? nonDeletedSiteCount = null;
+        int? deletedSiteCount = null;
+        int? activeSiteCount = null;
         string? siteError = null;
 
         if (validUserId)
         {
             try
             {
+                var allSites = _db.ConstructionSites
+                    .IgnoreQueryFilters()
+                    .AsNoTracking();
+
+                totalSiteCount = await allSites.CountAsync(cancellationToken);
+                nonDeletedSiteCount = await allSites.CountAsync(
+                    x => !x.IsDeleted, cancellationToken);
+                deletedSiteCount = await allSites.CountAsync(
+                    x => x.IsDeleted, cancellationToken);
+                activeSiteCount = await allSites.CountAsync(
+                    x => !x.IsDeleted && x.IsActive, cancellationToken);
+
                 var sites = await _siteService.GetAllAsync(
                     userId,
                     cancellationToken);
@@ -152,6 +168,10 @@ public sealed class DiagnosticsController : ControllerBase
             Sites = new
             {
                 Count = siteCount,
+                TotalIncludingDeleted = totalSiteCount,
+                NonDeleted = nonDeletedSiteCount,
+                SoftDeleted = deletedSiteCount,
+                Active = activeSiteCount,
                 Error = siteError
             }
         });
