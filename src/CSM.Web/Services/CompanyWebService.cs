@@ -119,13 +119,16 @@ public sealed class CompanyWebService
         client.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", token.Value);
 
-        var response = await client.GetAsync("companies/lookup");
+        using var response = await client.GetAsync("companies/lookup");
 
         if (!response.IsSuccessStatusCode)
         {
             var error = await response.Content.ReadAsStringAsync();
+
             throw new HttpRequestException(
-                $"Company lookup failed ({(int)response.StatusCode}): {error}");
+                $"Company lookup failed. URL: {response.RequestMessage?.RequestUri}. " +
+                $"Status: {(int)response.StatusCode} ({response.StatusCode}). " +
+                $"Response: {error}");
         }
 
         return await response.Content.ReadFromJsonAsync<List<CompanyLookupApiResponse>>()
