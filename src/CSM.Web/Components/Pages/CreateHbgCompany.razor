@@ -1,66 +1,230 @@
 @page "/create-hbg-company"
 @using CSM.Web.Services
 @inject CompanyWebService CompanyService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
 
-<PageTitle>Create HBG Company</PageTitle>
+<PageTitle>Create Company</PageTitle>
 
-<h3>Create HBG Company</h3>
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Create Company</h3>
+            <p class="text-muted mb-0">Register a new company in the system.</p>
+        </div>
+        <button class="btn btn-outline-secondary"
+                @onclick='() => Navigation.NavigateTo("/companies")'>
+            <i class="bi bi-arrow-left me-1"></i> Back to Companies
+        </button>
+    </div>
 
-@if (!string.IsNullOrWhiteSpace(Message))
-{
-    <p>@Message</p>
-}
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
 
-@if (CompanyId.HasValue)
-{
-    <p><strong>Generated Company ID:</strong> @CompanyId</p>
-}
+    <EditForm Model="_model" OnValidSubmit="CreateCompany">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
 
-<button class="btn btn-primary"
-        @onclick="CreateCompany"
-        disabled="@IsCreating">
-    @(IsCreating ? "Creating..." : "Create HBG Company")
-</button>
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">
+                <strong>Company Information</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Company Code *</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.Code"
+                                   placeholder="e.g. HBG" />
+                        <ValidationMessage For="@(() => _model.Code)" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Company Name *</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.Name"
+                                   placeholder="Company name" />
+                        <ValidationMessage For="@(() => _model.Name)" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Legal Name</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.LegalName" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Tax Identification Number</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.TaxIdentificationNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Registration Number</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.RegistrationNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Base Currency Code *</label>
+                        <InputText class="form-control text-uppercase"
+                                   @bind-Value="_model.BaseCurrencyCode"
+                                   maxlength="3"
+                                   placeholder="ETB" />
+                        <ValidationMessage For="@(() => _model.BaseCurrencyCode)" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-4">
+            <div class="card-header">
+                <strong>Contact Information</strong>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Phone Number</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.PhoneNumber" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Email</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.Email"
+                                   type="email" />
+                    </div>
+
+                    <div class="col-md-12">
+                        <label class="form-label">Address</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.Address" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">City</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.City" />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Country</label>
+                        <InputText class="form-control"
+                                   @bind-Value="_model.Country" />
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-flex justify-content-end gap-2 mb-4">
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    @onclick='() => Navigation.NavigateTo("/companies")'
+                    disabled="@_saving">
+                Cancel
+            </button>
+
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@_saving">
+                @if (_saving)
+                {
+                    <span class="spinner-border spinner-border-sm me-1"></span>
+                    <span>Creating...</span>
+                }
+                else
+                {
+                    <i class="bi bi-building-add me-1"></i>
+                    <span>Create Company</span>
+                }
+            </button>
+        </div>
+    </EditForm>
+</div>
 
 @code {
-    private bool IsCreating;
-    private string? Message;
-    private Guid? CompanyId;
+    private readonly CompanyFormModel _model = new();
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+
+        if (!scope.Roles.Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase))
+        {
+            Navigation.NavigateTo("/dashboard", replace: true);
+        }
+    }
 
     private async Task CreateCompany()
     {
-        if (IsCreating || CompanyId.HasValue)
+        if (_saving)
             return;
 
-        IsCreating = true;
-        Message = null;
+        _saving = true;
+        _error = null;
 
         try
         {
-            var company = await CompanyService.CreateCompanyAsync(
-                new CreateCompanyApiRequest(
-                    "HBG",
-                    "HBG Construction",
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    "Ethiopia",
-                    "ETB"));
+            var request = new CreateCompanyApiRequest(
+                _model.Code.Trim().ToUpperInvariant(),
+                _model.Name.Trim(),
+                _model.LegalName,
+                _model.TaxIdentificationNumber,
+                _model.RegistrationNumber,
+                _model.PhoneNumber,
+                _model.Email,
+                _model.Address,
+                _model.City,
+                _model.Country,
+                _model.BaseCurrencyCode.Trim().ToUpperInvariant());
 
-            CompanyId = company.Id;
-            Message = $"Company created successfully: {company.Name}";
+            await CompanyService.CreateCompanyAsync(request);
+
+            Navigation.NavigateTo("/companies");
         }
         catch (Exception ex)
         {
-            Message = ex.Message;
+            _error = ex.Message;
         }
         finally
         {
-            IsCreating = false;
+            _saving = false;
         }
+    }
+
+    private sealed class CompanyFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required(
+            ErrorMessage = "Company code is required.")]
+        public string Code { get; set; } = string.Empty;
+
+        [System.ComponentModel.DataAnnotations.Required(
+            ErrorMessage = "Company name is required.")]
+        public string Name { get; set; } = string.Empty;
+
+        public string? LegalName { get; set; }
+        public string? TaxIdentificationNumber { get; set; }
+        public string? RegistrationNumber { get; set; }
+        public string? PhoneNumber { get; set; }
+
+        [System.ComponentModel.DataAnnotations.EmailAddress(
+            ErrorMessage = "Enter a valid email address.")]
+        public string? Email { get; set; }
+
+        public string? Address { get; set; }
+        public string? City { get; set; }
+        public string? Country { get; set; }
+
+        [System.ComponentModel.DataAnnotations.Required(
+            ErrorMessage = "Base currency code is required.")]
+        [System.ComponentModel.DataAnnotations.StringLength(
+            3, MinimumLength = 3,
+            ErrorMessage = "Currency code must contain exactly 3 characters.")]
+        public string BaseCurrencyCode { get; set; } = "ETB";
     }
 }
