@@ -10,6 +10,7 @@ public sealed record FinancialSummaryResponse(
     decimal TotalInvoiced,
     decimal OutstandingReceivables,
     decimal OutstandingPayables,
+    decimal PurchaseOrderPayments,
     decimal PettyCashOpeningBalance,
     decimal PettyCashIn,
     decimal PettyCashOut,

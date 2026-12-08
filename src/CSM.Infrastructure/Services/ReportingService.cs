@@ -1147,6 +1147,7 @@ public sealed class ReportingService : IReportingService
             TotalInvoiced: r.ClientInvoiced,
             OutstandingReceivables: r.ClientOutstanding,
             OutstandingPayables: r.VendorOutstanding,
+            PurchaseOrderPayments: r.PurchaseOrderPayments,
             PettyCashOpeningBalance: r.PettyOpening,
             PettyCashIn: r.PettyIn,
             PettyCashOut: r.PettyOut,
@@ -1171,6 +1172,7 @@ public sealed class ReportingService : IReportingService
         public decimal ClientInvoiced;
         public decimal ClientOutstanding;
         public decimal VendorOutstanding;
+        public decimal PurchaseOrderPayments;
 
         // Completed incoming client payments (executive "Collected")
         public decimal PaymentsIn;
@@ -1193,6 +1195,7 @@ public sealed class ReportingService : IReportingService
             ClientInvoiced += o.ClientInvoiced;
             ClientOutstanding += o.ClientOutstanding;
             VendorOutstanding += o.VendorOutstanding;
+            PurchaseOrderPayments += o.PurchaseOrderPayments;
             PaymentsIn += o.PaymentsIn;
             PettyOpening += o.PettyOpening;
             PettyIn += o.PettyIn;
@@ -1393,6 +1396,10 @@ public sealed class ReportingService : IReportingService
                 p.Amount,
                 p.InvoiceId,
                 p.PayrollRecordId,
+                p.PurchaseOrderId,
+                InvoicePurchaseOrderId = p.Invoice != null
+                    ? p.Invoice.PurchaseOrderId
+                    : null,
                 InvoiceType = p.Invoice != null
                     ? (InvoiceType?)p.Invoice.Type
                     : null,
@@ -1436,6 +1443,15 @@ public sealed class ReportingService : IReportingService
             if (payment.PayrollRecordId.HasValue)
             {
                 continue;
+            }
+
+            // Completed outgoing payments linked directly to a purchase order
+            // or indirectly through an invoice belonging to a purchase order.
+            if (payment.Direction == PaymentDirection.Outgoing &&
+                (payment.PurchaseOrderId.HasValue ||
+                 payment.InvoicePurchaseOrderId.HasValue))
+            {
+                raw.PurchaseOrderPayments += payment.Amount;
             }
 
             // Money in: a client invoice payment, or an incoming payment that

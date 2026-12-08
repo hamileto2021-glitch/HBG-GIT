@@ -18,6 +18,7 @@ public sealed class FinancialSummaryResponse
     public decimal TotalInvoiced { get; set; }
     public decimal OutstandingReceivables { get; set; }
     public decimal OutstandingPayables { get; set; }
+    public decimal PurchaseOrderPayments { get; set; }
 
     // Petty cash: opening + cash in - cash out = balance
     public decimal PettyCashOpeningBalance { get; set; }

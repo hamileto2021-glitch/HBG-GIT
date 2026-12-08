@@ -413,6 +413,11 @@
                             hint: "Unpaid balance of vendor bills",
                             col: "col-md-6 col-xl-4")
 
+                        @Tile("Purchase Order Payments",
+                            Money(Summary.PurchaseOrderPayments),
+                            hint: "Completed outgoing payments linked to purchase orders",
+                            col: "col-md-6 col-xl-4")
+
                     </div>
 
                     <h6 class="fw-bold mb-1">3. Petty Cash</h6>
@@ -507,6 +512,7 @@
                                     <th class="text-end">Invoiced</th>
                                     <th class="text-end">Clients Owe</th>
                                     <th class="text-end">We Owe</th>
+                                    <th class="text-end">PO Payments</th>
                                     <th class="text-end">Petty Cash</th>
                                 </tr>
                             </thead>
@@ -1116,6 +1122,7 @@
         decimal Invoiced,
         decimal Receivables,
         decimal Payables,
+        decimal PurchaseOrderPayments,
         decimal PettyBalance);
 
     private static Row ToRow(string name, string code, FinancialSummaryResponse f)
@@ -1127,6 +1134,7 @@
             f.TotalInvoiced,
             f.OutstandingReceivables,
             f.OutstandingPayables,
+            f.PurchaseOrderPayments,
             f.PettyCashBalance);
 
     private Row TotalRow
@@ -1181,12 +1189,14 @@
                 Gap(r => r.Invoiced),
                 Gap(r => r.Receivables),
                 Gap(r => r.Payables),
+                Gap(r => r.PurchaseOrderPayments),
                 Gap(r => r.PettyBalance));
 
             var isEmpty = new[]
                 {
                     other.Budget, other.Expenses, other.Invoiced,
-                    other.Receivables, other.Payables, other.PettyBalance
+                    other.Receivables, other.Payables,
+                    other.PurchaseOrderPayments, other.PettyBalance
                 }
                 .All(v => Math.Abs(v) < 0.005m);
 
@@ -1306,6 +1316,7 @@
             <td class="text-end">@Money(r.Invoiced)</td>
             <td class="text-end">@Money(r.Receivables)</td>
             <td class="text-end">@Money(r.Payables)</td>
+            <td class="text-end">@Money(r.PurchaseOrderPayments)</td>
             <td class="text-end">@Money(r.PettyBalance)</td>
         </tr>;
     }
