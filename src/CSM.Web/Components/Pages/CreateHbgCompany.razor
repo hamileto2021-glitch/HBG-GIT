@@ -12,10 +12,7 @@
             <h3>Create Company</h3>
             <p class="text-muted mb-0">Register a new company in the system.</p>
         </div>
-        <button class="btn btn-outline-secondary"
-                @onclick='() => Navigation.NavigateTo("/companies")'>
-            <i class="bi bi-arrow-left me-1"></i> Back to Companies
-        </button>
+        <a href="/companies" class="btn btn-secondary">Back</a>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(_error))
@@ -120,12 +117,7 @@
         </div>
 
         <div class="d-flex justify-content-end gap-2 mb-4">
-            <button type="button"
-                    class="btn btn-outline-secondary"
-                    @onclick='() => Navigation.NavigateTo("/companies")'
-                    disabled="@_saving">
-                Cancel
-            </button>
+            <a href="/companies" class="btn btn-outline-secondary">Cancel</a>
 
             <button type="submit"
                     class="btn btn-primary"

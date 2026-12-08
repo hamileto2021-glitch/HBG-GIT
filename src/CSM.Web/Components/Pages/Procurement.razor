@@ -22,61 +22,56 @@
 
         <PermissionView AnyOf="@InventoryViewPermission">
             <div class="col-md-6">
-                <div class="card shadow-sm h-100" style="cursor:pointer"
-                     @onclick='() => Navigation.NavigateTo("/materials")'>
+                <a class="card shadow-sm h-100 text-decoration-none text-reset" href="/materials">
                     <div class="card-body">
                         <h5>📦 Materials</h5>
                         <div class="text-muted">Material master list</div>
                     </div>
-                </div>
+                </a>
             </div>
         </PermissionView>
 
         <PermissionView AnyOf="@VendorViewPermission">
             <div class="col-md-6">
-                <div class="card shadow-sm h-100" style="cursor:pointer"
-                     @onclick='() => Navigation.NavigateTo("/vendors")'>
+                <a class="card shadow-sm h-100 text-decoration-none text-reset" href="/vendors">
                     <div class="card-body">
                         <h5>🏢 Vendors</h5>
                         <div class="text-muted">Supplier management</div>
                     </div>
-                </div>
+                </a>
             </div>
         </PermissionView>
 
         <PermissionView AnyOf="@MaterialRequestPermissions">
             <div class="col-md-6">
-                <div class="card shadow-sm h-100" style="cursor:pointer"
-                     @onclick='() => Navigation.NavigateTo("/material-requests")'>
+                <a class="card shadow-sm h-100 text-decoration-none text-reset" href="/material-requests">
                     <div class="card-body">
                         <h5>📝 Material Requests</h5>
                         <div class="text-muted">Request & approval workflow</div>
                     </div>
-                </div>
+                </a>
             </div>
         </PermissionView>
 
         <PermissionView AnyOf="@PurchaseOrderPermissions">
             <div class="col-md-6">
-                <div class="card shadow-sm h-100" style="cursor:pointer"
-                     @onclick='() => Navigation.NavigateTo("/purchase-orders")'>
+                <a class="card shadow-sm h-100 text-decoration-none text-reset" href="/purchase-orders">
                     <div class="card-body">
                         <h5>🧾 Purchase Orders</h5>
                         <div class="text-muted">Purchase order management</div>
                     </div>
-                </div>
+                </a>
             </div>
         </PermissionView>
 
         <PermissionView AnyOf="@PurchaseOrderPermissions">
             <div class="col-md-6">
-                <div class="card shadow-sm h-100" style="cursor:pointer"
-                     @onclick='() => Navigation.NavigateTo("/goods-receipts")'>
+                <a class="card shadow-sm h-100 text-decoration-none text-reset" href="/goods-receipts">
                     <div class="card-body">
                         <h5>📥 Goods Receipts</h5>
                         <div class="text-muted">Receive purchased materials</div>
                     </div>
-                </div>
+                </a>
             </div>
         </PermissionView>
 

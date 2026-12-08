@@ -11,28 +11,24 @@ public class AuthService : IAuthService
 {
     private readonly IHttpClientFactory _factory;
     private readonly ProtectedSessionStorage _sessionStorage;
+    private string? _cachedAccessToken;
 
     private sealed class CurrentUserResponse
     {
+        public string? UserId { get; set; }
         public string? CompanyId { get; set; }
+        public string[] Roles { get; set; } = [];
+        public bool HasActiveSiteAccess { get; set; }
+        public Guid? DefaultSiteId { get; set; }
     }
-
-
-private sealed class CurrentUserScopeResponse
-{
-    public string? UserId { get; set; }
-    public string? Email { get; set; }
-    public string? Name { get; set; }
-    public string[] Roles { get; set; } = [];
-    public bool HasActiveSiteAccess { get; set; }
-    public Guid? DefaultSiteId { get; set; }
-}
-
 
     private IReadOnlyCollection<string>? _permissions;
     private Guid? _companyId;
+    private string? _currentUserCacheToken;
+    private CurrentUserResponse? _currentUserCache;
+    private DateTimeOffset _currentUserCacheTime;
 
-    public Guid? CompanyId => _companyId;
+        public Guid? CompanyId => _companyId;
 
     public AuthService(
         IHttpClientFactory factory,
@@ -61,6 +57,8 @@ private sealed class CurrentUserScopeResponse
             !string.IsNullOrWhiteSpace(result.AccessToken))
         {
             await _sessionStorage.SetAsync("jwt", result.AccessToken);
+            _cachedAccessToken = result.AccessToken;
+            ClearCurrentUserCache();
             await _sessionStorage.SetAsync("refreshToken", result.RefreshToken);
             _companyId = result.CompanyId;
             _permissions = null;
@@ -102,6 +100,9 @@ private sealed class CurrentUserScopeResponse
         }
         catch (CryptographicException)
         {
+            _cachedAccessToken = null;
+            ClearCurrentUserCache();
+
             _permissions = null;
             _companyId = null;
 
@@ -140,6 +141,9 @@ private sealed class CurrentUserScopeResponse
         {
             await _sessionStorage.DeleteAsync("jwt");
             await _sessionStorage.DeleteAsync("refreshToken");
+            _cachedAccessToken = null;
+            ClearCurrentUserCache();
+
             _permissions = null;
             _companyId = null;
         }
@@ -148,6 +152,9 @@ private sealed class CurrentUserScopeResponse
     // NEW METHOD
     public async Task<string?> GetTokenAsync()
     {
+        if (!string.IsNullOrWhiteSpace(_cachedAccessToken))
+            return _cachedAccessToken;
+
         try
         {
             var token = await _sessionStorage.GetAsync<string>("jwt");
@@ -155,10 +162,13 @@ private sealed class CurrentUserScopeResponse
             if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
                 return null;
 
-            return token.Value;
+            _cachedAccessToken = token.Value;
+            return _cachedAccessToken;
         }
         catch (CryptographicException)
         {
+            _cachedAccessToken = null;
+            ClearCurrentUserCache();
             // The stored session was encrypted with a Data Protection
             // key that is no longer available. Treat it as signed out.
             _permissions = null;
@@ -220,95 +230,92 @@ private sealed class CurrentUserScopeResponse
         }
     }
 
-    public async Task<string?> GetCurrentUserIdAsync()
+    private void ClearCurrentUserCache()
     {
-        if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
+        _currentUserCache = null;
+        _currentUserCacheToken = null;
+        _currentUserCacheTime = default;
+    }
+
+    private async Task<CurrentUserResponse?> GetCurrentUserAsync(
+        bool throwOnFailure = false)
+    {
+        var token = await GetTokenAsync();
+
+        if (string.IsNullOrWhiteSpace(token))
             return null;
 
-        var client = _factory.CreateClient("CSM.Api");
+        if (_currentUserCache is not null &&
+            string.Equals(_currentUserCacheToken, token, StringComparison.Ordinal) &&
+            DateTimeOffset.UtcNow - _currentUserCacheTime < TimeSpan.FromSeconds(15))
+        {
+            return _currentUserCache;
+        }
 
+        var client = _factory.CreateClient("CSM.Api");
         await ApplyAuthenticationAsync(client);
 
         var response = await client.GetAsync("auth/me");
 
         if (!response.IsSuccessStatusCode)
+        {
+            if (throwOnFailure)
+                throw new HttpRequestException(
+                    $"Could not load current user scope: {(int)response.StatusCode}");
+
             return null;
+        }
 
-        var result = await response.Content
-            .ReadFromJsonAsync<CurrentUserScopeResponse>();
+        var result = await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
 
+        if (result is null)
+        {
+            if (throwOnFailure)
+                throw new InvalidOperationException(
+                    "The current user scope response was empty.");
+
+            return null;
+        }
+
+        _currentUserCache = result;
+        _currentUserCacheToken = token;
+        _currentUserCacheTime = DateTimeOffset.UtcNow;
+
+        return result;
+    }
+
+    public async Task<string?> GetCurrentUserIdAsync()
+    {
+        var result = await GetCurrentUserAsync();
         return result?.UserId;
     }
 
     public async Task<Guid?> GetCurrentCompanyIdAsync()
     {
-        if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
-            return null;
-
-        var client = _factory.CreateClient("CSM.Api");
-
-        await ApplyAuthenticationAsync(client);
-
-        var response = await client.GetAsync("auth/me");
-
-        if (!response.IsSuccessStatusCode)
-            return null;
-
-        var result =
-            await response.Content.ReadFromJsonAsync<CurrentUserResponse>();
+        var result = await GetCurrentUserAsync();
 
         if (result is null ||
             !Guid.TryParse(result.CompanyId, out var companyId))
-        {
             return null;
-        }
 
         return companyId;
     }
 
+    public async Task<(string[] Roles, bool HasActiveSiteAccess)>
+        GetCurrentUserScopeAsync()
+    {
+        if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
+            throw new HttpRequestException("No authenticated session is available.");
 
-public async Task<(string[] Roles, bool HasActiveSiteAccess)>
-    GetCurrentUserScopeAsync()
-{
-    if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
-        throw new HttpRequestException("No authenticated session is available.");
+        var result = await GetCurrentUserAsync(throwOnFailure: true);
 
-    var client = _factory.CreateClient("CSM.Api");
-    await ApplyAuthenticationAsync(client);
+        return (result!.Roles, result.HasActiveSiteAccess);
+    }
 
-    var response = await client.GetAsync("auth/me");
-
-    if (!response.IsSuccessStatusCode)
-        throw new HttpRequestException(
-            $"Could not load current user scope: {(int)response.StatusCode}");
-
-    var result = await response.Content
-        .ReadFromJsonAsync<CurrentUserScopeResponse>();
-
-    if (result is null)
-        throw new InvalidOperationException(
-            "The current user scope response was empty.");
-
-    return (result.Roles, result.HasActiveSiteAccess);
-}
-
-public async Task<Guid?> GetCurrentDefaultSiteIdAsync()
-{
-    if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
-        return null;
-
-    var client = _factory.CreateClient("CSM.Api");
-    await ApplyAuthenticationAsync(client);
-
-    var response = await client.GetAsync("auth/me");
-    if (!response.IsSuccessStatusCode)
-        return null;
-
-    var result = await response.Content
-        .ReadFromJsonAsync<CurrentUserScopeResponse>();
-
-    return result?.DefaultSiteId;
-}
-
+    public async Task<Guid?> GetCurrentDefaultSiteIdAsync()
+    {
+        var result = await GetCurrentUserAsync();
+        return result?.DefaultSiteId;
+    }
 
 }

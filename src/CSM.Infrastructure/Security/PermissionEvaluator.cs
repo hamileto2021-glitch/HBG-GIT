@@ -26,19 +26,6 @@ public sealed class PermissionEvaluator : IPermissionEvaluator
             return false;
         }
 
-        var isSuperAdmin = await _db.UserRoles
-            .AsNoTracking()
-            .AnyAsync(
-                userRole =>
-                    userRole.UserId == userId &&
-                    !userRole.IsDeleted &&
-                    !userRole.Role.IsDeleted &&
-                    userRole.Role.Name == "SuperAdmin",
-                cancellationToken);
-
-        if (isSuperAdmin)
-            return true;
-
         return await _db.UserRoles
             .AsNoTracking()
             .AnyAsync(
@@ -46,9 +33,12 @@ public sealed class PermissionEvaluator : IPermissionEvaluator
                     userRole.UserId == userId &&
                     !userRole.IsDeleted &&
                     !userRole.Role.IsDeleted &&
-                    userRole.Role.GranularPermissions.Any(
-                        rolePermission =>
-                            rolePermission.Permission == parsedPermission),
+                    (
+                        userRole.Role.Name == "SuperAdmin" ||
+                        userRole.Role.GranularPermissions.Any(
+                            rolePermission =>
+                                rolePermission.Permission == parsedPermission)
+                    ),
                 cancellationToken);
     }
 
@@ -56,33 +46,25 @@ public sealed class PermissionEvaluator : IPermissionEvaluator
         Guid userId,
         CancellationToken cancellationToken = default)
     {
-        var isSuperAdmin = await _db.UserRoles
+        var rolePermissions = await _db.UserRoles
             .AsNoTracking()
-            .AnyAsync(
-                userRole =>
-                    userRole.UserId == userId &&
-                    !userRole.IsDeleted &&
-                    !userRole.Role.IsDeleted &&
-                    userRole.Role.Name == "SuperAdmin",
-                cancellationToken);
+            .Where(userRole => userRole.UserId == userId)
+            .Select(userRole => new
+            {
+                RoleName = userRole.Role.Name,
+                Permissions = userRole.Role.GranularPermissions
+                    .Select(permission => permission.Permission.ToString())
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
 
-        if (isSuperAdmin)
+        if (rolePermissions.Any(x => x.RoleName == "SuperAdmin"))
             return Enum.GetNames<GranularPermission>();
 
-        return await _db.UserRoles
-            .AsNoTracking()
-            .Where(
-                userRole =>
-                    userRole.UserId == userId &&
-                    !userRole.IsDeleted &&
-                    !userRole.Role.IsDeleted)
-            .SelectMany(
-                userRole => userRole.Role.GranularPermissions)
-            .Select(
-                rolePermission =>
-                    rolePermission.Permission.ToString())
+        return rolePermissions
+            .SelectMany(x => x.Permissions)
             .Distinct()
-            .OrderBy(permissionName => permissionName)
-            .ToListAsync(cancellationToken);
+            .OrderBy(permission => permission)
+            .ToList();
     }
 }

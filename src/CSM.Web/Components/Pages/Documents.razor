@@ -21,10 +21,9 @@
 
         <div class="d-flex gap-2">
             <PermissionView AnyOf="@ComplianceManagePermission">
-                <button class="btn btn-primary"
-                        @onclick='() => Navigation.NavigateTo("/compliance/documents/create")'>
+                <a class="btn btn-primary" href="/compliance/documents/create">
                     Add Document
-                </button>
+                </a>
             </PermissionView>
 
             <button class="btn btn-secondary"

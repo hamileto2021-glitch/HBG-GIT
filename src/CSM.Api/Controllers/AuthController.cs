@@ -304,19 +304,26 @@ public async Task<IActionResult> Me(
 
     if (Guid.TryParse(userIdValue, out var userId))
     {
-        hasActiveSiteAccess = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .AnyAsync(
-                x => x.UserId == userId &&
-                     x.IsActive &&
-                     !x.IsDeleted,
-                cancellationToken);
-
-        defaultSiteId = await _dbContext.Users
+        var userScope = await _dbContext.Users
             .AsNoTracking()
             .Where(x => x.Id == userId)
-            .Select(x => x.DefaultSiteId)
+            .Select(x => new
+            {
+                HasActiveSiteAccess = _dbContext.UserSiteAccesses
+                    .Any(access =>
+                        access.UserId == x.Id &&
+                        access.IsActive &&
+                        !access.IsDeleted),
+
+                x.DefaultSiteId
+            })
             .FirstOrDefaultAsync(cancellationToken);
+
+        if (userScope is not null)
+        {
+            hasActiveSiteAccess = userScope.HasActiveSiteAccess;
+            defaultSiteId = userScope.DefaultSiteId;
+        }
     }
 
     return Ok(new

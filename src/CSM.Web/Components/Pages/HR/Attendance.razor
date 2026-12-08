@@ -21,17 +21,15 @@
         </div>
 
         <div>
-            <button class="btn btn-outline-secondary me-2"
-                    @onclick='() => Navigation.NavigateTo("/hr")'>
+            <a class="btn btn-outline-secondary me-2" href="/hr">
                 Back
-            </button>
+            </a>
 
             <PermissionView AnyOf="@AttendanceSubmitPermission">
-                <button class="btn btn-primary"
-                        @onclick='() => Navigation.NavigateTo("/hr/attendance/check-in")'>
+                <a class="btn btn-primary" href="/hr/attendance/check-in">
                     <span class="me-1">+</span>
                     Check In
-                </button>
+                </a>
             </PermissionView>
         </div>
     </div>
@@ -167,20 +165,18 @@
                                                  !item.CheckOutAtUtc.HasValue)
                                             {
                                                 <PermissionView AnyOf="@AttendanceSubmitPermission">
-                                                    <button class="btn btn-sm btn-outline-primary me-1"
-                                                            @onclick='() => Navigation.NavigateTo($"/hr/attendance/check-out/{item.Id}")'>
+                                                    <a class="btn btn-sm btn-outline-primary me-1" href="@($"/hr/attendance/check-out/{item.Id}")">
                                                         Check Out
-                                                    </button>
+                                                    </a>
                                                 </PermissionView>
                                             }
 
                                             @if (!item.IsApproved)
                                             {
                                                 <PermissionView AnyOf="@AttendanceOverridePermission">
-                                                    <button class="btn btn-sm btn-outline-warning me-1"
-                                                            @onclick='() => Navigation.NavigateTo($"/hr/attendance/override/{item.Id}")'>
+                                                    <a class="btn btn-sm btn-outline-warning me-1" href="@($"/hr/attendance/override/{item.Id}")">
                                                         Override
-                                                    </button>
+                                                    </a>
                                                 </PermissionView>
                                             }
 

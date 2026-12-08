@@ -33,10 +33,9 @@ else
         <div class="d-flex justify-content-between align-items-start mb-4">
 
             <div>
-                <button class="btn btn-outline-secondary mb-3"
-                        @onclick='() => Navigation.NavigateTo("/sites-management")'>
+                <a class="btn btn-outline-secondary mb-3" href="/sites-management">
                     ← Construction Sites
-                </button>
+                </a>
 
                 <h2 class="mb-1">@_site.Name</h2>
 
@@ -52,10 +51,9 @@ else
             </div>
 
             <PermissionView AnyOf="@SiteManagePermission">
-                <button class="btn btn-primary"
-                        @onclick='() => Navigation.NavigateTo($"/sites/edit/{SiteId}")'>
+                <a class="btn btn-primary" href="@($"/sites/edit/{SiteId}")">
                     Edit Site
-                </button>
+                </a>
             </PermissionView>
 
         </div>
@@ -333,10 +331,9 @@ else
 
                 <h5 class="mb-0">Site Projects</h5>
 
-                <button class="btn btn-sm btn-primary"
-                        @onclick='() => Navigation.NavigateTo($"/sites/{SiteId}/projects")'>
+                <a class="btn btn-sm btn-primary" href="@($"/sites/{SiteId}/projects")">
                     View All
-                </button>
+                </a>
 
             </div>
 
