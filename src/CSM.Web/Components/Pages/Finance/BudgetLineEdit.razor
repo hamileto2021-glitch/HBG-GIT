@@ -125,7 +125,6 @@ else
             var line =
                 await FinanceService.GetBudgetLineAsync(
                     BudgetLineId);
-            UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
 
             _model.CostCodeId = line.CostCodeId;
             _model.Description = line.Description;

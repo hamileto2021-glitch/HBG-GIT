@@ -145,7 +145,6 @@
         {
             _account =
                 await FinanceService.GetPettyCashAccountAsync(Id);
-                UiNotifications.Show("Petty cash account updated successfully.", UiNotificationType.Success);
 
             _form.AccountName =
                 _account.AccountName;

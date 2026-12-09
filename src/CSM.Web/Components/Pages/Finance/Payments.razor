@@ -152,7 +152,6 @@ else
             }
 
             var items = await FinanceService.GetPaymentsAsync();
-            UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
             _payments.Clear();
             _payments.AddRange(items);
         }

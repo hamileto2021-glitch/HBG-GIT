@@ -248,7 +248,6 @@ else
         try
         {
             var data = await FinanceService.GetInvoiceAsync(Id);
-            UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
             if (data is null)
             {

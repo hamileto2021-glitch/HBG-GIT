@@ -400,12 +400,12 @@ else
     private async Task PrintInvoice()
     {
         var pdf = await FinanceService.DownloadInvoicePdfAsync(Id);
-        UiNotifications.Show("Invoice updated successfully.", UiNotificationType.Success);
 
         await JS.InvokeVoidAsync(
             "downloadPdf",
             $"Invoice-{_invoice?.InvoiceNumber ?? "Invoice"}.pdf",
             Convert.ToBase64String(pdf));
+        UiNotifications.Show("Invoice PDF downloaded successfully.", UiNotificationType.Success);
     }
 
     private void RecordPayment()

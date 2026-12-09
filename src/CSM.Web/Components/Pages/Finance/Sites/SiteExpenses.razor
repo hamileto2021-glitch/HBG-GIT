@@ -159,7 +159,6 @@
         try
         {
             var expenses = await FinanceService.GetSiteExpensesAsync(SiteId);
-            UiNotifications.Show("Expense updated successfully.", UiNotificationType.Success);
 
             _expenses = expenses.ToList();
         }

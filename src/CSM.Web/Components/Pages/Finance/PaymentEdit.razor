@@ -190,7 +190,6 @@ else
         try
         {
             var data = await FinanceService.GetPaymentAsync(Id);
-            UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
 
             _payment.PaymentNumber = data.PaymentNumber;
             _payment.PaymentDate = data.PaymentDate;

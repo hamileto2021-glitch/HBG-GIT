@@ -146,7 +146,6 @@
     protected override async Task OnInitializedAsync()
     {
         var line = await FinanceService.GetInvoiceLineAsync(LineId);
-        UiNotifications.Show("Invoice line updated successfully.", UiNotificationType.Success);
 
         _line.Description = line.Description;
         _line.Quantity = line.Quantity;

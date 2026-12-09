@@ -79,7 +79,6 @@ else
     protected override async Task OnInitializedAsync()
     {
         var budgets = await FinanceService.GetBudgetsAsync();
-        UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 
         _items = budgets
             .Where(x => x.ConstructionSiteId == null)

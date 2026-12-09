@@ -93,7 +93,6 @@ else
         try
         {
             var budget = await FinanceService.GetBudgetAsync(Id);
-            UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 
             _model.Name = budget.Name;
             _model.Description = budget.Description;

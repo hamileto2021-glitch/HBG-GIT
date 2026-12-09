@@ -115,7 +115,6 @@
     protected override async Task OnInitializedAsync()
     {
         var costCode = await FinanceService.GetCostCodeAsync(Id);
-        UiNotifications.Show("Cost code updated successfully.", UiNotificationType.Success);
 
         if (costCode is null)
         {

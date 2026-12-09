@@ -302,12 +302,11 @@ _payment = await FinanceService.GetPaymentAsync(Id);
     private async Task PrintReceipt()
     {
         var pdf = await FinanceService.DownloadPaymentReceiptPdfAsync(Id);
-        UiNotifications.Show("Payment updated successfully.", UiNotificationType.Success);
-
         await JS.InvokeVoidAsync(
             "downloadPdf",
             $"Receipt-{_payment?.PaymentNumber ?? "Receipt"}.pdf",
             Convert.ToBase64String(pdf));
+        UiNotifications.Show("Payment receipt downloaded successfully.", UiNotificationType.Success);
     }
 
     private void Back()

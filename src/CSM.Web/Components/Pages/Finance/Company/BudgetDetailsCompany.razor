@@ -379,12 +379,10 @@ else
             _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
 _budget =
                 await FinanceService.GetBudgetAsync(Id);
-                UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
 
             _budgetLines =
                 await FinanceService.GetBudgetLinesAsync(Id);
-                UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
-        }
+            }
         catch (Exception ex)
         {
             _error = ex.Message;
@@ -410,8 +408,7 @@ _budget =
 
             _budget =
                 await FinanceService.GetBudgetAsync(Id);
-                UiNotifications.Show("Budget updated successfully.", UiNotificationType.Success);
-        }
+            }
         catch (Exception ex)
         {
             _error = ex.Message;
@@ -430,8 +427,7 @@ _budget =
 
             _budgetLines =
                 await FinanceService.GetBudgetLinesAsync(Id);
-                UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
-        }
+            }
         catch (Exception ex)
         {
             _error = ex.Message;

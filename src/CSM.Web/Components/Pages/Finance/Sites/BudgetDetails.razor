@@ -400,7 +400,7 @@ var permissions = await AuthService.GetPermissionsAsync();
 
             _budgetLines =
                 await FinanceService.GetBudgetLinesAsync(Id);
-                UiNotifications.Show("Budget line updated successfully.", UiNotificationType.Success);
+
         }
         catch (Exception ex)
         {

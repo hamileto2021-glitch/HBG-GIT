@@ -16,6 +16,11 @@ public sealed class ApiErrorNotificationHandler(
         if (response.IsSuccessStatusCode)
             return response;
 
+        // Unauthorized responses are handled by the authentication flow.
+        // Avoid generating a toast for every protected API request.
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            return response;
+
         var content = response.Content;
         var bytes = await content.ReadAsByteArrayAsync(cancellationToken);
 
