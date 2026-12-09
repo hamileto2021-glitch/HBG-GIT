@@ -164,7 +164,9 @@
                 .ToHashSet();
 
             equipment = (await EquipmentService.GetEquipmentAsync())
-                .Where(x => equipmentIds.Contains(x.Id))
+                .Where(x =>
+                    equipmentIds.Contains(x.Id) &&
+                    x.OwnershipType == "Rented")
                 .OrderBy(x => x.EquipmentCode)
                 .ToList();
         }
