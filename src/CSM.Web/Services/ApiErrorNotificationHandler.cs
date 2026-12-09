@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace CSM.Web.Services;
 
 public sealed class ApiErrorNotificationHandler(
-    UiNotificationService notifications) : DelegatingHandler
+    UiNotificationService notifications,
+    SessionRedirectState sessionRedirect) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
@@ -16,10 +17,25 @@ public sealed class ApiErrorNotificationHandler(
         if (response.IsSuccessStatusCode)
             return response;
 
-        // Unauthorized responses are handled by the authentication flow.
-        // Avoid generating a toast for every protected API request.
+        // Login failures must remain on the login page.
         if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            var isLoginRequest =
+                request.RequestUri?.AbsolutePath.EndsWith(
+                    "/auth/login",
+                    StringComparison.OrdinalIgnoreCase) == true;
+
+            var hasBearerToken =
+                string.Equals(
+                    request.Headers.Authorization?.Scheme,
+                    "Bearer",
+                    StringComparison.OrdinalIgnoreCase);
+
+            if (!isLoginRequest && hasBearerToken)
+                await sessionRedirect.RedirectToLoginAsync();
+
             return response;
+        }
 
         var content = response.Content;
         var bytes = await content.ReadAsByteArrayAsync(cancellationToken);

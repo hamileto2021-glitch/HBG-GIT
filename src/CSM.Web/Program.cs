@@ -94,6 +94,7 @@ builder.Services.AddHttpClient("CSM.Api", client =>
 builder.Services.AddScoped<IHttpClientFactory, CircuitScopedHttpClientFactory>();
 
 builder.Services.AddScoped<UiNotificationService>();
+builder.Services.AddScoped<SessionRedirectState>();
 builder.Services.AddScoped<UserPreferencesService>();
 builder.Services.AddScoped<UserSessionsService>();
 builder.Services.AddScoped<LoginHistoryService>();

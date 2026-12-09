@@ -6,11 +6,12 @@ namespace CSM.Web.Services;
 public sealed class CircuitScopedHttpClientFactory(
     IHttpMessageHandlerFactory handlerFactory,
     IOptionsMonitor<HttpClientFactoryOptions> options,
-    UiNotificationService notifications) : IHttpClientFactory
+    UiNotificationService notifications,
+    SessionRedirectState sessionRedirect) : IHttpClientFactory
 {
     public HttpClient CreateClient(string name)
     {
-        var handler = new ApiErrorNotificationHandler(notifications)
+        var handler = new ApiErrorNotificationHandler(notifications, sessionRedirect)
         {
             InnerHandler = handlerFactory.CreateHandler(name)
         };
