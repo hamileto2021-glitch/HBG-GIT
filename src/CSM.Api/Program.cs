@@ -27,6 +27,7 @@ builder.Services
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<NotificationHelper>();
 builder.Services.AddScoped<EquipmentFuelLogService>();
+builder.Services.AddScoped<EquipmentRentalCostService>();
 builder.Services.AddScoped<EquipmentHourLogService>();
 builder.Services.AddScoped<EquipmentUtilizationService>();
 builder.Services.AddScoped<ComplianceDashboardService>();

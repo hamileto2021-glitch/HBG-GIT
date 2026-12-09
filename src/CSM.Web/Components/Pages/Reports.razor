@@ -386,7 +386,9 @@
                         <strong>Expenses</strong> @Money(Summary.TotalExpenses) =
                         expense records @Money(Summary.ExpenseRecords) +
                         paid payroll @Money(Summary.PayrollPaid) +
-                        petty cash out @Money(Summary.PettyCashOut)
+                        petty cash out @Money(Summary.PettyCashOut).
+                        Equipment fuel, maintenance, rental costs and purchase order payments
+                        are reported separately and are not included in Expenses.
                     </div>
 
                     <h6 class="fw-bold mb-1">2. Invoices</h6>
@@ -416,6 +418,21 @@
                         @Tile("Purchase Order Payments",
                             Money(Summary.PurchaseOrderPayments),
                             hint: "Completed outgoing payments linked to purchase orders",
+                            col: "col-md-6 col-xl-4")
+
+                        @Tile("Equipment Fuel Costs",
+                            Money(Summary.FuelCosts),
+                            hint: "Fuel recorded in the Equipment module (ETB)",
+                            col: "col-md-6 col-xl-4")
+
+                        @Tile("Equipment Maintenance Costs",
+                            Money(Summary.EquipmentMaintenanceCosts),
+                            hint: "Completed ETB maintenance records",
+                            col: "col-md-6 col-xl-4")
+
+                        @Tile("Equipment Rental Costs",
+                            Money(Summary.RentalCosts),
+                            hint: "Equipment rental records (ETB)",
                             col: "col-md-6 col-xl-4")
 
                     </div>
@@ -467,6 +484,10 @@
                         <ul class="small mt-2 mb-0">
                             <li><strong>Budget</strong>: approved, active and closed budgets.</li>
                             <li><strong>Expenses</strong> = approved and paid expense records (including tax) + paid payroll + petty cash out. Payments on vendor bills and other payments are not expenses. Draft, submitted, rejected and cancelled expenses, and pending payments, are not counted.</li>
+                            <li><strong>Equipment fuel costs</strong>: fuel log totals from the Equipment module, treated as ETB and shown separately.</li>
+                            <li><strong>Equipment maintenance costs</strong>: ETB maintenance costs for completed work, attributed to a site only when one site assignment matches the completion date; otherwise shown at company level.</li>
+                            <li><strong>Equipment rental costs</strong>: recorded ETB rental costs, attributed to their selected construction site and shown separately from Expenses.</li>
+                            <li><strong>Purchase order payments</strong>: completed outgoing payments linked to purchase orders, shown separately and not included in Expenses.</li>
                             <li><strong>Paid payroll</strong>: completed payments linked to a payroll record, or the net pay of payroll that was marked as paid with no payment. Each payroll record is counted once. A payment with its own site keeps it; otherwise the amount is split across the sites the employee was assigned to during the pay period, by days, and days with no assignment go to company level.</li>
                             <li><strong>Counted twice</strong>: payroll and petty cash are not linked to expense records, so a cost entered as an expense and also as payroll or petty cash is counted twice.</li>
                             <li><strong>Invoices</strong>: issued invoices only. For each one, the unpaid balance is its total minus the completed payments on it (never below zero); the balances are then added up.</li>
@@ -513,6 +534,9 @@
                                     <th class="text-end">Clients Owe</th>
                                     <th class="text-end">We Owe</th>
                                     <th class="text-end">PO Payments</th>
+                                    <th class="text-end">Fuel Costs</th>
+                                    <th class="text-end">Maintenance Costs</th>
+                                    <th class="text-end">Rental Costs</th>
                                     <th class="text-end">Petty Cash</th>
                                 </tr>
                             </thead>
@@ -1123,6 +1147,9 @@
         decimal Receivables,
         decimal Payables,
         decimal PurchaseOrderPayments,
+        decimal FuelCosts,
+        decimal EquipmentMaintenanceCosts,
+        decimal RentalCosts,
         decimal PettyBalance);
 
     private static Row ToRow(string name, string code, FinancialSummaryResponse f)
@@ -1135,6 +1162,9 @@
             f.OutstandingReceivables,
             f.OutstandingPayables,
             f.PurchaseOrderPayments,
+            f.FuelCosts,
+            f.EquipmentMaintenanceCosts,
+            f.RentalCosts,
             f.PettyCashBalance);
 
     private Row TotalRow
@@ -1190,13 +1220,18 @@
                 Gap(r => r.Receivables),
                 Gap(r => r.Payables),
                 Gap(r => r.PurchaseOrderPayments),
+                Gap(r => r.FuelCosts),
+                Gap(r => r.EquipmentMaintenanceCosts),
+                Gap(r => r.RentalCosts),
                 Gap(r => r.PettyBalance));
 
             var isEmpty = new[]
                 {
                     other.Budget, other.Expenses, other.Invoiced,
                     other.Receivables, other.Payables,
-                    other.PurchaseOrderPayments, other.PettyBalance
+                    other.PurchaseOrderPayments, other.FuelCosts,
+                    other.EquipmentMaintenanceCosts, other.RentalCosts,
+                    other.PettyBalance
                 }
                 .All(v => Math.Abs(v) < 0.005m);
 
@@ -1317,6 +1352,9 @@
             <td class="text-end">@Money(r.Receivables)</td>
             <td class="text-end">@Money(r.Payables)</td>
             <td class="text-end">@Money(r.PurchaseOrderPayments)</td>
+            <td class="text-end">@Money(r.FuelCosts)</td>
+            <td class="text-end">@Money(r.EquipmentMaintenanceCosts)</td>
+            <td class="text-end">@Money(r.RentalCosts)</td>
             <td class="text-end">@Money(r.PettyBalance)</td>
         </tr>;
     }

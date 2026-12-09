@@ -111,6 +111,7 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<EquipmentMaintenance> EquipmentMaintenanceRecords => Set<EquipmentMaintenance>();
     public DbSet<EquipmentDowntime> EquipmentDowntimeRecords => Set<EquipmentDowntime>();
     public DbSet<EquipmentFuelLog> EquipmentFuelLogs => Set<EquipmentFuelLog>();
+    public DbSet<EquipmentRentalCost> EquipmentRentalCosts => Set<EquipmentRentalCost>();
     public DbSet<EquipmentHourLog> EquipmentHourLogs => Set<EquipmentHourLog>();
     public DbSet<EquipmentTimesheet> EquipmentTimesheets => Set<EquipmentTimesheet>();
 
@@ -165,6 +166,8 @@ public DbSet<RoleGranularPermission> RoleGranularPermissions { get; set; }
             .HasQueryFilter(x => !x.IsDeleted && !x.ConstructionSite.IsDeleted);
 
         modelBuilder.Entity<EquipmentFuelLog>()
+            .HasQueryFilter(x => !x.IsDeleted && !x.Equipment.IsDeleted);
+        modelBuilder.Entity<EquipmentRentalCost>()
             .HasQueryFilter(x => !x.IsDeleted && !x.Equipment.IsDeleted);
         modelBuilder.Entity<EquipmentHourLog>()
             .HasQueryFilter(x => !x.IsDeleted && !x.Equipment.IsDeleted);
@@ -281,6 +284,41 @@ public DbSet<RoleGranularPermission> RoleGranularPermissions { get; set; }
             {
                 entity.Property(x => x.Requirement)
                     .HasMaxLength(500);
+            });
+
+            modelBuilder.Entity<EquipmentRentalCost>(builder =>
+            {
+                builder.HasKey(x => x.Id);
+
+                builder.Property(x => x.SiteName)
+                    .HasMaxLength(200);
+
+                builder.Property(x => x.RentalRateUnit)
+                    .HasMaxLength(30);
+
+                builder.Property(x => x.CurrencyCode)
+                    .HasMaxLength(3)
+                    .HasDefaultValue("ETB");
+
+                builder.Property(x => x.RentalRate)
+                    .HasPrecision(18, 2);
+
+                builder.Property(x => x.TotalCost)
+                    .HasPrecision(18, 2);
+
+                builder.Property(x => x.SupplierName)
+                    .HasMaxLength(200);
+
+                builder.Property(x => x.InvoiceNumber)
+                    .HasMaxLength(100);
+
+                builder.Property(x => x.Remarks)
+                    .HasMaxLength(500);
+
+                builder.HasOne(x => x.Equipment)
+                    .WithMany()
+                    .HasForeignKey(x => x.EquipmentId)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
             modelBuilder.Entity<EquipmentFuelLog>(builder =>

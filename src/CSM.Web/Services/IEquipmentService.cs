@@ -82,4 +82,17 @@ public interface IEquipmentService
         Task UpdateTimesheetAsync(
             Guid id,
             CreateEquipmentTimesheetRequest request);
+
+    Task<List<EquipmentRentalCostResponse>> GetRentalCostsAsync(
+        Guid? equipmentId = null);
+
+    Task<Guid> CreateRentalCostAsync(
+        CreateEquipmentRentalCostRequest request);
+
+    Task<EquipmentRentalCostResponse?> GetRentalCostByIdAsync(
+        Guid rentalCostId);
+
+    Task UpdateRentalCostAsync(
+        Guid rentalCostId,
+        UpdateEquipmentRentalCostRequest request);
 }

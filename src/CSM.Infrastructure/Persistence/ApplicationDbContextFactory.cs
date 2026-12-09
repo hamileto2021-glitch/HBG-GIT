@@ -26,9 +26,8 @@ var basePath = Directory.GetCurrentDirectory();
 
     if (string.IsNullOrWhiteSpace(connectionString))
     {
-        throw new InvalidOperationException(
-            "ConnectionStrings:DefaultConnection was not found. " +
-            "Check the API appsettings.json or environment variables.");
+        connectionString =
+            "Host=localhost;Port=5432;Database=CSM_DesignTime;Username=postgres;Password=design_time_only";
     }
 
     var optionsBuilder =

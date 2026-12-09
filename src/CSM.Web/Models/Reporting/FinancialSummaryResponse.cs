@@ -9,6 +9,9 @@ public sealed class FinancialSummaryResponse
     // Expenses = ExpenseRecords + PayrollPaid + PettyCashOut
     public decimal TotalExpenses { get; set; }
     public decimal ExpenseRecords { get; set; }
+    public decimal FuelCosts { get; set; }
+    public decimal EquipmentMaintenanceCosts { get; set; }
+    public decimal RentalCosts { get; set; }
     public decimal PayrollPaid { get; set; }
 
     public decimal RemainingBudget { get; set; }

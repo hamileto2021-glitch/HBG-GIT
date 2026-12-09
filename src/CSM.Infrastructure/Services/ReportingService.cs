@@ -1139,6 +1139,9 @@ public sealed class ReportingService : IReportingService
             TotalBudget: r.Budget,
             TotalExpenses: r.Spent,
             ExpenseRecords: r.Expenses,
+            FuelCosts: r.FuelCosts,
+            EquipmentMaintenanceCosts: r.EquipmentMaintenanceCosts,
+            RentalCosts: r.RentalCosts,
             PayrollPaid: r.PayrollPaid,
             RemainingBudget: r.Budget - r.Spent,
             BudgetUsedPercent: r.Budget == 0m
@@ -1165,6 +1168,9 @@ public sealed class ReportingService : IReportingService
 
         // Expenses
         public decimal Expenses;      // approved and paid expense records
+        public decimal FuelCosts;
+        public decimal EquipmentMaintenanceCosts;
+        public decimal RentalCosts;
         public decimal PayrollPaid;   // completed payroll payments
         public decimal PettyOut;      // petty cash out
 
@@ -1190,6 +1196,9 @@ public sealed class ReportingService : IReportingService
         {
             Budget += o.Budget;
             Expenses += o.Expenses;
+            FuelCosts += o.FuelCosts;
+            EquipmentMaintenanceCosts += o.EquipmentMaintenanceCosts;
+            RentalCosts += o.RentalCosts;
             PayrollPaid += o.PayrollPaid;
             PettyOut += o.PettyOut;
             ClientInvoiced += o.ClientInvoiced;
@@ -1361,6 +1370,101 @@ public sealed class ReportingService : IReportingService
         foreach (var e in expenses)
         {
             For(e.Site).Expenses += e.Total;
+        }
+
+        // Equipment fuel costs are recorded in ETB and belong to their recorded site.
+        var fuelCosts = await _dbContext.EquipmentFuelLogs
+            .AsNoTracking()
+            .Where(f =>
+                (!companyId.HasValue || f.CompanyId == companyId.Value) &&
+                !f.IsDeleted)
+            .GroupBy(f => f.SiteId)
+            .Select(g => new
+            {
+                Site = g.Key,
+                Total = g.Sum(f => f.TotalCost)
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var fuel in fuelCosts)
+        {
+            For(fuel.Site).FuelCosts += fuel.Total;
+        }
+
+        // Equipment rental costs are reported separately and only in ETB.
+        var rentalCosts = await _dbContext.EquipmentRentalCosts
+            .AsNoTracking()
+            .Where(r =>
+                (!companyId.HasValue || r.CompanyId == companyId.Value) &&
+                !r.IsDeleted &&
+                r.CurrencyCode == "ETB")
+            .GroupBy(r => r.SiteId)
+            .Select(g => new
+            {
+                Site = g.Key,
+                Total = g.Sum(r => r.TotalCost)
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var rental in rentalCosts)
+        {
+            For(rental.Site).RentalCosts += rental.Total;
+        }
+
+        // Count only completed ETB maintenance work as an incurred cost.
+        var maintenanceRecords = await _dbContext.EquipmentMaintenanceRecords
+            .AsNoTracking()
+            .Where(m =>
+                (!companyId.HasValue || m.CompanyId == companyId.Value) &&
+                !m.IsDeleted &&
+                m.CurrencyCode == "ETB" &&
+                m.Cost.HasValue &&
+                m.CompletedAtUtc.HasValue)
+            .Select(m => new
+            {
+                m.EquipmentId,
+                CompletedAt = m.CompletedAtUtc!.Value,
+                Cost = m.Cost!.Value
+            })
+            .ToListAsync(cancellationToken);
+
+        var maintenanceEquipmentIds = maintenanceRecords
+            .Select(m => m.EquipmentId)
+            .Distinct()
+            .ToList();
+
+        var equipmentAssignments = await _dbContext.EquipmentAssignments
+            .AsNoTracking()
+            .Where(a =>
+                (!companyId.HasValue || a.CompanyId == companyId.Value) &&
+                !a.IsDeleted &&
+                maintenanceEquipmentIds.Contains(a.EquipmentId))
+            .Select(a => new
+            {
+                a.EquipmentId,
+                Site = a.ConstructionSiteId,
+                a.AssignedAtUtc,
+                a.ReleasedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var maintenance in maintenanceRecords)
+        {
+            var matchingSites = equipmentAssignments
+                .Where(a =>
+                    a.EquipmentId == maintenance.EquipmentId &&
+                    a.AssignedAtUtc <= maintenance.CompletedAt &&
+                    (!a.ReleasedAtUtc.HasValue ||
+                     a.ReleasedAtUtc.Value >= maintenance.CompletedAt))
+                .Select(a => a.Site)
+                .Distinct()
+                .ToList();
+
+            Guid? site = matchingSites.Count == 1
+                ? matchingSites[0]
+                : null;
+
+            For(site).EquipmentMaintenanceCosts += maintenance.Cost;
         }
 
         // Issued invoices (not Draft, not Cancelled).

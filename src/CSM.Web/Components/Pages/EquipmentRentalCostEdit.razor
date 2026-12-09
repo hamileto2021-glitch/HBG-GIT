@@ -1,0 +1,211 @@
+@page "/equipment/rental/edit/{SiteId:guid}/{RentalCostId:guid}"
+@rendermode InteractiveServer
+
+@using CSM.Web.Models.Equipment
+@using CSM.Web.Services
+
+@inject IEquipmentService EquipmentService
+@inject IAuthService AuthService
+@inject IProjectService ProjectService
+@inject NavigationManager Navigation
+@inject CSM.Web.Services.UiNotificationService UiNotifications
+
+<PageTitle>Edit Equipment Rental Cost</PageTitle>
+
+<div class="container py-4">
+    <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+        <a class="btn btn-outline-secondary" href="@($"/equipment/rental/site/{SiteId}")">← Back</a>
+        <div>
+            <h2 class="mb-0">Edit Equipment Rental Cost</h2>
+            @if (!string.IsNullOrWhiteSpace(siteName))
+            {
+                <small class="text-muted">@siteName</small>
+            }
+        </div>
+    </div>
+
+    @if (loading)
+    {
+        <div class="text-center py-5"><div class="spinner-border"></div></div>
+    }
+    else if (!_canManage)
+    {
+        <div class="alert alert-warning">You do not have permission to edit equipment rental costs.</div>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(errorMessage))
+        {
+            <div class="alert alert-danger">@errorMessage</div>
+        }
+
+        @if (_loadedSuccessfully)
+        {
+            <EditForm Model="request" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="card shadow-sm">
+                    <div class="card-body">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Equipment</label>
+                                <input class="form-control" value="@equipmentLabel" readonly />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label">Rental Start Date</label>
+                                <InputDate class="form-control" @bind-Value="request.RentalStartDate" />
+                            </div>
+
+                            <div class="col-md-3">
+                                <label class="form-label">Rental End Date</label>
+                                <InputDate class="form-control" @bind-Value="request.RentalEndDate" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">Rental Rate</label>
+                                <InputNumber class="form-control" @bind-Value="request.RentalRate" />
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">Rate Unit</label>
+                                <InputSelect class="form-select" @bind-Value="request.RentalRateUnit">
+                                    <option value="Hour">Per Hour</option>
+                                    <option value="Day">Per Day</option>
+                                    <option value="Week">Per Week</option>
+                                    <option value="Month">Per Month</option>
+                                    <option value="Project">Per Project</option>
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label">Total Rental Cost (ETB)</label>
+                                <InputNumber class="form-control" @bind-Value="request.TotalCost" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Supplier</label>
+                                <InputText class="form-control" @bind-Value="request.SupplierName" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Invoice Number</label>
+                                <InputText class="form-control" @bind-Value="request.InvoiceNumber" />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Remarks</label>
+                                <InputTextArea class="form-control" rows="3" @bind-Value="request.Remarks" />
+                            </div>
+                        </div>
+
+                        <hr />
+
+                        <div class="d-flex justify-content-end gap-2">
+                            <a class="btn btn-outline-secondary" href="@($"/equipment/rental/site/{SiteId}")">Cancel</a>
+                            <button class="btn btn-primary" type="submit" disabled="@saving">
+                                @(saving ? "Updating..." : "Update Rental Cost")
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </EditForm>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public Guid SiteId { get; set; }
+    [Parameter] public Guid RentalCostId { get; set; }
+
+    private bool loading = true;
+    private bool saving;
+    private bool _canManage;
+    private bool _loadedSuccessfully;
+    private string? errorMessage;
+    private string siteName = "";
+    private string equipmentLabel = "";
+
+    private UpdateEquipmentRentalCostRequest request = new();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+
+        try
+        {
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canManage = permissions.Contains("Equipment_Manage");
+
+            if (!_canManage) return;
+
+            var sites = await ProjectService.GetSitesAsync();
+            siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name ?? "";
+
+            var cost = await EquipmentService.GetRentalCostByIdAsync(RentalCostId);
+
+            if (cost is null || cost.SiteId != SiteId)
+            {
+                errorMessage = "Rental cost record was not found for this site.";
+                return;
+            }
+
+            equipmentLabel = $"{cost.EquipmentCode} - {cost.EquipmentName}";
+
+            request = new UpdateEquipmentRentalCostRequest
+            {
+                RentalStartDate = cost.RentalStartDate,
+                RentalEndDate = cost.RentalEndDate,
+                RentalRate = cost.RentalRate,
+                RentalRateUnit = cost.RentalRateUnit,
+                TotalCost = cost.TotalCost,
+                CurrencyCode = cost.CurrencyCode,
+                SupplierName = cost.SupplierName,
+                InvoiceNumber = cost.InvoiceNumber,
+                Remarks = cost.Remarks
+            };
+
+            _loadedSuccessfully = true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            loading = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (saving || !_canManage || !_loadedSuccessfully) return;
+
+        saving = true;
+        errorMessage = null;
+
+        try
+        {
+            request.CurrencyCode = "ETB";
+
+            await EquipmentService.UpdateRentalCostAsync(RentalCostId, request);
+
+            UiNotifications.Show(
+                "Equipment rental cost updated successfully.",
+                CSM.Web.Services.UiNotificationType.Success);
+
+            await Task.Delay(TimeSpan.FromMilliseconds(2500));
+            Navigation.NavigateTo($"/equipment/rental/site/{SiteId}");
+        }
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+        }
+        finally
+        {
+            saving = false;
+        }
+    }
+}

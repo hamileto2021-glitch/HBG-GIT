@@ -467,6 +467,83 @@ public class EquipmentService : IEquipmentService
                 throw new Exception(body);
         }
 
+        public async Task<List<CSM.Web.Models.Equipment.EquipmentRentalCostResponse>> GetRentalCostsAsync(
+            Guid? equipmentId = null)
+        {
+            var client = await GetClientAsync();
+
+            var url = "equipmentrentalcosts";
+
+            if (equipmentId.HasValue)
+                url += $"?equipmentId={equipmentId.Value}";
+
+            var response = await client.GetAsync(url);
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception(body);
+
+            return System.Text.Json.JsonSerializer.Deserialize<
+                List<CSM.Web.Models.Equipment.EquipmentRentalCostResponse>>(
+                    body,
+                    new System.Text.Json.JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    }) ?? [];
+        }
+
+        public async Task<Guid> CreateRentalCostAsync(
+            CSM.Web.Models.Equipment.CreateEquipmentRentalCostRequest request)
+        {
+            var client = await GetClientAsync();
+
+            var response = await client.PostAsJsonAsync(
+                "equipmentrentalcosts",
+                request);
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception(body);
+
+            var created =
+                System.Text.Json.JsonSerializer.Deserialize<
+                    CSM.Web.Models.Equipment.EquipmentRentalCostResponse>(
+                        body,
+                        new System.Text.Json.JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        });
+
+            return created!.Id;
+        }
+
+        public async Task<CSM.Web.Models.Equipment.EquipmentRentalCostResponse?> GetRentalCostByIdAsync(
+            Guid rentalCostId)
+        {
+            var client = await GetClientAsync();
+
+            return await client.GetFromJsonAsync<
+                CSM.Web.Models.Equipment.EquipmentRentalCostResponse>(
+                    $"equipmentrentalcosts/{rentalCostId}");
+        }
+
+        public async Task UpdateRentalCostAsync(
+            Guid rentalCostId,
+            CSM.Web.Models.Equipment.UpdateEquipmentRentalCostRequest request)
+        {
+            var client = await GetClientAsync();
+
+            var response = await client.PutAsJsonAsync(
+                $"equipmentrentalcosts/{rentalCostId}",
+                request);
+
+            var body = await response.Content.ReadAsStringAsync();
+
+            if (!response.IsSuccessStatusCode)
+                throw new Exception(body);
+        }
+
         public async Task<List<EquipmentHourLogResponse>> GetHourLogsAsync(
             Guid? equipmentId = null)
         {
