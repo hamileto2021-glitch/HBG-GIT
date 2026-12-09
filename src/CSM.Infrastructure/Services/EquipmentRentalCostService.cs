@@ -130,6 +130,14 @@ public sealed class EquipmentRentalCostService
             throw new EquipmentManagementException(
                 "You are not assigned to this site's equipment scope.");
 
+        await EnsureNoOverlappingRentalAsync(
+            equipment.Id,
+            companyId,
+            NormalizeUtc(request.RentalStartDate),
+            NormalizeUtc(request.RentalEndDate),
+            null,
+            cancellationToken);
+
         var entity = new EquipmentRentalCost
         {
             CompanyId = companyId,
@@ -200,7 +208,18 @@ public sealed class EquipmentRentalCostService
             throw new EquipmentManagementException(
                 "You are not assigned to this site's equipment scope.");
 
-        record.RentalStartDate = NormalizeUtc(request.RentalStartDate);
+        var rentalStartDate = NormalizeUtc(request.RentalStartDate);
+        var rentalEndDate = NormalizeUtc(request.RentalEndDate);
+
+        await EnsureNoOverlappingRentalAsync(
+            record.EquipmentId,
+            record.CompanyId,
+            rentalStartDate,
+            rentalEndDate,
+            record.Id,
+            cancellationToken);
+
+        record.RentalStartDate = rentalStartDate;
         record.RentalEndDate = NormalizeUtc(request.RentalEndDate);
         record.RentalRate = request.RentalRate;
         record.RentalRateUnit = request.RentalRateUnit.Trim();
@@ -271,6 +290,29 @@ public sealed class EquipmentRentalCostService
                 cancellationToken)
             ?? throw new EquipmentManagementException(
                 "Current user was not found or is inactive.");
+    }
+
+    private async Task EnsureNoOverlappingRentalAsync(
+        Guid equipmentId,
+        Guid companyId,
+        DateTime rentalStartDate,
+        DateTime rentalEndDate,
+        Guid? excludedRentalCostId,
+        CancellationToken cancellationToken)
+    {
+        var hasOverlap = await _dbContext.EquipmentRentalCosts
+            .AnyAsync(x =>
+                x.CompanyId == companyId &&
+                x.EquipmentId == equipmentId &&
+                (!excludedRentalCostId.HasValue ||
+                 x.Id != excludedRentalCostId.Value) &&
+                x.RentalStartDate <= rentalEndDate &&
+                x.RentalEndDate >= rentalStartDate,
+                cancellationToken);
+
+        if (hasOverlap)
+            throw new EquipmentManagementException(
+                "This equipment already has a rental cost recorded for an overlapping period. Choose a different rental period.");
     }
 
     private static void ValidateDates(DateTime start, DateTime end)
