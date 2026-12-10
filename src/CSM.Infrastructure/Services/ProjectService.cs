@@ -251,14 +251,6 @@ if (!IsSuperAdmin(actor))
 
         project.Name = request.Name.Trim();
         project.Description = Clean(request.Description);
-
-        project.Status = Enum.Parse<ProjectStatus>(request.Status);
-
-        project.ProgressPercentage = Math.Clamp(
-            request.ProgressPercentage,
-            0m,
-            100m);
-
         project.PlannedStartDate = request.PlannedStartDate;
         project.PlannedEndDate = request.PlannedEndDate;
         project.ContractValue = request.ContractValue;
@@ -319,8 +311,6 @@ if (!IsSuperAdmin(actor))
             !project.ActualEndDate.HasValue)
         {
             project.ActualEndDate = today;
-
-            project.ProgressPercentage = 100m;
         }
 
         project.Status = request.Status;

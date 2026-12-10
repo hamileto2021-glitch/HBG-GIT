@@ -125,28 +125,22 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
                 cancellationToken)
             ?? throw new InvalidOperationException("Employee not found.");
 
-        if (employee.CompanyId != task.CompanyId)
-        {
-            throw new InvalidOperationException(
-                "The employee and WBS task must belong to the same company.");
-        }
-
-        if (employee.EmployeeScope == CSM.Domain.Enums.EmployeeScope.Site &&
-            !employee.SiteAssignments.Any(assignment =>
-                !assignment.IsDeleted &&
-                assignment.EndDate == null &&
-                assignment.ConstructionSiteId == task.Project.ConstructionSiteId))
-        {
-            throw new InvalidOperationException(
-                "The employee is not assigned to the WBS task's construction site.");
-        }
+        await ValidateAssignmentAsync(
+            employee,
+            task,
+            request.Role,
+            request.PlannedHours,
+            request.ActualHours,
+            request.AssignedDate,
+            null,
+            cancellationToken);
 
         var entity = new TaskResourceAssignment
         {
             CompanyId = task.CompanyId,
             WbsTaskId = request.WbsTaskId,
             EmployeeId = request.EmployeeId,
-            Role = request.Role,
+            Role = request.Role.Trim(),
             PlannedHours = request.PlannedHours,
             ActualHours = request.ActualHours,
             AssignedDate = request.AssignedDate,
@@ -185,6 +179,7 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
 
         var query = _context.TaskResourceAssignments
             .Include(x => x.Employee)
+            .ThenInclude(x => x.SiteAssignments)
             .Include(x => x.WbsTask)
             .ThenInclude(x => x.Project)
             .AsQueryable();
@@ -209,7 +204,17 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
             entity.WbsTask.Project,
             cancellationToken);
 
-        entity.Role = request.Role;
+        await ValidateAssignmentAsync(
+            entity.Employee,
+            entity.WbsTask,
+            request.Role,
+            request.PlannedHours,
+            request.ActualHours,
+            request.AssignedDate,
+            entity.Id,
+            cancellationToken);
+
+        entity.Role = request.Role.Trim();
         entity.PlannedHours = request.PlannedHours;
         entity.ActualHours = request.ActualHours;
         entity.AssignedDate = request.AssignedDate;
@@ -270,6 +275,81 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
 
         _context.TaskResourceAssignments.Remove(entity);
         await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task ValidateAssignmentAsync(
+        CSM.Domain.Entities.HRM.Employee employee,
+        WbsTask task,
+        string role,
+        decimal plannedHours,
+        decimal actualHours,
+        DateOnly assignedDate,
+        Guid? excludedAssignmentId,
+        CancellationToken cancellationToken)
+    {
+        if (employee.CompanyId != task.CompanyId)
+        {
+            throw new InvalidOperationException(
+                "The employee and WBS task must belong to the same company.");
+        }
+
+        if (employee.Status != CSM.Domain.Enums.EmployeeStatus.Active)
+        {
+            throw new InvalidOperationException(
+                "Only active employees can be assigned to a WBS task.");
+        }
+
+        if (string.IsNullOrWhiteSpace(role) || role.Trim().Length > 100)
+        {
+            throw new InvalidOperationException(
+                "Assignment role is required and must not exceed 100 characters.");
+        }
+
+        if (plannedHours < 0m || plannedHours > 9999m ||
+            actualHours < 0m || actualHours > 9999m)
+        {
+            throw new InvalidOperationException(
+                "Planned and actual hours must be between 0 and 9,999.");
+        }
+
+        if (assignedDate == default)
+        {
+            throw new InvalidOperationException(
+                "Assignment date is required.");
+        }
+
+        if (employee.EmployeeScope == CSM.Domain.Enums.EmployeeScope.Site &&
+            !employee.SiteAssignments.Any(assignment =>
+                !assignment.IsDeleted &&
+                assignment.ConstructionSiteId == task.Project.ConstructionSiteId &&
+                assignment.StartDate <= assignedDate &&
+                (!assignment.EndDate.HasValue ||
+                 assignment.EndDate.Value >= assignedDate)))
+        {
+            throw new InvalidOperationException(
+                "The employee must have an active site assignment covering the resource assignment date.");
+        }
+
+        var duplicateQuery = _context.TaskResourceAssignments
+            .IgnoreQueryFilters()
+            .Where(x =>
+                !x.IsDeleted &&
+                x.CompanyId == task.CompanyId &&
+                x.WbsTaskId == task.Id &&
+                x.EmployeeId == employee.Id &&
+                x.AssignedDate == assignedDate);
+
+        if (excludedAssignmentId.HasValue)
+        {
+            duplicateQuery = duplicateQuery.Where(
+                x => x.Id != excludedAssignmentId.Value);
+        }
+
+        if (await duplicateQuery.AnyAsync(cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "This employee is already assigned to the same WBS task on that date.");
+        }
     }
 
     private async Task<User> GetActorAsync(

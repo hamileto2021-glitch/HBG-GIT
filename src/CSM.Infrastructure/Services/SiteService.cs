@@ -99,22 +99,54 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsyn
     Guid currentUserId,
     CancellationToken cancellationToken = default)
 {
-    var actor = await GetActorAsync(currentUserId, cancellationToken);
+    var actor = await GetActorAsync(
+        currentUserId,
+        cancellationToken);
 
-    if (IsSuperAdmin(actor) || !HasRole(actor, AppRoles.SiteManager))
-        return await GetAllAsync(currentUserId, cancellationToken);
+    if (IsSuperAdmin(actor) ||
+        !HasRole(actor, AppRoles.SiteManager))
+    {
+        return await GetAllAsync(
+            currentUserId,
+            cancellationToken);
+    }
 
     EnsureSiteRole(actor);
 
     if (!actor.CompanyId.HasValue)
+    {
         throw new SiteManagementException(
             "Current user is not assigned to a company.",
             CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+    }
 
     var companyId = actor.CompanyId.Value;
-    var sites = await _dbContext.ConstructionSites
+
+    var assignedSiteIds = _dbContext.UserSiteAccesses
         .AsNoTracking()
-        .Where(site => site.CompanyId == companyId && site.IsActive && !site.IsDeleted)
+        .Where(access =>
+            access.UserId == currentUserId &&
+            access.CompanyId == companyId &&
+            access.IsActive)
+        .Select(access => access.SiteId);
+
+    var hasSiteAssignments = await assignedSiteIds
+        .AnyAsync(cancellationToken);
+
+    var query = _dbContext.ConstructionSites
+        .AsNoTracking()
+        .Where(site =>
+            site.CompanyId == companyId &&
+            site.IsActive &&
+            !site.IsDeleted);
+
+    if (hasSiteAssignments)
+    {
+        query = query.Where(
+            site => assignedSiteIds.Contains(site.Id));
+    }
+
+    var sites = await query
         .OrderBy(site => site.Name)
         .ToListAsync(cancellationToken);
 
@@ -417,48 +449,63 @@ public async Task<SiteResponse> GetByIdAsync(
     }
 
     public async Task<IReadOnlyCollection<SiteResponse>> GetAssignmentOptionsAsync(
-        Guid currentUserId,
-        CancellationToken cancellationToken = default)
+    Guid currentUserId,
+    CancellationToken cancellationToken = default)
+{
+    var actor = await GetActorAsync(
+        currentUserId,
+        cancellationToken);
+
+    if (!IsSuperAdmin(actor))
     {
-        var actor = await GetActorAsync(
-            currentUserId,
-            cancellationToken);
-
-        if (!IsSuperAdmin(actor))
+        if (!actor.CompanyId.HasValue)
         {
-            if (!actor.CompanyId.HasValue)
-            {
-                throw new SiteManagementException(
-                    "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-
-            if (!HasRole(actor, AppRoles.CompanyAdmin) &&
-                !HasRole(actor, AppRoles.HrOfficer) &&
-                !HasRole(actor, AppRoles.HROfficer))
-            {
-                throw new SiteManagementException(
-                    "You are not authorized to access site assignment options.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
+            throw new SiteManagementException(
+                "Current user is not assigned to a company.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
         }
 
-        var query = _dbContext.ConstructionSites
-            .AsNoTracking()
-            .Where(x => x.IsActive);
+        if (!HasRole(actor, AppRoles.CompanyAdmin) &&
+            !HasRole(actor, AppRoles.HrOfficer) &&
+            !HasRole(actor, AppRoles.HROfficer))
+        {
+            throw new SiteManagementException(
+                "You are not authorized to access site assignment options.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+    }
 
-        if (!IsSuperAdmin(actor))
+    var query = _dbContext.ConstructionSites
+        .AsNoTracking()
+        .Where(x => x.IsActive);
+
+    if (!IsSuperAdmin(actor))
+    {
+        var companyId = actor.CompanyId!.Value;
+
+        query = query.Where(x => x.CompanyId == companyId);
+
+        var assignedSiteIds = _dbContext.UserSiteAccesses
+            .AsNoTracking()
+            .Where(access =>
+                access.UserId == currentUserId &&
+                access.CompanyId == companyId &&
+                access.IsActive)
+            .Select(access => access.SiteId);
+
+        if (await assignedSiteIds.AnyAsync(cancellationToken))
         {
             query = query.Where(
-                x => x.CompanyId == actor.CompanyId!.Value);
+                site => assignedSiteIds.Contains(site.Id));
         }
-
-        var sites = await query
-            .OrderBy(x => x.Name)
-            .ToListAsync(cancellationToken);
-
-        return sites
-            .Select(Map)
-            .ToArray();
     }
+
+    var sites = await query
+        .OrderBy(x => x.Name)
+        .ToListAsync(cancellationToken);
+
+    return sites.Select(Map).ToArray();
+}
 
     private async Task<User> GetActorAsync(
         Guid userId,

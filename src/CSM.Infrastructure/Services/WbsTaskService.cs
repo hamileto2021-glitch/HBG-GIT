@@ -1,8 +1,13 @@
+using CSM.Domain.Enums;
+using CSM.Application.Common.Security;
 using System.Linq.Expressions;
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.WbsTasks;
 using CSM.Application.Projects.WbsTasks.Dtos;
+using CSM.Domain.Constants;
 using CSM.Domain.Entities.Projects;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -10,16 +15,26 @@ namespace CSM.Infrastructure.Services;
 public sealed class WbsTaskService : IWbsTaskService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public WbsTaskService(ApplicationDbContext context)
+    public WbsTaskService(
+        ApplicationDbContext context,
+        IPermissionEvaluator permissionEvaluator)
     {
         _context = context;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<WbsTaskResponse>> GetAllAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view WBS tasks.",
+            cancellationToken);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -28,7 +43,7 @@ public sealed class WbsTaskService : IWbsTaskService
         return await _context.WbsTasks
             .AsNoTracking()
             .Where(x =>
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(
                      x.Project.ConstructionSiteId)))
@@ -42,6 +57,12 @@ public sealed class WbsTaskService : IWbsTaskService
         Guid taskId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view WBS tasks.",
+            cancellationToken);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -51,7 +72,7 @@ public sealed class WbsTaskService : IWbsTaskService
             .AsNoTracking()
             .Where(x =>
                 x.Id == taskId &&
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(
                      x.Project.ConstructionSiteId)))
@@ -64,11 +85,17 @@ public sealed class WbsTaskService : IWbsTaskService
         CreateWbsTaskRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to create WBS tasks.",
+            cancellationToken);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
             cancellationToken);
-        await ProjectDataAccess.EnsureProjectAccessAsync(
+        var projectAccess = await ProjectDataAccess.GetProjectAccessAsync(
             _context,
             scope,
             request.ProjectId,
@@ -79,7 +106,7 @@ public sealed class WbsTaskService : IWbsTaskService
                 milestone =>
                     milestone.Id == request.MilestoneId &&
                     milestone.ProjectId == request.ProjectId &&
-                    milestone.CompanyId == scope.CompanyId,
+                    milestone.CompanyId == projectAccess.CompanyId,
                 cancellationToken))
         {
             throw new UnauthorizedAccessException(
@@ -90,7 +117,7 @@ public sealed class WbsTaskService : IWbsTaskService
             !await _context.Employees.AnyAsync(
                 employee =>
                     employee.Id == request.AssignedEmployeeId.Value &&
-                    employee.CompanyId == scope.CompanyId,
+                    employee.CompanyId == projectAccess.CompanyId,
                 cancellationToken))
         {
             throw new UnauthorizedAccessException(
@@ -99,7 +126,7 @@ public sealed class WbsTaskService : IWbsTaskService
 
         var task = new WbsTask
         {
-            CompanyId = scope.CompanyId,
+            CompanyId = projectAccess.CompanyId,
 
             ProjectId = request.ProjectId,
             MilestoneId = request.MilestoneId == Guid.Empty
@@ -128,6 +155,24 @@ public sealed class WbsTaskService : IWbsTaskService
         await _context.SaveChangesAsync(cancellationToken);
 
         return MapToResponse.Compile()(task);
+    }
+
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
+        {
+            throw new WbsTaskManagementException(
+                message,
+                ManagementErrorType.Forbidden);
+        }
     }
 
     private static readonly Expression<Func<WbsTask, WbsTaskResponse>>

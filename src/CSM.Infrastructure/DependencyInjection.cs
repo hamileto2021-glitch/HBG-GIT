@@ -283,6 +283,7 @@ public static class DependencyInjection
         services.AddScoped<IDailyProgressPhotoService, DailyProgressPhotoService>();
         services.AddScoped<IMilestoneService, MilestoneService>();
         services.AddScoped<IWorkTaskService, WorkTaskService>();
+        services.AddScoped<ProjectProgressRecalculator>();
         services.AddScoped<IShiftService, ShiftService>();
         services.AddScoped<IProjectDelayService, ProjectDelayService>();
         services.AddScoped<IDailyProgressTaskEntryService, DailyProgressTaskEntryService>();

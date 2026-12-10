@@ -38,6 +38,12 @@ public interface IWorkTaskService
         UpdateWorkTaskProgressRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<WorkTaskResponse> RecordDailyProgressAsync(
+        Guid currentUserId,
+        Guid taskId,
+        decimal progressPercentage,
+        CancellationToken cancellationToken = default);
+
     Task<WorkTaskResponse> AddDependencyAsync(
         Guid currentUserId,
         Guid taskId,

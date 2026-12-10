@@ -1,4 +1,5 @@
 using CSM.Application.Common.Exceptions;
+using CSM.Infrastructure.Security;
 using CSM.Application.Projects.Milestones;
 using CSM.Application.Projects.Milestones.Dtos;
 using CSM.Domain.Constants;
@@ -13,10 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class MilestoneService : IMilestoneService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public MilestoneService(ApplicationDbContext dbContext)
+    public MilestoneService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<MilestoneResponse>> GetAllAsync(
@@ -25,6 +30,15 @@ public sealed class MilestoneService : IMilestoneService
         Guid? projectPhaseId = null,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_View.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to view milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -69,6 +83,15 @@ public sealed class MilestoneService : IMilestoneService
         Guid milestoneId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_View.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to view milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -87,11 +110,19 @@ public sealed class MilestoneService : IMilestoneService
         CreateMilestoneRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to manage milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
         ValidateName(request.Name);
 
         var project = await GetProjectAsync(
@@ -109,23 +140,7 @@ public sealed class MilestoneService : IMilestoneService
                 cancellationToken);
         }
 
-        var milestoneNumber =
-            await GetNextMilestoneNumberAsync(
-                project.CompanyId,
-                cancellationToken);
-
-        var milestone = new Milestone
-        {
-            CompanyId = project.CompanyId,
-            MilestoneNumber = milestoneNumber,
-            ProjectId = project.Id,
-            ProjectPhaseId = request.ProjectPhaseId,
-            Name = request.Name.Trim(),
-            Description = Clean(request.Description),
-            PlannedDate = request.PlannedDate,
-            ActualDate = null,
-            Status = MilestoneStatus.Pending
-        };
+        Milestone milestone = null!;
 
         var executionStrategy =
             _dbContext.Database.CreateExecutionStrategy();
@@ -134,18 +149,36 @@ public sealed class MilestoneService : IMilestoneService
             async () =>
             {
                 await using var transaction =
-                    await _dbContext.Database
-                        .BeginTransactionAsync(
-                            System.Data.IsolationLevel.Serializable,
-                            cancellationToken);
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
+
+                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({project.CompanyId.ToString()}, 0))",
+                    cancellationToken);
+
+                var milestoneNumber =
+                    await GetNextMilestoneNumberAsync(
+                        project.CompanyId,
+                        cancellationToken);
+
+                milestone = new Milestone
+                {
+                    CompanyId = project.CompanyId,
+                    MilestoneNumber = milestoneNumber,
+                    ProjectId = project.Id,
+                    ProjectPhaseId = request.ProjectPhaseId,
+                    Name = request.Name.Trim(),
+                    Description = Clean(request.Description),
+                    PlannedDate = request.PlannedDate,
+                    ActualDate = null,
+                    Status = MilestoneStatus.Pending
+                };
 
                 _dbContext.Milestones.Add(milestone);
 
-                await _dbContext.SaveChangesAsync(
-                    cancellationToken);
-
-                await transaction.CommitAsync(
-                    cancellationToken);
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
             });
 
         return Map(milestone);
@@ -157,11 +190,19 @@ public sealed class MilestoneService : IMilestoneService
         UpdateMilestoneRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to manage milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
         ValidateName(request.Name);
 
         var milestone = await GetMilestoneAsync(
@@ -213,11 +254,19 @@ public sealed class MilestoneService : IMilestoneService
         Guid milestoneId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to manage milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
 
         var milestone = await GetMilestoneAsync(
             milestoneId,
@@ -250,11 +299,19 @@ public sealed class MilestoneService : IMilestoneService
         Guid milestoneId,
         CancellationToken cancellationToken = default)
     {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission.Projects_Manage.ToString(),
+                cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "You do not have permission to manage milestones.",
+                ManagementErrorType.Forbidden);
+        }
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
 
         var milestone = await GetMilestoneAsync(
             milestoneId,
@@ -410,36 +467,6 @@ public sealed class MilestoneService : IMilestoneService
         }
     }
 
-    private static void EnsureCanModify(User actor)
-    {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
-            return;
-        }
-
-        throw new MilestoneManagementException(
-            "You are not authorized to create or modify milestones.");
-    }
-
-    private static void EnsureProjectRole(User actor)
-    {
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
-        {
-            return;
-        }
-
-        throw new MilestoneManagementException(
-            "You are not authorized to access milestones.");
-    }
-
     private static void EnsureProjectCanBeModified(
         Project project)
     {
@@ -492,33 +519,25 @@ public sealed class MilestoneService : IMilestoneService
         Guid companyId,
         CancellationToken cancellationToken)
     {
-        var lastMilestoneNumber =
-            await _dbContext.Milestones
-                .Where(x => x.CompanyId == companyId)
-                .OrderByDescending(x => x.MilestoneNumber)
-                .Select(x => x.MilestoneNumber)
-                .FirstOrDefaultAsync(
-                    cancellationToken);
+        var existingNumbers = await _dbContext.Milestones
+            .IgnoreQueryFilters()
+            .Where(x => x.CompanyId == companyId)
+            .Select(x => x.MilestoneNumber)
+            .ToListAsync(cancellationToken);
 
-        var nextNumber = 1;
+        var highestNumber = 0;
 
-        if (!string.IsNullOrWhiteSpace(lastMilestoneNumber) &&
-            lastMilestoneNumber.StartsWith(
-                "MS-",
-                StringComparison.OrdinalIgnoreCase))
+        foreach (var value in existingNumbers)
         {
-            var numericPart =
-                lastMilestoneNumber.Substring(3);
-
-            if (int.TryParse(
-                    numericPart,
-                    out var currentNumber))
+            if (value.StartsWith("MS-", StringComparison.OrdinalIgnoreCase) &&
+                int.TryParse(value.Substring(3), out var number) &&
+                number > highestNumber)
             {
-                nextNumber = currentNumber + 1;
+                highestNumber = number;
             }
         }
 
-        return $"MS-{nextNumber:D6}";
+        return $"MS-{checked(highestNumber + 1):D6}";
     }
 
     private static MilestoneResponse Map(

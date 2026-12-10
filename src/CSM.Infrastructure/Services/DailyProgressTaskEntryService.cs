@@ -1,6 +1,8 @@
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.DailyProgressTaskEntries;
 using CSM.Application.Projects.DailyProgressTaskEntries.Dtos;
+using CSM.Application.Projects.Tasks;
+using CSM.Application.Projects.Tasks.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Entities.Identity;
@@ -15,13 +17,16 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 {
     private readonly ApplicationDbContext _db;
     private readonly IPermissionEvaluator _permissionEvaluator;
+    private readonly IWorkTaskService _workTaskService;
 
     public DailyProgressTaskEntryService(
         ApplicationDbContext db,
-        IPermissionEvaluator permissionEvaluator)
+        IPermissionEvaluator permissionEvaluator,
+        IWorkTaskService workTaskService)
     {
         _db = db;
         _permissionEvaluator = permissionEvaluator;
+        _workTaskService = workTaskService;
     }
 
     public async Task<DailyProgressTaskEntryResponse> CreateAsync(
@@ -31,7 +36,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsurePermissionAsync(
-            currentUserId, GranularPermission.Projects_Manage, cancellationToken);
+            currentUserId, GranularPermission.Projects_DailyProgress_Create, cancellationToken);
 
         var logQuery = _db.DailyProgressLogs
             .Include(x => x.Project)
@@ -75,6 +80,51 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 
         await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
 
+        if (request.ProgressPercentage < 0m ||
+            request.ProgressPercentage > 100m)
+        {
+            throw new DailyProgressLogManagementException(
+                "Progress percentage must be between 0 and 100.",
+                ManagementErrorType.Validation);
+        }
+
+        if (request.LabourCount < 0)
+        {
+            throw new DailyProgressLogManagementException(
+                "Labour count cannot be negative.",
+                ManagementErrorType.Validation);
+        }
+
+        if (request.EquipmentHours < 0m)
+        {
+            throw new DailyProgressLogManagementException(
+                "Equipment hours cannot be negative.",
+                ManagementErrorType.Validation);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.WorkCompleted))
+        {
+            throw new DailyProgressLogManagementException(
+                "Work completed is required.",
+                ManagementErrorType.Validation);
+        }
+
+        if (task.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled)
+        {
+            throw new DailyProgressLogManagementException(
+                $"A daily progress entry cannot change a {task.Status} task.",
+                ManagementErrorType.Conflict);
+        }
+
+        await using var transaction =
+            await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        await _workTaskService.RecordDailyProgressAsync(
+            currentUserId,
+            task.Id,
+            request.ProgressPercentage,
+            cancellationToken);
+
         var entry = new DailyProgressTaskEntry
         {
             CompanyId = log.CompanyId,
@@ -83,37 +133,14 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
             ProgressPercentage = request.ProgressPercentage,
             LabourCount = request.LabourCount,
             EquipmentHours = request.EquipmentHours,
-            WorkCompleted = request.WorkCompleted,
+            WorkCompleted = request.WorkCompleted.Trim(),
             Remarks = request.Remarks
         };
 
         _db.DailyProgressTaskEntries.Add(entry);
 
-        task.ProgressPercentage = request.ProgressPercentage;
-        task.Status = request.ProgressPercentage switch
-        {
-            0 => WorkTaskStatus.NotStarted,
-            100 => WorkTaskStatus.Completed,
-            _ => WorkTaskStatus.InProgress
-        };
-
-        var phase = task.ProjectPhase;
-
-        if (phase is not null)
-        {
-            phase.ProgressPercentage = phase.Tasks.Any()
-                ? phase.Tasks.Average(x => x.ProgressPercentage)
-                : 0;
-
-            phase.Status = phase.ProgressPercentage switch
-            {
-                0 => ProjectPhaseStatus.NotStarted,
-                100 => ProjectPhaseStatus.Completed,
-                _ => ProjectPhaseStatus.InProgress
-            };
-        }
-
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return new DailyProgressTaskEntryResponse(
             entry.Id,
@@ -135,7 +162,7 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsurePermissionAsync(
-            currentUserId, GranularPermission.Projects_Manage, cancellationToken);
+            currentUserId, GranularPermission.Projects_DailyProgress_Create, cancellationToken);
 
         var query = _db.DailyProgressTaskEntries
             .Include(x => x.DailyProgressLog)

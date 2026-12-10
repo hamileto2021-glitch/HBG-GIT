@@ -13,6 +13,7 @@ public interface IProjectService
     Task<bool> CreateProjectAsync(CreateProjectRequest request);
 
     Task<bool> UpdateProjectAsync(Guid projectId, UpdateProjectRequest request);
+    Task<bool> ChangeProjectStatusAsync(Guid projectId, string status);
 
     Task<List<WorkTask>> GetWorkTasksAsync(Guid projectId);
     Task<(bool Success, string Message)> CreateTaskAsync(CreateWorkTaskRequest request);
@@ -23,6 +24,9 @@ public interface IProjectService
 
     Task<List<ProjectMilestone>> GetProjectMilestonesAsync(Guid projectId);
     Task<bool> CreateProjectMilestoneAsync(CreateProjectMilestoneRequest request);
+    Task<bool> UpdateProjectMilestoneAsync(Guid milestoneId, UpdateProjectMilestoneRequest request);
+    Task<bool> CompleteProjectMilestoneAsync(Guid milestoneId);
+    Task<bool> ReopenProjectMilestoneAsync(Guid milestoneId);
 
     Task<List<SiteResponse>> GetStockTransferSitesAsync();
     Task<List<SiteResponse>> GetSitesAsync();

@@ -1,5 +1,7 @@
 using CSM.Application.Projects.ProjectDelays;
 using CSM.Application.Projects.ProjectDelays.Dtos;
+using CSM.Domain.Constants;
+using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +25,9 @@ public sealed class ProjectDelayService : IProjectDelayService
         Guid? siteId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanRead(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -32,7 +37,7 @@ public sealed class ProjectDelayService : IProjectDelayService
             .AsNoTracking()
             .Where(x =>
                 !x.IsDeleted &&
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(
                      x.Project.ConstructionSiteId)));
@@ -69,6 +74,9 @@ public sealed class ProjectDelayService : IProjectDelayService
         Guid delayId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanRead(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -79,7 +87,7 @@ public sealed class ProjectDelayService : IProjectDelayService
             .Where(x =>
                 x.Id == delayId &&
                 !x.IsDeleted &&
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(
                      x.Project.ConstructionSiteId)))
@@ -92,11 +100,14 @@ public sealed class ProjectDelayService : IProjectDelayService
         CreateProjectDelayRequest request,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanModify(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
             cancellationToken);
-        var siteId = await ProjectDataAccess.EnsureProjectAccessAsync(
+        var projectAccess = await ProjectDataAccess.GetProjectAccessAsync(
             _context,
             scope,
             request.ProjectId,
@@ -104,7 +115,7 @@ public sealed class ProjectDelayService : IProjectDelayService
 
         var delay = new ProjectDelay
         {
-            CompanyId = scope.CompanyId,
+            CompanyId = projectAccess.CompanyId,
             ProjectId = request.ProjectId,
             DelayDate = request.DelayDate.ToDateTime(TimeOnly.MinValue),
             Category = request.Category.ToString(),
@@ -118,7 +129,7 @@ public sealed class ProjectDelayService : IProjectDelayService
         _context.ProjectDelays.Add(delay);
         await _context.SaveChangesAsync(cancellationToken);
 
-        return Map(delay, siteId);
+        return Map(delay, projectAccess.SiteId);
     }
 
     public async Task<ProjectDelayResponse?> UpdateAsync(
@@ -127,6 +138,9 @@ public sealed class ProjectDelayService : IProjectDelayService
         UpdateProjectDelayRequest request,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanModify(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -137,7 +151,7 @@ public sealed class ProjectDelayService : IProjectDelayService
             .FirstOrDefaultAsync(
                 x => x.Id == delayId &&
                      !x.IsDeleted &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      (scope.CanAccessAllSites ||
                       scope.AccessibleSiteIds.Contains(
                           x.Project.ConstructionSiteId)),
@@ -167,6 +181,9 @@ public sealed class ProjectDelayService : IProjectDelayService
         Guid delayId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanModify(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -176,7 +193,7 @@ public sealed class ProjectDelayService : IProjectDelayService
             .FirstOrDefaultAsync(
                 x => x.Id == delayId &&
                      !x.IsDeleted &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      (scope.CanAccessAllSites ||
                       scope.AccessibleSiteIds.Contains(
                           x.Project.ConstructionSiteId)),
@@ -189,6 +206,57 @@ public sealed class ProjectDelayService : IProjectDelayService
         await _context.SaveChangesAsync(cancellationToken);
 
         return true;
+    }
+
+    private async Task<User> GetActorAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        return await _context.Users
+            .IgnoreQueryFilters()
+            .Include(x => x.UserRoles.Where(
+                role => !role.IsDeleted && !role.Role.IsDeleted))
+            .ThenInclude(x => x.Role)
+            .SingleOrDefaultAsync(
+                x => x.Id == userId && x.IsActive && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new UnauthorizedAccessException(
+                "Current user was not found or is inactive.");
+    }
+
+    private static bool HasRole(User user, string roleName)
+    {
+        return user.UserRoles.Any(x =>
+            !x.IsDeleted &&
+            !x.Role.IsDeleted &&
+            string.Equals(
+                x.Role.Name,
+                roleName,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void EnsureCanRead(User user)
+    {
+        if (HasRole(user, AppRoles.SuperAdmin) ||
+            HasRole(user, AppRoles.CompanyAdmin) ||
+            HasRole(user, AppRoles.SiteManager) ||
+            HasRole(user, AppRoles.Supervisor))
+            return;
+
+        throw new UnauthorizedAccessException(
+            "You are not authorized to access project delays.");
+    }
+
+    private static void EnsureCanModify(User user)
+    {
+        if (HasRole(user, AppRoles.SuperAdmin) ||
+            HasRole(user, AppRoles.CompanyAdmin) ||
+            HasRole(user, AppRoles.SiteManager) ||
+            HasRole(user, AppRoles.Supervisor))
+            return;
+
+        throw new UnauthorizedAccessException(
+            "You are not authorized to create or modify project delays.");
     }
 
     private static ProjectDelayResponse Map(

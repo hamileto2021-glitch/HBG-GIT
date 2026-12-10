@@ -48,7 +48,7 @@ public sealed class DailyProgressPhotoService : IDailyProgressPhotoService
             .AsNoTracking()
             .Where(x =>
                 x.DailySiteDiaryId == diaryId &&
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 !x.IsDeleted)
             .OrderByDescending(x => x.UploadedAtUtc)
             .Select(x => new DailyProgressPhotoResponse(
@@ -99,7 +99,7 @@ public sealed class DailyProgressPhotoService : IDailyProgressPhotoService
         var photo = new DailyProgressPhoto
         {
             Id = photoId,
-            CompanyId = scope.CompanyId,
+            CompanyId = diary.CompanyId,
             DailySiteDiaryId = diary.Id,
             FileName = uniqueName,
             FilePath = $"/api/daily-progress-photos/{photoId}/content",
@@ -149,7 +149,7 @@ public sealed class DailyProgressPhotoService : IDailyProgressPhotoService
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 x => x.Id == photoId &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      !x.IsDeleted,
                 cancellationToken);
 
@@ -206,7 +206,7 @@ public sealed class DailyProgressPhotoService : IDailyProgressPhotoService
         var photo = await _context.DailyProgressPhotos
             .SingleOrDefaultAsync(
                 x => x.Id == photoId &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      !x.IsDeleted,
                 cancellationToken);
 
@@ -242,7 +242,7 @@ public sealed class DailyProgressPhotoService : IDailyProgressPhotoService
         var diary = await _context.DailySiteDiaries
             .SingleOrDefaultAsync(
                 x => x.Id == diaryId &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      !x.IsDeleted,
                 cancellationToken)
             ?? throw new UnauthorizedAccessException(

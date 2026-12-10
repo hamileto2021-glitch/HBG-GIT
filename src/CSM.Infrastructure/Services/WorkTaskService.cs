@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,10 +14,17 @@ namespace CSM.Infrastructure.Services;
 public sealed class WorkTaskService : IWorkTaskService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly ProjectProgressRecalculator _progressRecalculator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public WorkTaskService(ApplicationDbContext dbContext)
+    public WorkTaskService(
+        ApplicationDbContext dbContext,
+        ProjectProgressRecalculator progressRecalculator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _progressRecalculator = progressRecalculator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<WorkTaskResponse>> GetAllAsync(
@@ -174,8 +182,9 @@ public sealed class WorkTaskService : IWorkTaskService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await RecalculateProgressAsync(
+        await _progressRecalculator.RecalculateAsync(
             project.Id,
+            project.CompanyId,
             task.ProjectPhaseId,
             cancellationToken);
 
@@ -251,14 +260,16 @@ public sealed class WorkTaskService : IWorkTaskService
 
         if (previousPhaseId != task.ProjectPhaseId)
         {
-            await RecalculateProgressAsync(
+            await _progressRecalculator.RecalculateAsync(
                 project.Id,
+                project.CompanyId,
                 previousPhaseId,
                 cancellationToken);
         }
 
-        await RecalculateProgressAsync(
+        await _progressRecalculator.RecalculateAsync(
             project.Id,
+            project.CompanyId,
             task.ProjectPhaseId,
             cancellationToken);
 
@@ -272,68 +283,15 @@ public sealed class WorkTaskService : IWorkTaskService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-
         EnsureCanModify(actor);
 
         var task = await GetTaskAsync(taskId, cancellationToken);
+        await EnsureTaskAccess(actor, task, cancellationToken);
 
-        await EnsureTaskAccess(
-            actor,
-            task,
-            cancellationToken);
-
-        var project = await GetProjectAsync(
-            task.ProjectId,
-            cancellationToken);
-
+        var project = await GetProjectAsync(task.ProjectId, cancellationToken);
         EnsureProjectCanBeModified(project);
 
-        if (task.Status == request.Status)
-        {
-            return Map(task);
-        }
-
-        if (!IsValidTransition(task.Status, request.Status))
-        {
-            throw new WorkTaskManagementException(
-                $"Invalid task status transition from {task.Status} to {request.Status}.");
-        }
-
-        if (request.Status == WorkTaskStatus.InProgress)
-        {
-            await EnsureDependenciesCompletedAsync(
-                task.Id,
-                cancellationToken);
-        }
-
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
-        if (request.Status == WorkTaskStatus.InProgress &&
-            !task.ActualStartDate.HasValue)
-        {
-            task.ActualStartDate = today;
-        }
-
-        if (request.Status == WorkTaskStatus.Completed)
-        {
-            if (!task.ActualStartDate.HasValue)
-            {
-                task.ActualStartDate = today;
-            }
-
-            task.ActualEndDate = today;
-            task.ProgressPercentage = 100m;
-        }
-
-        task.Status = request.Status;
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        await RecalculateProgressAsync(
-            task.ProjectId,
-            task.ProjectPhaseId,
-            cancellationToken);
-
+        await ApplyStatusChangeAsync(task, request.Status, cancellationToken);
         return Map(task);
     }
 
@@ -387,10 +345,116 @@ public sealed class WorkTaskService : IWorkTaskService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await RecalculateProgressAsync(
+        await _progressRecalculator.RecalculateAsync(
             task.ProjectId,
+            task.CompanyId,
             task.ProjectPhaseId,
             cancellationToken);
+
+        return Map(task);
+    }
+
+    public async Task<WorkTaskResponse> RecordDailyProgressAsync(
+        Guid currentUserId,
+        Guid taskId,
+        decimal progressPercentage,
+        CancellationToken cancellationToken = default)
+    {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        var hasPermission = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_Create.ToString(),
+            cancellationToken);
+
+        if (!hasPermission)
+        {
+            throw new WorkTaskManagementException(
+                "You do not have permission to record daily progress.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
+        if (progressPercentage < 0m || progressPercentage > 100m)
+        {
+            throw new WorkTaskManagementException(
+                "Progress percentage must be between 0 and 100.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        var task = await GetTaskAsync(taskId, cancellationToken);
+        var project = await GetProjectAsync(task.ProjectId, cancellationToken);
+
+        if (task.CompanyId != project.CompanyId)
+        {
+            throw new WorkTaskManagementException(
+                "The task and project company relationships are invalid.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                actor.CompanyId.Value != task.CompanyId)
+            {
+                throw new WorkTaskManagementException(
+                    "You cannot access a task outside your company.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+            }
+
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                project.CompanyId,
+                project.ConstructionSiteId,
+                cancellationToken))
+            {
+                throw new WorkTaskManagementException(
+                    "You are not assigned to this project's site.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+            }
+        }
+
+        EnsureProjectCanBeModified(project);
+
+        if (task.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled)
+        {
+            throw new WorkTaskManagementException(
+                $"Progress cannot be recorded for a {task.Status} task.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
+
+        if (progressPercentage == 0m)
+        {
+            return Map(task);
+        }
+
+        if (task.Status != WorkTaskStatus.InProgress)
+        {
+            await ApplyStatusChangeAsync(
+                task,
+                WorkTaskStatus.InProgress,
+                cancellationToken);
+        }
+
+        if (progressPercentage == 100m)
+        {
+            await ApplyStatusChangeAsync(
+                task,
+                WorkTaskStatus.Completed,
+                cancellationToken);
+        }
+        else
+        {
+            task.ProgressPercentage = progressPercentage;
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            await _progressRecalculator.RecalculateAsync(
+                task.ProjectId,
+                task.CompanyId,
+                task.ProjectPhaseId,
+                cancellationToken);
+        }
 
         return Map(task);
     }
@@ -696,160 +760,6 @@ public sealed class WorkTaskService : IWorkTaskService
             $"This task cannot start until its dependencies are completed: {taskNumbers}.");
     }
 
-    private async Task RecalculateProgressAsync(
-        Guid projectId,
-        Guid? phaseId,
-        CancellationToken cancellationToken)
-    {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
-        // ---------------------------------------------------------
-        // 1. Synchronize milestones from their non-cancelled tasks
-        // ---------------------------------------------------------
-
-        var milestoneIds = await _dbContext.WorkTasks
-            .Where(x =>
-                x.ProjectId == projectId &&
-                x.MilestoneId.HasValue &&
-                x.Status != WorkTaskStatus.Cancelled)
-            .Select(x => x.MilestoneId!.Value)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        if (milestoneIds.Count > 0)
-        {
-            var milestones = await _dbContext.Milestones
-                .Where(x => milestoneIds.Contains(x.Id))
-                .ToListAsync(cancellationToken);
-
-            foreach (var milestone in milestones)
-            {
-                var taskStatuses = await _dbContext.WorkTasks
-                    .Where(x =>
-                        x.MilestoneId == milestone.Id &&
-                        x.Status != WorkTaskStatus.Cancelled)
-                    .Select(x => x.Status)
-                    .ToListAsync(cancellationToken);
-
-                // Do not auto-complete an empty milestone.
-                if (taskStatuses.Count == 0)
-                {
-                    continue;
-                }
-
-                var allCompleted = taskStatuses.All(
-                    x => x == WorkTaskStatus.Completed);
-
-                if (allCompleted)
-                {
-                    milestone.Status = MilestoneStatus.Completed;
-
-                    if (!milestone.ActualDate.HasValue)
-                    {
-                        milestone.ActualDate = today;
-                    }
-
-                    milestone.ProgressPercentage = 100m;
-                }
-                else
-                {
-                    milestone.Status = MilestoneStatus.InProgress;
-                    milestone.ActualDate = null;
-
-                    var completedCount = taskStatuses.Count(
-                        x => x == WorkTaskStatus.Completed);
-
-                    milestone.ProgressPercentage =
-                        taskStatuses.Count == 0
-                            ? 0m
-                            : completedCount * 100m / taskStatuses.Count;
-                }
-            }
-        }
-
-        // ---------------------------------------------------------
-        // 2. Recalculate the affected phase
-        // ---------------------------------------------------------
-
-        if (phaseId.HasValue)
-        {
-            var phase = await _dbContext.ProjectPhases
-                .SingleOrDefaultAsync(
-                    x => x.Id == phaseId.Value,
-                    cancellationToken);
-
-            if (phase is not null)
-            {
-                var phaseTasks = await _dbContext.WorkTasks
-                    .Where(x =>
-                        x.ProjectPhaseId == phase.Id &&
-                        x.Status != WorkTaskStatus.Cancelled)
-                    .Select(x => new
-                    {
-                        x.ProgressPercentage,
-                        x.Status
-                    })
-                    .ToListAsync(cancellationToken);
-
-                if (phaseTasks.Count == 0)
-                {
-                    phase.ProgressPercentage = 0m;
-                }
-                else
-                {
-                    phase.ProgressPercentage =
-                        phaseTasks.Average(
-                            x => x.ProgressPercentage);
-
-                    var allCompleted = phaseTasks.All(
-                        x => x.Status == WorkTaskStatus.Completed);
-
-                    if (allCompleted)
-                    {
-                        phase.ProgressPercentage = 100m;
-                        phase.Status = ProjectPhaseStatus.Completed;
-
-                        if (!phase.ActualStartDate.HasValue)
-                        {
-                            phase.ActualStartDate = today;
-                        }
-
-                        if (!phase.ActualEndDate.HasValue)
-                        {
-                            phase.ActualEndDate = today;
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---------------------------------------------------------
-        // 3. Recalculate overall project progress
-        // ---------------------------------------------------------
-
-        var project = await _dbContext.Projects
-            .SingleOrDefaultAsync(
-                x => x.Id == projectId,
-                cancellationToken);
-
-        if (project is not null)
-        {
-            var projectTaskProgress =
-                await _dbContext.WorkTasks
-                    .Where(x =>
-                        x.ProjectId == project.Id &&
-                        x.Status != WorkTaskStatus.Cancelled)
-                    .Select(x => (decimal?)x.ProgressPercentage)
-                    .AverageAsync(cancellationToken);
-
-            project.ProgressPercentage =
-                projectTaskProgress ?? 0m;
-        }
-
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
-    }
-
     private async Task<bool> WouldCreateCycleAsync(
         Guid taskId,
         Guid dependsOnTaskId,
@@ -1049,6 +959,59 @@ public sealed class WorkTaskService : IWorkTaskService
             throw new WorkTaskManagementException(
                 $"Work tasks cannot be modified while the project is {project.Status}.");
         }
+    }
+
+    private async Task ApplyStatusChangeAsync(
+        WorkTask task,
+        WorkTaskStatus nextStatus,
+        CancellationToken cancellationToken)
+    {
+        if (task.Status == nextStatus)
+        {
+            return;
+        }
+
+        if (!IsValidTransition(task.Status, nextStatus))
+        {
+            throw new WorkTaskManagementException(
+                $"Invalid task status transition from {task.Status} to {nextStatus}.");
+        }
+
+        if (nextStatus == WorkTaskStatus.InProgress)
+        {
+            await EnsureDependenciesCompletedAsync(
+                task.Id,
+                cancellationToken);
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        if (nextStatus == WorkTaskStatus.InProgress &&
+            !task.ActualStartDate.HasValue)
+        {
+            task.ActualStartDate = today;
+        }
+
+        if (nextStatus == WorkTaskStatus.Completed)
+        {
+            if (!task.ActualStartDate.HasValue)
+            {
+                task.ActualStartDate = today;
+            }
+
+            task.ActualEndDate = today;
+            task.ProgressPercentage = 100m;
+        }
+
+        task.Status = nextStatus;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _progressRecalculator.RecalculateAsync(
+            task.ProjectId,
+            task.CompanyId,
+            task.ProjectPhaseId,
+            cancellationToken);
     }
 
     private static bool IsValidTransition(

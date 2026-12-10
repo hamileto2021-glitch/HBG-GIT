@@ -152,6 +152,19 @@ public class ProjectService : IProjectService
         return response.IsSuccessStatusCode;
     }
 
+    public async Task<bool> ChangeProjectStatusAsync(
+        Guid projectId,
+        string status)
+    {
+        var client = await CreateAuthorizedClientAsync();
+
+        var response = await client.PutAsJsonAsync(
+            $"projects/{projectId}/status",
+            new { Status = status });
+
+        return response.IsSuccessStatusCode;
+    }
+
     public async Task<List<ProjectPhase>> GetProjectPhasesAsync(Guid projectId)
     {
         var token = await _storage.GetAsync<string>("jwt");
@@ -202,36 +215,73 @@ public class ProjectService : IProjectService
 
     public async Task<List<ProjectMilestone>> GetProjectMilestonesAsync(Guid projectId)
     {
-        var token = await _storage.GetAsync<string>("jwt");
-
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
-            return [];
-
-        var client = _factory.CreateClient("CSM.Api");
-
-        client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+        var client = await CreateAuthorizedClientAsync();
 
         return await client.GetFromJsonAsync<List<ProjectMilestone>>(
-            $"projectmilestones?projectId={projectId}") ?? [];
+            $"milestones?projectId={projectId}") ?? [];
     }
 
     public async Task<bool> CreateProjectMilestoneAsync(
         CreateProjectMilestoneRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
-
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
-            throw new Exception("JWT token missing.");
-
-        var client = _factory.CreateClient("CSM.Api");
-
-        client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+        var client = await CreateAuthorizedClientAsync();
 
         var response = await client.PostAsJsonAsync(
-            "projectmilestones",
+            "milestones",
             request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new Exception(error);
+        }
+
+        return true;
+    }
+
+    public async Task<bool> UpdateProjectMilestoneAsync(
+        Guid milestoneId,
+        UpdateProjectMilestoneRequest request)
+    {
+        var client = await CreateAuthorizedClientAsync();
+
+        var response = await client.PutAsJsonAsync(
+            $"milestones/{milestoneId}",
+            request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new Exception(error);
+        }
+
+        return true;
+    }
+
+    public async Task<bool> CompleteProjectMilestoneAsync(Guid milestoneId)
+    {
+        var client = await CreateAuthorizedClientAsync();
+
+        var response = await client.PutAsync(
+            $"milestones/{milestoneId}/complete",
+            null);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new Exception(error);
+        }
+
+        return true;
+    }
+
+    public async Task<bool> ReopenProjectMilestoneAsync(Guid milestoneId)
+    {
+        var client = await CreateAuthorizedClientAsync();
+
+        var response = await client.PutAsync(
+            $"milestones/{milestoneId}/reopen",
+            null);
 
         if (!response.IsSuccessStatusCode)
         {

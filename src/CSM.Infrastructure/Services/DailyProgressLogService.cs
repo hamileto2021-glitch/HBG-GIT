@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,11 +14,17 @@ namespace CSM.Infrastructure.Services;
 public sealed class DailyProgressLogService : IDailyProgressLogService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
+    private readonly ProjectProgressRecalculator _progressRecalculator;
 
     public DailyProgressLogService(
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator,
+        ProjectProgressRecalculator progressRecalculator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
+        _progressRecalculator = progressRecalculator;
     }
 
     public async Task<IReadOnlyCollection<DailyProgressLogResponse>> GetAllAsync(
@@ -29,6 +36,10 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
     {
         var actor = await GetActorAsync(
             currentUserId,
+            cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_View,
             cancellationToken);
 
         var project = await GetProjectAsync(
@@ -82,6 +93,10 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_View,
+            cancellationToken);
 
         var log = await GetLogAsync(
             logId,
@@ -104,8 +119,10 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
-
-        EnsureCanModify(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_Create,
+            cancellationToken);
 
         ValidateInput(
             request.LogDate,
@@ -121,34 +138,10 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
         await EnsureProjectAccessAsync(actor, project, cancellationToken);
         EnsureProjectAllowsDailyReporting(project);
 
-        var duplicateExists =
-            await _dbContext.DailyProgressLogs
-                .AnyAsync(
-                    x =>
-                        x.ProjectId == project.Id &&
-                        x.LogDate == request.LogDate,
-                    cancellationToken);
-
-        var existing = await _dbContext.DailyProgressLogs
-            .FirstOrDefaultAsync(
-                x => x.ProjectId == project.Id &&
-                     x.LogDate == request.LogDate,
-                cancellationToken);
-
-        if (existing is not null)
-        {
-            return Map(existing);
-        }
-
-        var logNumber =
-            await GetNextLogNumberAsync(
-                project.CompanyId,
-                cancellationToken);
-
         var log = new DailyProgressLog
         {
             CompanyId = project.CompanyId,
-            LogNumber = logNumber,
+            LogNumber = string.Empty,
             ProjectId = project.Id,
             LogDate = request.LogDate,
             WeatherCondition =
@@ -191,46 +184,102 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
                             System.Data.IsolationLevel.Serializable,
                             cancellationToken);
 
-                _dbContext.DailyProgressLogs.Add(log);
-
-                // Load the task for this daily report
+                // Load only an eligible task belonging to this project and company.
                 var task = await _dbContext.WorkTasks
                     .Include(t => t.ProjectPhase)
                         .ThenInclude(p => p!.Tasks)
                     .FirstOrDefaultAsync(
-                        t => t.Id == request.TaskId,
+                        t =>
+                            t.Id == request.TaskId &&
+                            t.ProjectId == project.Id &&
+                            t.CompanyId == project.CompanyId &&
+                            t.Status != WorkTaskStatus.Cancelled,
+                        cancellationToken)
+                    ?? throw new DailyProgressLogManagementException(
+                        "The selected task was not found in this project or is cancelled.");
+
+                var existing = await _dbContext.DailyProgressLogs
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        x =>
+                            x.ProjectId == project.Id &&
+                            x.LogDate == request.LogDate,
                         cancellationToken);
 
-                if (task is not null)
+                if (existing is not null)
                 {
-                    // Update task progress
-                    task.ProgressPercentage = request.ProgressPercentage;
-
-                    task.Status = request.ProgressPercentage switch
-                    {
-                        0 => WorkTaskStatus.NotStarted,
-                        100 => WorkTaskStatus.Completed,
-                        _ => WorkTaskStatus.InProgress
-                    };
-
-                    // Recalculate phase progress
-                    var phase = task.ProjectPhase;
-
-                    if (phase is not null)
-                    {
-                        phase.ProgressPercentage =
-                            phase.Tasks.Any()
-                                ? phase.Tasks.Average(x => x.ProgressPercentage)
-                                : 0;
-
-                        phase.Status = phase.ProgressPercentage switch
-                        {
-                            0 => ProjectPhaseStatus.NotStarted,
-                            100 => ProjectPhaseStatus.Completed,
-                            _ => ProjectPhaseStatus.InProgress
-                        };
-                    }
+                    log = existing;
+                    return;
                 }
+
+                // Serialize daily progress log numbering per company.
+                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock(hashtextextended({project.CompanyId.ToString()}, 0))",
+                    cancellationToken);
+
+                log.LogNumber = await GetNextLogNumberAsync(
+                    project.CompanyId,
+                    cancellationToken);
+
+                if (task.Status == WorkTaskStatus.Completed)
+                {
+                    throw new DailyProgressLogManagementException(
+                        "A completed task cannot receive further daily progress updates.");
+                }
+
+                if (task.Status == WorkTaskStatus.Blocked ||
+                    task.Status == WorkTaskStatus.OnHold)
+                {
+                    throw new DailyProgressLogManagementException(
+                        "This task must return to In Progress through the task status workflow before recording daily progress.");
+                }
+
+                if (request.ProgressPercentage >= 100m)
+                {
+                    throw new DailyProgressLogManagementException(
+                        "Complete the task through the task status workflow instead of daily progress reporting.");
+                }
+
+                if (task.Status == WorkTaskStatus.NotStarted &&
+                    request.ProgressPercentage > 0m)
+                {
+                    var incompleteDependencies = await _dbContext.WorkTaskDependencies
+                        .AsNoTracking()
+                        .Where(x => x.WorkTaskId == task.Id)
+                        .Join(
+                            _dbContext.WorkTasks.AsNoTracking(),
+                            dependency => dependency.DependsOnTaskId,
+                            dependencyTask => dependencyTask.Id,
+                            (dependency, dependencyTask) => new
+                            {
+                                dependencyTask.TaskNumber,
+                                dependencyTask.Status
+                            })
+                        .Where(x => x.Status != WorkTaskStatus.Completed)
+                        .Select(x => x.TaskNumber)
+                        .ToListAsync(cancellationToken);
+
+                    if (incompleteDependencies.Count > 0)
+                    {
+                        throw new DailyProgressLogManagementException(
+                            "This task cannot start until its dependencies are completed: " +
+                            string.Join(", ", incompleteDependencies));
+                    }
+
+                    task.Status = WorkTaskStatus.InProgress;
+                    task.ActualStartDate ??=
+                        DateOnly.FromDateTime(DateTime.UtcNow);
+                }
+
+                task.ProgressPercentage = request.ProgressPercentage;
+
+                _dbContext.DailyProgressLogs.Add(log);
+
+                await _progressRecalculator.RecalculateAsync(
+                    project.Id,
+                    project.CompanyId,
+                    task.ProjectPhaseId,
+                    cancellationToken);
 
                 await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -249,8 +298,10 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
-
-        EnsureCanModify(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_Create,
+            cancellationToken);
 
         var log = await GetLogAsync(
             logId,
@@ -384,35 +435,22 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
         }
     }
 
-    private static void EnsureCanModify(User actor)
+    private async Task EnsurePermissionAsync(
+        Guid userId,
+        GranularPermission permission,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                userId,
+                permission.ToString(),
+                cancellationToken))
         {
-            return;
+            throw new DailyProgressLogManagementException(
+                $"You are not authorized to {(
+                    permission == GranularPermission.Projects_DailyProgress_View
+                        ? "access"
+                        : "create or update")} daily progress logs.");
         }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
-        {
-            return;
-        }
-
-        throw new DailyProgressLogManagementException(
-            "You are not authorized to create or modify daily progress logs.");
-    }
-
-    private static void EnsureReadRole(User actor)
-    {
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
-        {
-            return;
-        }
-
-        throw new DailyProgressLogManagementException(
-            "You are not authorized to access daily progress logs.");
     }
 
     private static void EnsureProjectAllowsDailyReporting(

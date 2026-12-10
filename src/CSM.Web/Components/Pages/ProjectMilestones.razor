@@ -5,6 +5,7 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Project Milestones</PageTitle>
@@ -18,9 +19,7 @@
 else
 {
     <div class="container py-4">
-
         <div class="d-flex justify-content-between align-items-center mb-4">
-
             <div>
                 <h2 class="mb-0">Project Milestones</h2>
                 <small class="text-muted">Construction completion checkpoints</small>
@@ -30,13 +29,19 @@ else
                 <button class="btn btn-outline-secondary" @onclick="Back">
                     ← Project
                 </button>
-
-                <button class="btn btn-primary" @onclick="NewMilestone">
-                    + Milestone
-                </button>
+                @if (_canManageMilestones)
+                {
+                    <button class="btn btn-primary" @onclick="NewMilestone">
+                        + Milestone
+                    </button>
+                }
             </div>
-
         </div>
+
+        @if (!string.IsNullOrWhiteSpace(_error) && !_showModal)
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
 
         @if (!_milestones.Any())
         {
@@ -46,142 +51,149 @@ else
         }
         else
         {
-            <table class="table table-hover align-middle">
-
-                <thead class="table-light">
-                    <tr>
-                        <th>No.</th>
-                        <th>Milestone</th>
-                        <th>Planned</th>
-                        <th>Status</th>
-                        <th>Progress</th>
-                    </tr>
-                </thead>
-
-                <tbody>
-
-                    @foreach (var m in _milestones.OrderBy(x => x.PlannedDate))
-                    {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-light">
                         <tr>
-                            <td class="fw-semibold">@m.MilestoneNumber</td>
-                            <td>@m.Name</td>
-                            <td>@m.PlannedDate.ToString("dd MMM yyyy")</td>
-                            <td>
-                                <span class="@StatusBadge(m.Status)">
-                                    @m.Status
-                                </span>
-                            </td>
-                            <td>@m.ProgressPercentage%</td>
+                            <th>No.</th>
+                            <th>Milestone</th>
+                            <th>Planned</th>
+                            <th>Status</th>
+                            <th>Completed Date</th>
+                            <th>Actions</th>
                         </tr>
-                    }
-
-                </tbody>
-
-            </table>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in _milestones.OrderBy(x => x.PlannedDate))
+                        {
+                            <tr @key="m.Id">
+                                <td class="fw-semibold">@m.MilestoneNumber</td>
+                                <td>
+                                    <div class="fw-semibold">@m.Name</div>
+                                    @if (!string.IsNullOrWhiteSpace(m.Description))
+                                    {
+                                        <small class="text-muted">@m.Description</small>
+                                    }
+                                </td>
+                                <td>@m.PlannedDate.ToString("dd MMM yyyy")</td>
+                                <td>
+                                    <span class="@StatusBadge(m.IsCompleted)">
+                                        @(m.IsCompleted ? "Completed" : "Pending")
+                                    </span>
+                                </td>
+                                <td>
+                                    @(m.CompletedDate?.ToString("dd MMM yyyy") ?? "—")
+                                </td>
+                                <td>
+    @if (_canManageMilestones)
+    {
+        <div class="d-flex flex-wrap gap-1">
+            <button class="btn btn-sm btn-outline-primary"
+                    @onclick="() => EditMilestone(m)">
+                Edit
+            </button>
+            @if (m.IsCompleted)
+            {
+                <button class="btn btn-sm btn-outline-warning"
+                        @onclick="() => ReopenMilestone(m.Id)">
+                    Reopen
+                </button>
+            }
+            else
+            {
+                <button class="btn btn-sm btn-outline-success"
+                        @onclick="() => CompleteMilestone(m.Id)">
+                    Complete
+                </button>
+            }
+        </div>
+    }
+</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         }
-
     </div>
 }
 
-@if (_showModal)
+@if (_showModal && _canManageMilestones)
 {
-    <div class="modal fade show d-block"
-         style="background:rgba(0,0,0,.45)">
-
+    <div class="modal fade show d-block" style="background:rgba(0,0,0,.45)">
         <div class="modal-dialog">
             <div class="modal-content">
-
                 <div class="modal-header">
-                    <h5>Create Milestone</h5>
-
-                    <button class="btn-close"
-                            @onclick="CloseModal">
-                    </button>
+                    <h5>@(_editingMilestoneId.HasValue ? "Edit Milestone" : "Create Milestone")</h5>
+                    <button class="btn-close" @onclick="CloseModal" disabled="@_saving"></button>
                 </div>
 
                 <div class="modal-body">
-
                     @if (!string.IsNullOrWhiteSpace(_error))
                     {
-                        <div class="alert alert-danger">
-                            @_error
+                        <div class="alert alert-danger">@_error</div>
+                    }
+
+                    @if (!_editingMilestoneId.HasValue)
+                    {
+                        <div class="alert alert-info">
+                            Milestone number will be generated automatically.
                         </div>
                     }
 
                     <div class="mb-3">
-                        <label class="form-label">Milestone Number</label>
-
-                        <input class="form-control"
-                               placeholder="MS-00126"
-                               @bind="_newMilestone.MilestoneNumber" />
-                    </div>
-
-                    <div class="mb-3">
                         <label class="form-label">Milestone Name</label>
-
-                        <input class="form-control"
-                               @bind="_newMilestone.Name" />
+                        <input class="form-control" @bind="_name" maxlength="200" />
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label">Description</label>
-
                         <textarea class="form-control"
                                   rows="3"
-                                  @bind="_newMilestone.Description">
+                                  @bind="_description">
                         </textarea>
                     </div>
 
                     <div class="mb-3">
                         <label class="form-label">Planned Date</label>
-
                         <input class="form-control"
                                type="date"
-                               @bind="_newMilestone.PlannedDate" />
+                               @bind="_plannedDate" />
                     </div>
-
-                    <div class="mb-3">
-                        <label class="form-label">Notes</label>
-
-                        <textarea class="form-control"
-                                  rows="2"
-                                  @bind="_newMilestone.Notes">
-                        </textarea>
-                    </div>
-
                 </div>
 
                 <div class="modal-footer">
-
                     <button class="btn btn-secondary"
-                            @onclick="CloseModal">
+                            @onclick="CloseModal"
+                            disabled="@_saving">
                         Cancel
                     </button>
-
                     <button class="btn btn-primary"
-                            @onclick="SaveMilestone">
-                        Save Milestone
+                            @onclick="SaveMilestone"
+                            disabled="@_saving">
+                        @(_saving ? "Saving..." : "Save Milestone")
                     </button>
-
                 </div>
-
             </div>
         </div>
     </div>
 }
 
 @code {
-
     [Parameter]
     public Guid ProjectId { get; set; }
 
     private List<ProjectMilestone> _milestones = [];
     private bool _loading = true;
-
+    private bool _canManageMilestones;
     private bool _showModal;
+    private bool _saving;
     private string? _error;
 
-    private CreateProjectMilestoneRequest _newMilestone = new();
+    private Guid? _editingMilestoneId;
+    private string _name = "";
+    private string? _description;
+    private DateOnly _plannedDate = DateOnly.FromDateTime(DateTime.Today);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -190,89 +202,159 @@ else
 
         try
         {
-            _milestones = await ProjectService.GetProjectMilestonesAsync(ProjectId);
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canManageMilestones = permissions.Contains(
+                "Projects_Manage",
+                StringComparer.Ordinal);
         }
-        catch (Exception ex)
+        catch
         {
-            _error = ex.ToString();
+            _canManageMilestones = false;
         }
 
+        await LoadMilestonesAsync();
         _loading = false;
         StateHasChanged();
     }
 
-    void Back()
+    private async Task LoadMilestonesAsync()
+    {
+        try
+        {
+            _milestones = await ProjectService.GetProjectMilestonesAsync(ProjectId);
+            _error = null;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private void Back()
     {
         Navigation.NavigateTo($"/projects/{ProjectId}");
     }
 
-    void NewMilestone()
+    private void NewMilestone()
     {
-        _newMilestone = new CreateProjectMilestoneRequest
-        {
-            ProjectId = ProjectId
-        };
+        if (!_canManageMilestones) return;
 
+        _editingMilestoneId = null;
+        _name = "";
+        _description = null;
+        _plannedDate = DateOnly.FromDateTime(DateTime.Today);
+        _error = null;
         _showModal = true;
+    }
+
+    private void EditMilestone(ProjectMilestone milestone)
+    {
+        if (!_canManageMilestones) return;
+
+        _editingMilestoneId = milestone.Id;
+        _name = milestone.Name;
+        _description = milestone.Description;
+        _plannedDate = milestone.PlannedDate;
+        _error = null;
+        _showModal = true;
+    }
+
+    private void CloseModal()
+    {
+        if (_saving)
+            return;
+
+        _showModal = false;
         _error = null;
     }
 
-void CloseModal()
-{
-    _showModal = false;
-}
-
-async Task SaveMilestone()
-{
-    _error = null;
-
-    if (string.IsNullOrWhiteSpace(_newMilestone.MilestoneNumber))
+    private async Task SaveMilestone()
     {
-        _error = "Milestone Number is required.";
-        return;
-    }
+        if (!_canManageMilestones) return;
 
-    if (!System.Text.RegularExpressions.Regex.IsMatch(
-            _newMilestone.MilestoneNumber,
-            @"^MS-\d{5}$"))
-    {
-        _error = "Use format MS-00126.";
-        return;
-    }
+        _error = null;
 
-    if (string.IsNullOrWhiteSpace(_newMilestone.Name))
-    {
-        _error = "Milestone Name is required.";
-        return;
-    }
-
-    try
-    {
-        var success = await ProjectService.CreateProjectMilestoneAsync(_newMilestone);
-
-        if (!success)
+        if (string.IsNullOrWhiteSpace(_name))
         {
-            _error = "Unable to save milestone.";
+            _error = "Milestone name is required.";
             return;
         }
 
-        _showModal = false;
-        _milestones = await ProjectService.GetProjectMilestonesAsync(ProjectId);
+        if (_plannedDate == default)
+        {
+            _error = "Planned date is required.";
+            return;
+        }
 
-        StateHasChanged();
-    }
-    catch (Exception ex)
-    {
-        _error = ex.Message;
-    }
-}
+        _saving = true;
 
-    static string StatusBadge(MilestoneStatus status) => status switch
+        try
+        {
+            if (_editingMilestoneId.HasValue)
+            {
+                await ProjectService.UpdateProjectMilestoneAsync(
+                    _editingMilestoneId.Value,
+                    new UpdateProjectMilestoneRequest
+                    {
+                        Name = _name.Trim(),
+                        Description = _description?.Trim(),
+                        PlannedDate = _plannedDate
+                    });
+            }
+            else
+            {
+                await ProjectService.CreateProjectMilestoneAsync(
+                    new CreateProjectMilestoneRequest
+                    {
+                        ProjectId = ProjectId,
+                        Name = _name.Trim(),
+                        Description = _description?.Trim(),
+                        PlannedDate = _plannedDate
+                    });
+            }
+
+            _showModal = false;
+            await LoadMilestonesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task CompleteMilestone(Guid milestoneId)
     {
-        MilestoneStatus.Completed => "badge bg-success",
-        MilestoneStatus.InProgress => "badge bg-primary",
-        MilestoneStatus.Pending => "badge bg-warning text-dark",
-        MilestoneStatus.Cancelled => "badge bg-danger",
-        _ => "badge bg-secondary"
-    };
+        await ChangeMilestoneStateAsync(
+            () => ProjectService.CompleteProjectMilestoneAsync(milestoneId));
+    }
+
+    private async Task ReopenMilestone(Guid milestoneId)
+    {
+        await ChangeMilestoneStateAsync(
+            () => ProjectService.ReopenProjectMilestoneAsync(milestoneId));
+    }
+
+    private async Task ChangeMilestoneStateAsync(Func<Task<bool>> operation)
+    {
+        if (!_canManageMilestones) return;
+
+        _error = null;
+
+        try
+        {
+            await operation();
+            await LoadMilestonesAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string StatusBadge(bool isCompleted) =>
+        isCompleted ? "badge bg-success" : "badge bg-warning text-dark";
 }

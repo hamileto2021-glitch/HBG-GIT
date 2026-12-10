@@ -1,24 +1,24 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Projects.Progress;
 using CSM.Application.Projects.Progress.Dtos;
-using CSM.Domain.Entities.Projects;
-using CSM.Infrastructure.Persistence;
-using Microsoft.EntityFrameworkCore;
 using CSM.Domain.Enums;
-using CSM.Application.Common.Exceptions;
-using CSM.Application.Common.Security;
-using CSM.Domain.Entities.Identity;
-using CSM.Domain.Constants;
-
+using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
+using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
 
 public sealed class ProjectProgressService : IProjectProgressService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public ProjectProgressService(ApplicationDbContext context)
+    public ProjectProgressService(
+        ApplicationDbContext context,
+        IPermissionEvaluator permissionEvaluator)
     {
         _context = context;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<ProjectProgressResponse?> GetByProjectAsync(
@@ -26,52 +26,54 @@ public sealed class ProjectProgressService : IProjectProgressService
         Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
-        var actor = await _context.Users
-            .IgnoreQueryFilters()
-            .Include(x => x.UserRoles.Where(userRole =>
-                !userRole.IsDeleted &&
-                !userRole.Role.IsDeleted))
-                .ThenInclude(x => x.Role)
-            .SingleOrDefaultAsync(
-                x => x.Id == currentUserId &&
-                     x.IsActive &&
-                     !x.IsDeleted,
-                cancellationToken)
-            ?? throw new ProjectManagementException(
-                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
+        await EnsureProjectViewPermissionAsync(
+            currentUserId,
+            cancellationToken);
+
+        var scope = await ProjectDataAccess.GetScopeAsync(
+            _context,
+            currentUserId,
+            cancellationToken);
+
+        var access = await ProjectDataAccess.GetProjectAccessAsync(
+            _context,
+            scope,
+            projectId,
+            cancellationToken);
 
         var project = await _context.Projects
             .AsNoTracking()
-            .FirstOrDefaultAsync(
-                x => x.Id == projectId && !x.IsDeleted,
-                cancellationToken);
+            .Where(x =>
+                x.Id == projectId &&
+                !x.IsDeleted &&
+                (scope.IsSuperAdmin ||
+                 x.CompanyId == access.CompanyId))
+            .Select(x => new
+            {
+                x.Id,
+                x.Name
+            })
+            .SingleOrDefaultAsync(cancellationToken);
 
         if (project is null)
             return null;
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _context,
-                actor,
-                project.CompanyId,
-                project.ConstructionSiteId,
-                cancellationToken))
-        {
-            throw new ProjectManagementException(
-                "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-        }
-
-        var tasks = await _context.WorkTasks
-            .AsNoTracking()
-            .Where(x => x.ProjectPhase != null &&
-                        x.ProjectPhase.ProjectId == projectId)
-            .Include(x => x.ProjectPhase)
-            .ToListAsync(cancellationToken);
+        var tasks = await GetProjectTasksAsync(
+            projectId,
+            access.CompanyId,
+            scope.IsSuperAdmin,
+            cancellationToken);
 
         var totalTasks = tasks.Count;
 
-        var completed = tasks.Count(x => x.Status == WorkTaskStatus.Completed);
-        var inProgress = tasks.Count(x => x.Status == WorkTaskStatus.InProgress);
-        var notStarted = tasks.Count(x => x.Status == WorkTaskStatus.NotStarted);
+        var completed = tasks.Count(
+            x => x.Status == WorkTaskStatus.Completed);
+
+        var inProgress = tasks.Count(
+            x => x.Status == WorkTaskStatus.InProgress);
+
+        var notStarted = tasks.Count(
+            x => x.Status == WorkTaskStatus.NotStarted);
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
@@ -80,12 +82,7 @@ public sealed class ProjectProgressService : IProjectProgressService
             x.PlannedEndDate.HasValue &&
             x.PlannedEndDate.Value < today);
 
-        var overallProgress = totalTasks == 0
-            ? 0
-            : tasks.Average(x => x.ProgressPercentage);
-
-        decimal estimatedHours = 0m;
-        decimal actualHours = 0m;
+        var overallProgress = CalculateActualProgress(tasks);
 
         string health;
 
@@ -97,7 +94,7 @@ public sealed class ProjectProgressService : IProjectProgressService
         {
             health = "Delayed";
         }
-        else if (overallProgress >= 75)
+        else if (overallProgress >= 75m)
         {
             health = "OnSchedule";
         }
@@ -116,8 +113,8 @@ public sealed class ProjectProgressService : IProjectProgressService
             NotStartedTasks = notStarted,
             OverdueTasks = overdue,
             OverallProgress = overallProgress,
-            EstimatedHours = estimatedHours,
-            ActualHours = actualHours,
+            EstimatedHours = 0m,
+            ActualHours = 0m,
             HealthStatus = health
         };
     }
@@ -127,67 +124,74 @@ public sealed class ProjectProgressService : IProjectProgressService
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
-        var actor = await _context.Users
-            .IgnoreQueryFilters()
-            .Include(x => x.UserRoles.Where(userRole =>
-                !userRole.IsDeleted &&
-                !userRole.Role.IsDeleted))
-                .ThenInclude(x => x.Role)
-            .SingleOrDefaultAsync(
-                x => x.Id == currentUserId &&
-                     x.IsActive &&
-                     !x.IsDeleted,
-                cancellationToken);
+        await EnsureProjectViewPermissionAsync(
+            currentUserId,
+            cancellationToken);
 
-        if (actor is null || !actor.IsActive)
-        {
-            throw new ProjectManagementException(
-                "Current user was not found or is inactive.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
-        }
+        var scope = await ProjectDataAccess.GetScopeAsync(
+            _context,
+            currentUserId,
+            cancellationToken);
+
+        var access = await ProjectDataAccess.GetProjectAccessAsync(
+            _context,
+            scope,
+            projectId,
+            cancellationToken);
 
         var project = await _context.Projects
             .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == projectId, cancellationToken)
+            .Where(x =>
+                x.Id == projectId &&
+                !x.IsDeleted &&
+                (scope.IsSuperAdmin ||
+                 x.CompanyId == access.CompanyId))
+            .Select(x => new
+            {
+                x.Id,
+                x.Name
+            })
+            .SingleOrDefaultAsync(cancellationToken)
             ?? throw new KeyNotFoundException("Project not found.");
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _context,
-                actor,
-                project.CompanyId,
-                project.ConstructionSiteId,
-                cancellationToken))
-        {
-            throw new ProjectManagementException(
-                "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-        }
+        var tasks = await GetProjectTasksAsync(
+            projectId,
+            access.CompanyId,
+            scope.IsSuperAdmin,
+            cancellationToken);
 
-        var totalTasks = await _context.WbsTasks
-            .CountAsync(x => x.ProjectId == projectId, cancellationToken);
+        var totalTasks = tasks.Count;
 
-        var completedTasks = await _context.WbsTasks
-            .CountAsync(
-                x => x.ProjectId == projectId &&
-                     x.Status == CSM.Domain.Enums.WbsTaskStatus.Completed,
-                cancellationToken);
+        var completedTasks = tasks.Count(
+            x => x.Status == WorkTaskStatus.Completed);
 
         var remainingTasks = totalTasks - completedTasks;
 
-        var plannedProgress = totalTasks == 0
-            ? 0m
-            : Math.Round((decimal)completedTasks / totalTasks * 100m, 2);
+        var actualProgress = CalculateActualProgress(tasks);
 
-        var actualProgress = plannedProgress;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
-        var openDelays = await _context.ProjectDelays
+        var plannedProgress = CalculatePlannedProgress(
+            tasks,
+            today);
+
+        var delaysQuery = _context.ProjectDelays
+            .AsNoTracking()
+            .Where(x =>
+                x.ProjectId == projectId &&
+                !x.IsDeleted &&
+                (scope.IsSuperAdmin ||
+                 x.CompanyId == access.CompanyId));
+
+        var openDelays = await delaysQuery
             .CountAsync(
-                x => x.ProjectId == projectId &&
-                     !x.IsResolved &&
-                     !x.IsDeleted,
+                x => !x.IsResolved,
                 cancellationToken);
 
-        var totalDelayDays = await _context.ProjectDelays
-            .Where(x => x.ProjectId == projectId && !x.IsDeleted)
-            .SumAsync(x => (int?)x.DelayDays, cancellationToken) ?? 0;
+        var totalDelayDays = await delaysQuery
+            .SumAsync(
+                x => (int?)x.DelayDays,
+                cancellationToken) ?? 0;
 
         return new ProjectProgressDashboardResponse(
             project.Id,
@@ -199,5 +203,92 @@ public sealed class ProjectProgressService : IProjectProgressService
             remainingTasks,
             openDelays,
             totalDelayDays);
+    }
+
+    private async Task EnsureProjectViewPermissionAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                userId,
+                GranularPermission.Projects_View.ToString(),
+                cancellationToken))
+        {
+            throw new ProjectManagementException(
+                "You are not authorized to view project progress.",
+                ManagementErrorType.Forbidden);
+        }
+    }
+
+    private async Task<List<CSM.Domain.Entities.Projects.WorkTask>>
+        GetProjectTasksAsync(
+            Guid projectId,
+            Guid companyId,
+            bool isSuperAdmin,
+            CancellationToken cancellationToken)
+    {
+        var query = _context.WorkTasks
+            .AsNoTracking()
+            .Where(x =>
+                x.ProjectId == projectId &&
+                x.Status != WorkTaskStatus.Cancelled);
+
+        if (!isSuperAdmin)
+        {
+            query = query.Where(
+                x => x.CompanyId == companyId);
+        }
+
+        return await query.ToListAsync(cancellationToken);
+    }
+
+    private static decimal CalculateActualProgress(
+        IReadOnlyCollection<CSM.Domain.Entities.Projects.WorkTask> tasks)
+    {
+        if (tasks.Count == 0)
+            return 0m;
+
+        return Math.Round(
+            tasks.Average(x => x.ProgressPercentage),
+            2);
+    }
+
+    private static decimal CalculatePlannedProgress(
+        IReadOnlyCollection<CSM.Domain.Entities.Projects.WorkTask> tasks,
+        DateOnly today)
+    {
+        var scheduledTasks = tasks
+            .Where(x =>
+                x.PlannedStartDate.HasValue &&
+                x.PlannedEndDate.HasValue &&
+                x.PlannedEndDate.Value >= x.PlannedStartDate.Value)
+            .ToList();
+
+        if (scheduledTasks.Count == 0)
+            return 0m;
+
+        var totalPlannedProgress = scheduledTasks.Sum(task =>
+        {
+            var start = task.PlannedStartDate!.Value;
+            var end = task.PlannedEndDate!.Value;
+
+            if (today < start)
+                return 0m;
+
+            if (today >= end)
+                return 100m;
+
+            var totalDays =
+                end.DayNumber - start.DayNumber + 1;
+
+            var elapsedDays =
+                today.DayNumber - start.DayNumber + 1;
+
+            return (decimal)elapsedDays / totalDays * 100m;
+        });
+
+        return Math.Round(
+            totalPlannedProgress / scheduledTasks.Count,
+            2);
     }
 }

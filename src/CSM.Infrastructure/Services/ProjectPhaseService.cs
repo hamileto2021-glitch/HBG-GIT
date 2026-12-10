@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,10 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class ProjectPhaseService : IProjectPhaseService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public ProjectPhaseService(ApplicationDbContext dbContext)
+    public ProjectPhaseService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<ProjectPhaseResponse>> GetAllAsync(
@@ -24,6 +29,12 @@ public sealed class ProjectPhaseService : IProjectPhaseService
         Guid projectId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view project phases.",
+            cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -51,6 +62,12 @@ public sealed class ProjectPhaseService : IProjectPhaseService
         Guid phaseId,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view project phases.",
+            cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -69,12 +86,15 @@ public sealed class ProjectPhaseService : IProjectPhaseService
         CreateProjectPhaseRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage project phases.",
+            cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
-
-        EnsureCanModify(actor);
-
         ValidateInput(
             request.Name,
             request.Sequence,
@@ -155,12 +175,15 @@ var phase = new ProjectPhase
         UpdateProjectPhaseRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage project phases.",
+            cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
-
-        EnsureCanModify(actor);
-
         ValidateInput(
             request.Name,
             request.Sequence,
@@ -220,12 +243,15 @@ var phase = new ProjectPhase
         ChangeProjectPhaseStatusRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage project phases.",
+            cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
-
-        EnsureCanModify(actor);
-
         var phase = await GetPhaseAsync(
             phaseId,
             cancellationToken);
@@ -382,22 +408,23 @@ var phase = new ProjectPhase
         }
     }
 
-    private static void EnsureCanModify(User actor)
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
         {
-            return;
+            throw new ProjectPhaseManagementException(
+                message,
+                ManagementErrorType.Forbidden);
         }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
-            return;
-        }
-
-        throw new ProjectPhaseManagementException(
-            "You are not authorized to create or modify project phases.");
     }
+
 
     private static void EnsureProjectRole(User actor)
     {

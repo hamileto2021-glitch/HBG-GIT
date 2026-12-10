@@ -1,5 +1,7 @@
 using CSM.Application.Projects.DailySiteDiaries;
 using CSM.Application.Projects.DailySiteDiaries.Dtos;
+using CSM.Domain.Constants;
+using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -21,6 +23,9 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         Guid? siteId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanRead(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -29,7 +34,7 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         var query = _context.DailySiteDiaries
             .AsNoTracking()
             .Where(x =>
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(x.SiteId)));
 
@@ -67,6 +72,9 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         Guid diaryId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanRead(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -76,7 +84,7 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
             .AsNoTracking()
             .Where(x =>
                 x.Id == diaryId &&
-                x.CompanyId == scope.CompanyId &&
+                (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                 (scope.CanAccessAllSites ||
                  scope.AccessibleSiteIds.Contains(x.SiteId)))
             .Select(MapToResponse)
@@ -88,11 +96,20 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         CreateDailySiteDiaryRequest request,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanModify(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
             cancellationToken);
         await ProjectDataAccess.EnsureSiteAccessAsync(
+            _context,
+            scope,
+            request.SiteId,
+            cancellationToken);
+
+        var companyId = await ProjectDataAccess.GetSiteCompanyIdAsync(
             _context,
             scope,
             request.SiteId,
@@ -114,7 +131,7 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
 
         var diary = new DailySiteDiary
         {
-            CompanyId = scope.CompanyId,
+            CompanyId = companyId,
             SiteId = request.SiteId,
             ProjectId = request.ProjectId,
             DiaryDate = request.DiaryDate,
@@ -139,6 +156,9 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         UpdateDailySiteDiaryRequest request,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        EnsureCanModify(actor);
+
         var scope = await ProjectDataAccess.GetScopeAsync(
             _context,
             currentUserId,
@@ -147,7 +167,7 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
         var diary = await _context.DailySiteDiaries
             .FirstOrDefaultAsync(
                 x => x.Id == diaryId &&
-                     x.CompanyId == scope.CompanyId &&
+                     (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                      (scope.CanAccessAllSites ||
                       scope.AccessibleSiteIds.Contains(x.SiteId)),
                 cancellationToken);
@@ -160,6 +180,13 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
             scope,
             request.SiteId,
             cancellationToken);
+
+        var destinationCompanyId =
+            await ProjectDataAccess.GetSiteCompanyIdAsync(
+                _context,
+                scope,
+                request.SiteId,
+                cancellationToken);
         if (request.ProjectId.HasValue)
         {
             var projectSiteId =
@@ -175,6 +202,7 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
             }
         }
 
+        diary.CompanyId = destinationCompanyId;
         diary.SiteId = request.SiteId;
         diary.ProjectId = request.ProjectId;
         diary.DiaryDate = request.DiaryDate;
@@ -196,6 +224,9 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
        Guid diaryId,
        CancellationToken cancellationToken = default)
    {
+       var actor = await GetActorAsync(currentUserId, cancellationToken);
+       EnsureCanModify(actor);
+
        var scope = await ProjectDataAccess.GetScopeAsync(
            _context,
            currentUserId,
@@ -204,13 +235,64 @@ public sealed class DailySiteDiaryService : IDailySiteDiaryService
        var rows = await _context.DailySiteDiaries
            .Where(x =>
                x.Id == diaryId &&
-               x.CompanyId == scope.CompanyId &&
+               (scope.IsSuperAdmin || x.CompanyId == scope.CompanyId) &&
                (scope.CanAccessAllSites ||
                 scope.AccessibleSiteIds.Contains(x.SiteId)))
            .ExecuteDeleteAsync(cancellationToken);
 
        return rows > 0;
    }
+
+    private async Task<User> GetActorAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        return await _context.Users
+            .IgnoreQueryFilters()
+            .Include(x => x.UserRoles.Where(
+                role => !role.IsDeleted && !role.Role.IsDeleted))
+            .ThenInclude(x => x.Role)
+            .SingleOrDefaultAsync(
+                x => x.Id == userId && x.IsActive && !x.IsDeleted,
+                cancellationToken)
+            ?? throw new UnauthorizedAccessException(
+                "Current user was not found or is inactive.");
+    }
+
+    private static bool HasRole(User user, string roleName)
+    {
+        return user.UserRoles.Any(x =>
+            !x.IsDeleted &&
+            !x.Role.IsDeleted &&
+            string.Equals(
+                x.Role.Name,
+                roleName,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void EnsureCanRead(User user)
+    {
+        if (HasRole(user, AppRoles.SuperAdmin) ||
+            HasRole(user, AppRoles.CompanyAdmin) ||
+            HasRole(user, AppRoles.SiteManager) ||
+            HasRole(user, AppRoles.Supervisor))
+            return;
+
+        throw new UnauthorizedAccessException(
+            "You are not authorized to access site diaries.");
+    }
+
+    private static void EnsureCanModify(User user)
+    {
+        if (HasRole(user, AppRoles.SuperAdmin) ||
+            HasRole(user, AppRoles.CompanyAdmin) ||
+            HasRole(user, AppRoles.SiteManager) ||
+            HasRole(user, AppRoles.Supervisor))
+            return;
+
+        throw new UnauthorizedAccessException(
+            "You are not authorized to create or modify site diaries.");
+    }
 
     private static readonly System.Linq.Expressions.Expression<
         Func<DailySiteDiary, DailySiteDiaryResponse>> MapToResponse =

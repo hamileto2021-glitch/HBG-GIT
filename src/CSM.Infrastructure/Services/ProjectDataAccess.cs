@@ -1,13 +1,19 @@
 using CSM.Domain.Constants;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
 
 internal sealed record ProjectDataScope(
-    Guid CompanyId,
+    Guid? CompanyId,
+    bool IsSuperAdmin,
     bool CanAccessAllSites,
     IQueryable<Guid> AccessibleSiteIds);
+
+internal sealed record ProjectAccessDetails(
+    Guid SiteId,
+    Guid CompanyId);
 
 internal static class ProjectDataAccess
 {
@@ -21,10 +27,35 @@ internal static class ProjectDataAccess
             .Include(x => x.UserRoles)
                 .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
-                x => x.Id == userId && x.IsActive && !x.IsDeleted,
+                x => x.Id == userId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new UnauthorizedAccessException(
                 "The authenticated user is unavailable.");
+
+        var roles = user.UserRoles
+            .Where(x => !x.IsDeleted && !x.Role.IsDeleted)
+            .Select(x => x.Role.Name)
+            .ToList();
+
+        var isSuperAdmin = roles.Any(role =>
+            string.Equals(
+                role,
+                AppRoles.SuperAdmin,
+                StringComparison.OrdinalIgnoreCase));
+
+        if (isSuperAdmin)
+        {
+            return new ProjectDataScope(
+                null,
+                true,
+                true,
+                context.UserSiteAccesses
+                    .AsNoTracking()
+                    .Where(x => false)
+                    .Select(x => x.SiteId));
+        }
 
         if (!user.CompanyId.HasValue)
         {
@@ -32,11 +63,13 @@ internal static class ProjectDataAccess
                 "The authenticated user is not assigned to a company.");
         }
 
+        var companyId = user.CompanyId.Value;
+
         var accessibleSiteIds = context.UserSiteAccesses
             .AsNoTracking()
             .Where(access =>
                 access.UserId == userId &&
-                access.CompanyId == user.CompanyId.Value &&
+                access.CompanyId == companyId &&
                 access.IsActive &&
                 !access.IsDeleted)
             .Select(access => access.SiteId);
@@ -44,24 +77,33 @@ internal static class ProjectDataAccess
         var hasActiveSiteAssignments = await accessibleSiteIds
             .AnyAsync(cancellationToken);
 
-        var canAccessAllSites = !hasActiveSiteAssignments && user.UserRoles.Any(role =>
-            !role.IsDeleted &&
-            !role.Role.IsDeleted &&
-            (string.Equals(
-                 role.Role.Name,
-                 AppRoles.SuperAdmin,
-                 StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(
-                 role.Role.Name,
-                 AppRoles.CompanyAdmin,
-                 StringComparison.OrdinalIgnoreCase) ||
-             string.Equals(
-                 role.Role.Name,
-                 AppRoles.Administrator,
-                 StringComparison.OrdinalIgnoreCase)));
+        var hasProjectViewPermission = await context.UserRoles
+            .AsNoTracking()
+            .Where(x =>
+                x.UserId == userId &&
+                !x.IsDeleted &&
+                !x.Role.IsDeleted)
+            .SelectMany(x => x.Role.GranularPermissions)
+            .AnyAsync(
+                x => x.Permission == GranularPermission.Projects_View,
+                cancellationToken);
+
+        var canAccessAllSites =
+            !hasActiveSiteAssignments &&
+            (hasProjectViewPermission ||
+             roles.Any(role =>
+                 string.Equals(
+                     role,
+                     AppRoles.CompanyAdmin,
+                     StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(
+                     role,
+                     AppRoles.Administrator,
+                     StringComparison.OrdinalIgnoreCase)));
 
         return new ProjectDataScope(
-            user.CompanyId.Value,
+            companyId,
+            false,
             canAccessAllSites,
             accessibleSiteIds);
     }
@@ -72,20 +114,38 @@ internal static class ProjectDataAccess
         Guid siteId,
         CancellationToken cancellationToken)
     {
-        var siteExists = await context.ConstructionSites
-            .AsNoTracking()
-            .AnyAsync(
-                site => site.Id == siteId &&
-                        site.CompanyId == scope.CompanyId &&
-                        (scope.CanAccessAllSites ||
-                         scope.AccessibleSiteIds.Contains(site.Id)),
-                cancellationToken);
+        await GetSiteCompanyIdAsync(
+            context,
+            scope,
+            siteId,
+            cancellationToken);
+    }
 
-        if (!siteExists)
-        {
-            throw new UnauthorizedAccessException(
+    public static async Task<Guid> GetSiteCompanyIdAsync(
+        ApplicationDbContext context,
+        ProjectDataScope scope,
+        Guid siteId,
+        CancellationToken cancellationToken)
+    {
+        var site = await context.ConstructionSites
+            .AsNoTracking()
+            .Where(x =>
+                x.Id == siteId &&
+                !x.IsDeleted &&
+                (scope.IsSuperAdmin ||
+                 x.CompanyId == scope.CompanyId) &&
+                (scope.IsSuperAdmin ||
+                 scope.CanAccessAllSites ||
+                 scope.AccessibleSiteIds.Contains(x.Id)))
+            .Select(x => new
+            {
+                x.CompanyId
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        return site?.CompanyId
+            ?? throw new UnauthorizedAccessException(
                 "You are not authorized to access this site.");
-        }
     }
 
     public static async Task<Guid> EnsureProjectAccessAsync(
@@ -94,15 +154,40 @@ internal static class ProjectDataAccess
         Guid projectId,
         CancellationToken cancellationToken)
     {
-        var siteId = await context.Projects
+        var access = await GetProjectAccessAsync(
+            context,
+            scope,
+            projectId,
+            cancellationToken);
+
+        return access.SiteId;
+    }
+
+    public static async Task<ProjectAccessDetails> GetProjectAccessAsync(
+        ApplicationDbContext context,
+        ProjectDataScope scope,
+        Guid projectId,
+        CancellationToken cancellationToken)
+    {
+        var project = await context.Projects
             .AsNoTracking()
-            .Where(project =>
-                project.Id == projectId &&
-                project.CompanyId == scope.CompanyId)
-            .Select(project => (Guid?)project.ConstructionSiteId)
+            .Where(x =>
+                x.Id == projectId &&
+                !x.IsDeleted &&
+                (scope.IsSuperAdmin ||
+                 x.CompanyId == scope.CompanyId))
+            .Select(x => new
+            {
+                x.ConstructionSiteId,
+                ProjectCompanyId = x.CompanyId,
+                SiteCompanyId = x.ConstructionSite.CompanyId,
+                SiteIsDeleted = x.ConstructionSite.IsDeleted
+            })
             .SingleOrDefaultAsync(cancellationToken);
 
-        if (!siteId.HasValue)
+        if (project is null ||
+            project.SiteIsDeleted ||
+            project.ProjectCompanyId != project.SiteCompanyId)
         {
             throw new UnauthorizedAccessException(
                 "You are not authorized to access this project.");
@@ -111,9 +196,11 @@ internal static class ProjectDataAccess
         await EnsureSiteAccessAsync(
             context,
             scope,
-            siteId.Value,
+            project.ConstructionSiteId,
             cancellationToken);
 
-        return siteId.Value;
+        return new ProjectAccessDetails(
+            project.ConstructionSiteId,
+            project.ProjectCompanyId);
     }
 }
