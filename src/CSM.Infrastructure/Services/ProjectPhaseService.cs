@@ -288,6 +288,22 @@ var phase = new ProjectPhase
 
         if (request.Status == ProjectPhaseStatus.Completed)
         {
+            var linkedTaskStatuses = await _dbContext.WorkTasks
+                .Where(x =>
+                x.ProjectId == phase.ProjectId &&
+                x.CompanyId == phase.CompanyId &&
+                x.ProjectPhaseId == phase.Id)
+                .Select(x => x.Status)
+                .ToListAsync(cancellationToken);
+
+            if (linkedTaskStatuses.Count > 0 &&
+                linkedTaskStatuses.Any(
+                    status => status != WorkTaskStatus.Completed))
+            {
+                throw new ProjectPhaseManagementException(
+                    "A phase with linked tasks can only be completed when every linked task is completed.");
+            }
+
             if (!phase.ActualEndDate.HasValue)
             {
                 phase.ActualEndDate = today;

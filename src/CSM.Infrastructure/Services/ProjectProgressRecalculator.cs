@@ -23,18 +23,27 @@ public sealed class ProjectProgressRecalculator(
 
         foreach (var milestone in milestones)
         {
-            var tasks = await dbContext.WorkTasks
+            var linkedTasks = await dbContext.WorkTasks
                 .Where(x =>
                     x.ProjectId == projectId &&
                     x.CompanyId == companyId &&
-                    x.MilestoneId == milestone.Id &&
-                    x.Status != WorkTaskStatus.Cancelled)
+                    x.MilestoneId == milestone.Id)
                 .Select(x => new
                 {
                     x.ProgressPercentage,
                     x.Status
                 })
                 .ToListAsync(cancellationToken);
+
+            // Preserve manually managed milestones with no linked tasks.
+            if (linkedTasks.Count == 0)
+            {
+                continue;
+            }
+
+            var tasks = linkedTasks
+                .Where(x => x.Status != WorkTaskStatus.Cancelled)
+                .ToList();
 
             if (tasks.Count == 0)
             {
@@ -76,62 +85,80 @@ public sealed class ProjectProgressRecalculator(
             }
         }
 
+        var phasesQuery = dbContext.ProjectPhases
+            .Where(x =>
+                x.ProjectId == projectId &&
+                x.CompanyId == companyId);
+
         if (phaseId.HasValue)
         {
-            var phase = await dbContext.ProjectPhases
-                .SingleOrDefaultAsync(
-                    x =>
-                        x.Id == phaseId.Value &&
-                        x.ProjectId == projectId &&
-                        x.CompanyId == companyId,
-                    cancellationToken);
+            phasesQuery = phasesQuery.Where(
+                x => x.Id == phaseId.Value);
+        }
 
-            if (phase is not null)
-            {
-                var tasks = await dbContext.WorkTasks
-                    .Where(x =>
-                        x.ProjectId == projectId &&
-                        x.CompanyId == companyId &&
-                        x.ProjectPhaseId == phase.Id &&
-                        x.Status != WorkTaskStatus.Cancelled)
-                    .Select(x => new
-                    {
-                        x.ProgressPercentage,
-                        x.Status
-                    })
-                    .ToListAsync(cancellationToken);
+        var phases = await phasesQuery.ToListAsync(cancellationToken);
 
-                phase.ProgressPercentage = tasks.Count == 0
-                    ? 0m
-                    : Math.Round(
-                        tasks.Average(x => x.ProgressPercentage),
-                        2);
-
-                if (phase.Status is not
-                    (ProjectPhaseStatus.OnHold or
-                     ProjectPhaseStatus.Cancelled))
+        foreach (var phase in phases)
+        {
+            var linkedTasks = await dbContext.WorkTasks
+                .Where(x =>
+                    x.ProjectId == projectId &&
+                    x.CompanyId == companyId &&
+                    x.ProjectPhaseId == phase.Id)
+                .Select(x => new
                 {
-                    if (tasks.Count > 0 &&
-                        tasks.All(x =>
-                            x.Status == WorkTaskStatus.Completed))
-                    {
-                        phase.ProgressPercentage = 100m;
-                        phase.Status = ProjectPhaseStatus.Completed;
-                        phase.ActualStartDate ??= today;
-                        phase.ActualEndDate ??= today;
-                    }
-                    else
-                    {
-                        phase.Status = tasks.Any(x =>
-                            x.Status is WorkTaskStatus.InProgress
-                                or WorkTaskStatus.Blocked
-                                or WorkTaskStatus.OnHold)
-                            ? ProjectPhaseStatus.InProgress
-                            : ProjectPhaseStatus.NotStarted;
+                    x.ProgressPercentage,
+                    x.Status
+                })
+                .ToListAsync(cancellationToken);
 
-                        phase.ActualEndDate = null;
-                    }
-                }
+            // Preserve manually managed phases with no linked tasks.
+            if (linkedTasks.Count == 0)
+            {
+                continue;
+            }
+
+            var tasks = linkedTasks
+                .Where(x => x.Status != WorkTaskStatus.Cancelled)
+                .ToList();
+
+            if (tasks.Count == 0)
+            {
+                phase.ProgressPercentage = 0m;
+                phase.Status = ProjectPhaseStatus.Cancelled;
+                phase.ActualEndDate = null;
+                continue;
+            }
+
+            phase.ProgressPercentage = Math.Round(
+                tasks.Average(x => x.ProgressPercentage),
+                2);
+
+            if (phase.Status is
+                ProjectPhaseStatus.OnHold or
+                ProjectPhaseStatus.Cancelled)
+            {
+                continue;
+            }
+
+            if (tasks.All(x =>
+                x.Status == WorkTaskStatus.Completed))
+            {
+                phase.ProgressPercentage = 100m;
+                phase.Status = ProjectPhaseStatus.Completed;
+                phase.ActualStartDate ??= today;
+                phase.ActualEndDate ??= today;
+            }
+            else
+            {
+                phase.Status = tasks.Any(x =>
+                    x.Status is WorkTaskStatus.InProgress
+                        or WorkTaskStatus.Blocked
+                        or WorkTaskStatus.OnHold)
+                    ? ProjectPhaseStatus.InProgress
+                    : ProjectPhaseStatus.NotStarted;
+
+                phase.ActualEndDate = null;
             }
         }
 

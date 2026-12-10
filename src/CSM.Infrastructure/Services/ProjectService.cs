@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Projects;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,10 +14,17 @@ namespace CSM.Infrastructure.Services;
 public sealed class ProjectService : IProjectService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
+    private readonly ProjectProgressRecalculator _progressRecalculator;
 
-    public ProjectService(ApplicationDbContext dbContext)
+    public ProjectService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator,
+        ProjectProgressRecalculator progressRecalculator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
+        _progressRecalculator = progressRecalculator;
     }
 
     public async Task<IReadOnlyCollection<ProjectResponse>> GetAllAsync(
@@ -26,58 +34,43 @@ public sealed class ProjectService : IProjectService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view projects.",
+            cancellationToken);
 
         IQueryable<Project> query = _dbContext.Projects
             .AsNoTracking()
             .Include(x => x.ConstructionSite);
 
+        if (!IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue)
+            {
+                throw new ProjectManagementException(
+                    "Current user is not assigned to a company.",
+                    ManagementErrorType.Forbidden);
+            }
 
-if (!IsSuperAdmin(actor))
-{
-    if (!actor.CompanyId.HasValue)
-    {
-        throw new ProjectManagementException(
-            "Current user is not assigned to a company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
+            query = query.Where(
+                x => x.CompanyId == actor.CompanyId.Value);
 
-    query = query.Where(
-        x => x.CompanyId == actor.CompanyId.Value);
+            var activeAssignments = _dbContext.UserSiteAccesses
+                .AsNoTracking()
+                .Where(access =>
+                    access.UserId == actor.Id &&
+                    access.CompanyId == actor.CompanyId.Value &&
+                    access.IsActive &&
+                    !access.IsDeleted)
+                .Select(access => access.SiteId);
 
-    var activeAssignments = _dbContext.UserSiteAccesses
-        .AsNoTracking()
-        .Where(access =>
-            access.UserId == actor.Id &&
-            access.CompanyId == actor.CompanyId.Value &&
-            access.IsActive &&
-            !access.IsDeleted)
-        .Select(access => access.SiteId);
-
-    if (await activeAssignments.AnyAsync(cancellationToken))
-    {
-        query = query.Where(project =>
-            activeAssignments.Contains(project.ConstructionSiteId));
-    }
-    else if (HasRole(actor, AppRoles.CompanyAdmin))
-    {
-        // CompanyAdmin can see all projects within the company when no
-        // active site assignment narrows the user's scope.
-    }
-    else if (await HasProjectViewPermissionAsync(actor.Id, cancellationToken))
-    {
-        // Users with Projects_View can see company projects.
-    }
-    else
-    {
-        query = query.Where(project =>
-            _dbContext.UserSiteAccesses.Any(access =>
-                access.UserId == actor.Id &&
-                access.SiteId == project.ConstructionSiteId &&
-                access.CompanyId == project.CompanyId &&
-                access.IsActive));
-    }
-}
-
+            if (await activeAssignments.AnyAsync(cancellationToken))
+            {
+                query = query.Where(project =>
+                    activeAssignments.Contains(project.ConstructionSiteId));
+            }
+        }
 
         // Filter by selected construction site
         if (constructionSiteId.HasValue)
@@ -104,6 +97,12 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_View,
+            "You do not have permission to view projects.",
+            cancellationToken);
+
         var project = await GetProjectAsync(
             projectId,
             cancellationToken);
@@ -122,7 +121,11 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage projects.",
+            cancellationToken);
 
         ValidateInput(
             request.ProjectCode,
@@ -157,7 +160,16 @@ if (!IsSuperAdmin(actor))
                     "You cannot create a project for a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
 
-            if (!HasRole(actor, AppRoles.CompanyAdmin))
+            var hasActiveAssignments = await _dbContext.UserSiteAccesses
+                .AnyAsync(
+                    access =>
+                        access.UserId == actor.Id &&
+                        access.CompanyId == site.CompanyId &&
+                        access.IsActive &&
+                        !access.IsDeleted,
+                    cancellationToken);
+
+            if (hasActiveAssignments)
             {
                 var hasSiteAccess = await _dbContext.UserSiteAccesses
                     .AnyAsync(
@@ -165,13 +177,15 @@ if (!IsSuperAdmin(actor))
                             access.UserId == actor.Id &&
                             access.SiteId == site.Id &&
                             access.CompanyId == site.CompanyId &&
-                            access.IsActive,
+                            access.IsActive &&
+                            !access.IsDeleted,
                         cancellationToken);
 
                 if (!hasSiteAccess)
                 {
                     throw new ProjectManagementException(
-                        "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+                        "You are not assigned to this project's site.",
+                        CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
             }
         }
@@ -225,7 +239,11 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage projects.",
+            cancellationToken);
 
         var project = await GetProjectAsync(
             projectId,
@@ -271,7 +289,11 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_Manage,
+            "You do not have permission to manage projects.",
+            cancellationToken);
 
         var project = await GetProjectAsync(
             projectId,
@@ -294,6 +316,12 @@ if (!IsSuperAdmin(actor))
 
         if (request.Status == ProjectStatus.Completed)
         {
+            await _progressRecalculator.RecalculateAsync(
+                project.Id,
+                project.CompanyId,
+                null,
+                cancellationToken);
+
             await ValidateProjectCompletionAsync(
                 project,
                 cancellationToken);
@@ -344,19 +372,6 @@ if (!IsSuperAdmin(actor))
         return user;
     }
 
-    private async Task<bool> HasProjectViewPermissionAsync(
-        Guid userId,
-        CancellationToken cancellationToken)
-    {
-        return await _dbContext.UserRoles
-            .AsNoTracking()
-            .Where(x => x.UserId == userId)
-            .SelectMany(x => x.Role.GranularPermissions)
-            .AnyAsync(
-                x => x.Permission == GranularPermission.Projects_View,
-                cancellationToken);
-    }
-
     private async Task<Project> GetProjectAsync(
         Guid projectId,
         CancellationToken cancellationToken)
@@ -372,65 +387,48 @@ if (!IsSuperAdmin(actor))
     }
 
 
-private void EnsureProjectAccess(
-    User actor,
-    Project project)
-{
-    EnsureProjectRole(actor);
+    private void EnsureProjectAccess(
+        User actor,
+        Project project)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
 
-    var activeAssignments = _dbContext.UserSiteAccesses
-        .Where(access =>
+        if (!actor.CompanyId.HasValue ||
+            actor.CompanyId.Value != project.CompanyId)
+        {
+            throw new ProjectManagementException(
+                "You cannot access a project outside your company.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
+        var hasActiveAssignments = _dbContext.UserSiteAccesses.Any(access =>
             access.UserId == actor.Id &&
             access.CompanyId == project.CompanyId &&
             access.IsActive &&
             !access.IsDeleted);
 
-    if (activeAssignments.Any())
-    {
-        if (activeAssignments.Any(access =>
-                access.SiteId == project.ConstructionSiteId))
+        if (!hasActiveAssignments)
         {
             return;
         }
 
-        throw new ProjectManagementException(
-            "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        var hasProjectSiteAssignment = _dbContext.UserSiteAccesses.Any(access =>
+            access.UserId == actor.Id &&
+            access.CompanyId == project.CompanyId &&
+            access.SiteId == project.ConstructionSiteId &&
+            access.IsActive &&
+            !access.IsDeleted);
+
+        if (!hasProjectSiteAssignment)
+        {
+            throw new ProjectManagementException(
+                "You are not assigned to this project's site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
     }
-
-    if (IsSuperAdmin(actor))
-    {
-        return;
-    }
-
-    if (!actor.CompanyId.HasValue ||
-        actor.CompanyId.Value != project.CompanyId)
-    {
-        throw new ProjectManagementException(
-            "You cannot access a project outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
-
-    if (HasRole(actor, AppRoles.CompanyAdmin))
-    {
-        return;
-    }
-
-
-    if (HasRole(actor, AppRoles.SiteManager) &&
-        !activeAssignments.Any())
-    {
-        return;
-    }
-
-    var hasSiteAccess = activeAssignments.Any(
-        access => access.SiteId == project.ConstructionSiteId);
-
-    if (!hasSiteAccess)
-    {
-        throw new ProjectManagementException(
-            "You are not assigned to this project's site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
-}
-
 
     private async Task ValidateProjectCompletionAsync(
         Project project,
@@ -512,35 +510,21 @@ private void EnsureProjectAccess(
         }
     }
 
-    private static void EnsureCanModify(User actor)
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
         {
-            return;
+            throw new ProjectManagementException(
+                message,
+                ManagementErrorType.Forbidden);
         }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
-            return;
-        }
-
-        throw new ProjectManagementException(
-            "You are not authorized to create or modify projects.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
-
-    private static void EnsureProjectRole(User actor)
-    {
-        if (HasRole(actor, AppRoles.SuperAdmin) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor))
-        {
-            return;
-        }
-
-        throw new ProjectManagementException(
-            "You are not authorized to access projects.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static bool IsSuperAdmin(User user)

@@ -285,6 +285,23 @@ public sealed class MilestoneService : IMilestoneService
             return Map(milestone);
         }
 
+        var linkedTaskStatuses = await _dbContext.WorkTasks
+            .Where(x =>
+                x.ProjectId == milestone.ProjectId &&
+                x.CompanyId == milestone.CompanyId &&
+                x.MilestoneId == milestone.Id)
+            .Select(x => x.Status)
+            .ToListAsync(cancellationToken);
+
+        if (linkedTaskStatuses.Count > 0 &&
+            linkedTaskStatuses.Any(
+                status => status != WorkTaskStatus.Completed))
+        {
+            throw new MilestoneManagementException(
+                "A milestone with linked tasks can only be completed when every linked task is completed.",
+                ManagementErrorType.Conflict);
+        }
+
         milestone.Status = MilestoneStatus.Completed;
         milestone.ActualDate = DateOnly.FromDateTime(DateTime.UtcNow);
 
