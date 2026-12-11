@@ -423,6 +423,13 @@ public sealed class WorkTaskService : IWorkTaskService
                 CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
+        if (progressPercentage < task.ProgressPercentage)
+        {
+            throw new WorkTaskManagementException(
+                $"Daily progress cannot decrease the existing task progress of {task.ProgressPercentage}%.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
+
         if (progressPercentage == 0m)
         {
             return Map(task);
@@ -537,6 +544,8 @@ public sealed class WorkTaskService : IWorkTaskService
         var createsCycle = await WouldCreateCycleAsync(
             task.Id,
             dependsOnTask.Id,
+            task.ProjectId,
+            task.CompanyId,
             cancellationToken);
 
         if (createsCycle)
@@ -763,14 +772,31 @@ public sealed class WorkTaskService : IWorkTaskService
     private async Task<bool> WouldCreateCycleAsync(
         Guid taskId,
         Guid dependsOnTaskId,
+        Guid projectId,
+        Guid companyId,
         CancellationToken cancellationToken)
     {
-        var dependencies = await _dbContext.WorkTaskDependencies
-            .AsNoTracking()
-            .Select(x => new
+        var dependencies = await (
+            from dependency in _dbContext.WorkTaskDependencies
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+            join sourceTask in _dbContext.WorkTasks
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                on dependency.WorkTaskId equals sourceTask.Id
+            join targetTask in _dbContext.WorkTasks
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                on dependency.DependsOnTaskId equals targetTask.Id
+            where dependency.CompanyId == companyId
+                && sourceTask.CompanyId == companyId
+                && targetTask.CompanyId == companyId
+                && sourceTask.ProjectId == projectId
+                && targetTask.ProjectId == projectId
+            select new
             {
-                x.WorkTaskId,
-                x.DependsOnTaskId
+                dependency.WorkTaskId,
+                dependency.DependsOnTaskId
             })
             .ToListAsync(cancellationToken);
 

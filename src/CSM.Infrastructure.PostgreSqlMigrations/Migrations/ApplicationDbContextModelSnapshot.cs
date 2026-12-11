@@ -6451,6 +6451,75 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.ToTable("WorkTaskDependencies", (string)null);
                 });
 
+            modelBuilder.Entity("CSM.Domain.Entities.Projects.WorkTaskResourceAssignment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("ActualHours")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateOnly>("AssignedDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("DeletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("boolean");
+
+                    b.Property<decimal>("PlannedHours")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("Remarks")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("WorkTaskId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("WorkTaskId");
+
+                    b.HasIndex("CompanyId", "WorkTaskId", "EmployeeId", "AssignedDate")
+                        .IsUnique()
+                        .HasFilter("\"IsDeleted\" = FALSE");
+
+                    b.ToTable("WorkTaskResourceAssignments", (string)null);
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.DataProtection.EntityFrameworkCore.DataProtectionKey", b =>
                 {
                     b.Property<int>("Id")
@@ -7751,6 +7820,25 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Navigation("WorkTask");
                 });
 
+            modelBuilder.Entity("CSM.Domain.Entities.Projects.WorkTaskResourceAssignment", b =>
+                {
+                    b.HasOne("CSM.Domain.Entities.HRM.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CSM.Domain.Entities.Projects.WorkTask", "WorkTask")
+                        .WithMany("ResourceAssignments")
+                        .HasForeignKey("WorkTaskId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+
+                    b.Navigation("WorkTask");
+                });
+
             modelBuilder.Entity("CSM.Domain.Entities.Compliance.Document", b =>
                 {
                     b.Navigation("Versions");
@@ -8008,6 +8096,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Navigation("Dependencies");
 
                     b.Navigation("DependentTasks");
+
+                    b.Navigation("ResourceAssignments");
                 });
 #pragma warning restore 612, 618
         }

@@ -436,7 +436,9 @@ public sealed class ProjectService : IProjectService
     {
         var phases = await _dbContext.ProjectPhases
             .AsNoTracking()
-            .Where(x => x.ProjectId == project.Id)
+            .Where(x =>
+                x.ProjectId == project.Id &&
+                x.CompanyId == project.CompanyId)
             .Select(x => new
             {
                 x.Id,
@@ -470,6 +472,7 @@ public sealed class ProjectService : IProjectService
             .AsNoTracking()
             .Where(x =>
                 x.ProjectId == project.Id &&
+                x.CompanyId == project.CompanyId &&
                 x.Status != WorkTaskStatus.Completed &&
                 x.Status != WorkTaskStatus.Cancelled)
             .Select(x => x.TaskNumber)
@@ -489,6 +492,7 @@ public sealed class ProjectService : IProjectService
            .AsNoTracking()
            .Where(x =>
                x.ProjectId == project.Id &&
+               x.CompanyId == project.CompanyId &&
                x.Status != MilestoneStatus.Completed)
            .Select(x => x.Name)
            .ToListAsync(cancellationToken);

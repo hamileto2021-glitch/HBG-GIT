@@ -46,4 +46,7 @@ public class WorkTask : TenantEntity
 
     public ICollection<DailyProgressTaskEntry> DailyProgressEntries { get; set; }
         = new List<DailyProgressTaskEntry>();
+
+    public ICollection<WorkTaskResourceAssignment> ResourceAssignments { get; set; }
+        = new List<WorkTaskResourceAssignment>();
 }

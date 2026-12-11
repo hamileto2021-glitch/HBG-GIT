@@ -13,8 +13,6 @@ public sealed class ProjectProgressRecalculator(
         Guid? phaseId,
         CancellationToken cancellationToken = default)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
         var milestones = await dbContext.Milestones
             .Where(x =>
                 x.CompanyId == companyId &&
@@ -31,7 +29,8 @@ public sealed class ProjectProgressRecalculator(
                 .Select(x => new
                 {
                     x.ProgressPercentage,
-                    x.Status
+                    x.Status,
+                    x.ActualEndDate
                 })
                 .ToListAsync(cancellationToken);
 
@@ -76,7 +75,9 @@ public sealed class ProjectProgressRecalculator(
             if (allCompleted)
             {
                 milestone.Status = MilestoneStatus.Completed;
-                milestone.ActualDate ??= today;
+                milestone.ActualDate = tasks
+                    .Where(x => x.ActualEndDate.HasValue)
+                    .Max(x => x.ActualEndDate);
             }
             else
             {
@@ -108,7 +109,9 @@ public sealed class ProjectProgressRecalculator(
                 .Select(x => new
                 {
                     x.ProgressPercentage,
-                    x.Status
+                    x.Status,
+                    x.ActualStartDate,
+                    x.ActualEndDate
                 })
                 .ToListAsync(cancellationToken);
 
@@ -126,6 +129,7 @@ public sealed class ProjectProgressRecalculator(
             {
                 phase.ProgressPercentage = 0m;
                 phase.Status = ProjectPhaseStatus.Cancelled;
+                phase.ActualStartDate = null;
                 phase.ActualEndDate = null;
                 continue;
             }
@@ -146,8 +150,12 @@ public sealed class ProjectProgressRecalculator(
             {
                 phase.ProgressPercentage = 100m;
                 phase.Status = ProjectPhaseStatus.Completed;
-                phase.ActualStartDate ??= today;
-                phase.ActualEndDate ??= today;
+                phase.ActualStartDate = tasks
+                    .Where(x => x.ActualStartDate.HasValue)
+                    .Min(x => x.ActualStartDate);
+                phase.ActualEndDate = tasks
+                    .Where(x => x.ActualEndDate.HasValue)
+                    .Max(x => x.ActualEndDate);
             }
             else
             {
@@ -158,6 +166,9 @@ public sealed class ProjectProgressRecalculator(
                     ? ProjectPhaseStatus.InProgress
                     : ProjectPhaseStatus.NotStarted;
 
+                phase.ActualStartDate = tasks
+                    .Where(x => x.ActualStartDate.HasValue)
+                    .Min(x => x.ActualStartDate);
                 phase.ActualEndDate = null;
             }
         }

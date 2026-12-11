@@ -1,3 +1,4 @@
+using CSM.Application.Projects.WorkTaskResourceAssignments;
 using CSM.Application.Inventory.StockAdjustments;
 using CSM.Application.Procurement.RebarSpecs;
 using CSM.Application.Procurement.GoodsReceipts;
@@ -364,6 +365,7 @@ services.AddScoped<IProjectMilestoneService, ProjectMilestoneService>();
 services.AddScoped<IWbsTaskService, WbsTaskService>();
 services.AddScoped<IProjectProgressService, ProjectProgressService>();
 services.AddScoped<ITaskResourceAssignmentService, TaskResourceAssignmentService>();
+services.AddScoped<IWorkTaskResourceAssignmentService, WorkTaskResourceAssignmentService>();
 services.AddScoped<IExecutiveDashboardService, ExecutiveDashboardService>();
 services.AddScoped<IRolePermissionService, RolePermissionService>();
 services.AddScoped<

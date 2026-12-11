@@ -46,6 +46,7 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<Milestone> Milestones => Set<Milestone>();
     public DbSet<WorkTask> WorkTasks => Set<WorkTask>();
     public DbSet<WorkTaskDependency> WorkTaskDependencies => Set<WorkTaskDependency>();
+    public DbSet<WorkTaskResourceAssignment> WorkTaskResourceAssignments => Set<WorkTaskResourceAssignment>();
     public DbSet<DailyProgressPhoto> DailyProgressPhotos => Set<DailyProgressPhoto>();
 
     public DbSet<DailyProgressLog> DailyProgressLogs => Set<DailyProgressLog>();
