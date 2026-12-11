@@ -2,9 +2,13 @@
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Projects
+@using CSM.Web.Models.HRM
+@using CSM.Web.Models.Projects.WorkTaskResourceAssignments
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IEmployeeService EmployeeService
+@inject IWorkTaskResourceAssignmentService AssignmentService
 @inject NavigationManager Navigation
 
 <PageTitle>Task Details</PageTitle>
@@ -190,6 +194,134 @@ else
 
         </div>
 
+        <!-- WorkTask Resource Assignments -->
+        <div class="card shadow-sm border-0 mb-4">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center">
+                <strong>Assigned Resources</strong>
+                <PermissionView AnyOf="@ProjectManagePermission">
+                    <button class="btn btn-sm btn-primary" @onclick="StartNewAssignment">
+                        + Assign Employee
+                    </button>
+                </PermissionView>
+            </div>
+
+            <div class="card-body">
+                @if (!string.IsNullOrWhiteSpace(_assignmentMessage))
+                {
+                    <div class="alert alert-success">@_assignmentMessage</div>
+                }
+                @if (!string.IsNullOrWhiteSpace(_assignmentError))
+                {
+                    <div class="alert alert-danger">@_assignmentError</div>
+                }
+
+                @if (_assignments.Count == 0)
+                {
+                    <p class="text-muted mb-0">No employees assigned to this task.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Employee</th>
+                                    <th>Role</th>
+                                    <th>Assigned Date</th>
+                                    <th>Planned Hours</th>
+                                    <th>Actual Hours</th>
+                                    <th>Remarks</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var assignment in _assignments)
+                                {
+                                    <tr>
+                                        <td>@assignment.EmployeeName</td>
+                                        <td>@assignment.Role</td>
+                                        <td>@assignment.AssignedDate.ToString("dd MMM yyyy")</td>
+                                        <td>@assignment.PlannedHours.ToString("0.##")</td>
+                                        <td>@assignment.ActualHours.ToString("0.##")</td>
+                                        <td>@(assignment.Remarks ?? "-")</td>
+                                        <td>
+                                            <PermissionView AnyOf="@ProjectManagePermission">
+                                                <button class="btn btn-sm btn-outline-primary me-1"
+                                                        @onclick="() => EditAssignment(assignment)">
+                                                    Edit
+                                                </button>
+                                                <button class="btn btn-sm btn-outline-danger"
+                                                        @onclick="() => DeleteAssignment(assignment.Id)">
+                                                    Delete
+                                                </button>
+                                            </PermissionView>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (_showAssignmentForm)
+                {
+                    <hr />
+                    <h6 class="mb-3">@(_editingAssignmentId.HasValue ? "Edit Assignment" : "New Resource Assignment")</h6>
+
+                    <EditForm Model="_assignmentForm" OnValidSubmit="SaveAssignment">
+                        <DataAnnotationsValidator />
+                        <div class="row g-3">
+                            @if (!_editingAssignmentId.HasValue)
+                            {
+                                <div class="col-md-6">
+                                    <label class="form-label">Employee</label>
+                                    <InputSelect class="form-select" @bind-Value="_assignmentForm.EmployeeId">
+                                        <option value="@Guid.Empty">Select employee</option>
+                                        @foreach (var employee in _employees)
+                                        {
+                                            <option value="@employee.Id">
+                                                @employee.EmployeeNumber - @employee.FirstName @employee.MiddleName @employee.LastName
+                                            </option>
+                                        }
+                                    </InputSelect>
+                                </div>
+                            }
+
+                            <div class="col-md-6">
+                                <label class="form-label">Role</label>
+                                <InputText class="form-control" @bind-Value="_assignmentForm.Role" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Planned Hours</label>
+                                <InputNumber class="form-control" @bind-Value="_assignmentForm.PlannedHours" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Actual Hours</label>
+                                <InputNumber class="form-control" @bind-Value="_assignmentForm.ActualHours" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Assigned Date</label>
+                                <InputDate class="form-control" @bind-Value="_assignmentForm.AssignedDate" />
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Remarks</label>
+                                <InputTextArea class="form-control" @bind-Value="_assignmentForm.Remarks" />
+                            </div>
+                            <div class="col-12">
+                                <button type="submit" class="btn btn-primary" disabled="@_savingAssignment">
+                                    @(_savingAssignment ? "Saving..." : "Save Assignment")
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary ms-2"
+                                        @onclick="CancelAssignment">
+                                    Cancel
+                                </button>
+                            </div>
+                        </div>
+                    </EditForm>
+                }
+            </div>
+        </div>
+
         <!-- Daily Progress -->
         <div class="card shadow-sm border-0">
 
@@ -241,6 +373,22 @@ else
 
     private Guid _dailyLogId;
 
+    private static readonly string[] ProjectManagePermission = ["Projects_Manage"];
+
+    private List<WorkTaskResourceAssignmentResponse> _assignments = [];
+    private IReadOnlyList<EmployeeResponse> _employees = [];
+    private CreateWorkTaskResourceAssignmentRequest _assignmentForm = NewAssignmentForm();
+    private Guid? _editingAssignmentId;
+    private bool _showAssignmentForm;
+    private bool _savingAssignment;
+    private string _assignmentMessage = string.Empty;
+    private string _assignmentError = string.Empty;
+
+    private static CreateWorkTaskResourceAssignmentRequest NewAssignmentForm() => new()
+    {
+        AssignedDate = DateOnly.FromDateTime(DateTime.Today)
+    };
+
     private int TotalLabour =>
         _entries.Sum(x => x.LabourCount);
 
@@ -261,6 +409,29 @@ else
 
         var tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
         _task = tasks.FirstOrDefault(x => x.Id == TaskId);
+
+        if (_task is not null)
+        {
+            try
+            {
+                _assignments = await AssignmentService.GetByTaskAsync(TaskId);
+            }
+            catch (Exception ex)
+            {
+                _assignmentError = ex.Message;
+            }
+
+            try
+            {
+                _employees = await EmployeeService.GetEmployeesAsync(status: "Active");
+            }
+            catch (Exception ex)
+            {
+                _assignmentError = string.IsNullOrEmpty(_assignmentError)
+                    ? ex.Message
+                    : $"{_assignmentError} Employee list: {ex.Message}";
+            }
+        }
 
         _logs = await ProjectService.GetTaskDailyProgressAsync(ProjectId);
 
@@ -287,6 +458,120 @@ else
 
         _loading = false;
         StateHasChanged();
+    }
+
+    void StartNewAssignment()
+    {
+        _assignmentForm = NewAssignmentForm();
+        _editingAssignmentId = null;
+        _assignmentMessage = string.Empty;
+        _assignmentError = string.Empty;
+        _showAssignmentForm = true;
+    }
+
+    void EditAssignment(WorkTaskResourceAssignmentResponse assignment)
+    {
+        _assignmentForm = new CreateWorkTaskResourceAssignmentRequest
+        {
+            WorkTaskId = assignment.WorkTaskId,
+            EmployeeId = assignment.EmployeeId,
+            Role = assignment.Role,
+            PlannedHours = assignment.PlannedHours,
+            ActualHours = assignment.ActualHours,
+            AssignedDate = assignment.AssignedDate,
+            Remarks = assignment.Remarks
+        };
+
+        _editingAssignmentId = assignment.Id;
+        _assignmentMessage = string.Empty;
+        _assignmentError = string.Empty;
+        _showAssignmentForm = true;
+    }
+
+    async Task SaveAssignment()
+    {
+        _assignmentMessage = string.Empty;
+        _assignmentError = string.Empty;
+
+        if (_assignmentForm.AssignedDate == default ||
+            string.IsNullOrWhiteSpace(_assignmentForm.Role) ||
+            _assignmentForm.PlannedHours < 0 ||
+            _assignmentForm.ActualHours < 0 ||
+            _assignmentForm.PlannedHours > 9999 ||
+            _assignmentForm.ActualHours > 9999)
+        {
+            _assignmentError = "Enter a valid role, date and hours between 0 and 9999.";
+            return;
+        }
+
+        if (!_editingAssignmentId.HasValue &&
+            _assignmentForm.EmployeeId == Guid.Empty)
+        {
+            _assignmentError = "Select an employee.";
+            return;
+        }
+
+        _savingAssignment = true;
+
+        try
+        {
+            if (_editingAssignmentId.HasValue)
+            {
+                var request = new UpdateWorkTaskResourceAssignmentRequest
+                {
+                    Role = _assignmentForm.Role,
+                    PlannedHours = _assignmentForm.PlannedHours,
+                    ActualHours = _assignmentForm.ActualHours,
+                    AssignedDate = _assignmentForm.AssignedDate,
+                    Remarks = _assignmentForm.Remarks
+                };
+
+                await AssignmentService.UpdateAsync(_editingAssignmentId.Value, request);
+                _assignmentMessage = "Resource assignment updated.";
+            }
+            else
+            {
+                _assignmentForm.WorkTaskId = TaskId;
+                await AssignmentService.CreateAsync(_assignmentForm);
+                _assignmentMessage = "Employee assigned successfully.";
+            }
+
+            _assignments = await AssignmentService.GetByTaskAsync(TaskId);
+            _showAssignmentForm = false;
+            _editingAssignmentId = null;
+        }
+        catch (Exception ex)
+        {
+            _assignmentError = ex.Message;
+        }
+        finally
+        {
+            _savingAssignment = false;
+        }
+    }
+
+    async Task DeleteAssignment(Guid id)
+    {
+        _assignmentMessage = string.Empty;
+        _assignmentError = string.Empty;
+
+        try
+        {
+            await AssignmentService.DeleteAsync(id);
+            _assignments = await AssignmentService.GetByTaskAsync(TaskId);
+            _assignmentMessage = "Resource assignment deleted.";
+        }
+        catch (Exception ex)
+        {
+            _assignmentError = ex.Message;
+        }
+    }
+
+    void CancelAssignment()
+    {
+        _showAssignmentForm = false;
+        _editingAssignmentId = null;
+        _assignmentForm = NewAssignmentForm();
     }
 
     void AddEntry()

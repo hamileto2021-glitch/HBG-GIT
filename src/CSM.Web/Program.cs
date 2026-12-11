@@ -123,6 +123,7 @@ builder.Services.AddScoped<CurrentSiteContext>();
     builder.Services.AddScoped<IVendorService, VendorService>();
 
     builder.Services.AddScoped<IEquipmentService, EquipmentService>();
+    builder.Services.AddScoped<IWorkTaskResourceAssignmentService, WorkTaskResourceAssignmentService>();
 
     builder.Services.AddScoped<UserWebService>();
 
