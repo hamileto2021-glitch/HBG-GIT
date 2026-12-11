@@ -523,7 +523,14 @@ public class ProjectService : IProjectService
             "DailyProgressTaskEntries",
             request);
 
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"Creating daily progress task entry failed. HTTP {(int)response.StatusCode} ({response.StatusCode}). Response: {error}",
+                null,
+                response.StatusCode);
+        }
 
         return (await response.Content.ReadFromJsonAsync<DailyProgressTaskEntryResponse>())!;
     }
