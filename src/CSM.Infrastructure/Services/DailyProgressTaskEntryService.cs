@@ -116,43 +116,48 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
                 ManagementErrorType.Conflict);
         }
 
-        await using var transaction =
-            await _db.Database.BeginTransactionAsync(cancellationToken);
+        var strategy = _db.Database.CreateExecutionStrategy();
 
-        await _workTaskService.RecordDailyProgressAsync(
-            currentUserId,
-            task.Id,
-            request.ProgressPercentage,
-            cancellationToken);
-
-        var entry = new DailyProgressTaskEntry
+        return await strategy.ExecuteAsync(async () =>
         {
-            CompanyId = log.CompanyId,
-            DailyProgressLogId = log.Id,
-            WorkTaskId = task.Id,
-            ProgressPercentage = request.ProgressPercentage,
-            LabourCount = request.LabourCount,
-            EquipmentHours = request.EquipmentHours,
-            WorkCompleted = request.WorkCompleted.Trim(),
-            Remarks = request.Remarks
-        };
+            await using var transaction =
+                await _db.Database.BeginTransactionAsync(cancellationToken);
 
-        _db.DailyProgressTaskEntries.Add(entry);
+            await _workTaskService.RecordDailyProgressAsync(
+                currentUserId,
+                task.Id,
+                request.ProgressPercentage,
+                cancellationToken);
 
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+            var entry = new DailyProgressTaskEntry
+            {
+                CompanyId = log.CompanyId,
+                DailyProgressLogId = log.Id,
+                WorkTaskId = task.Id,
+                ProgressPercentage = request.ProgressPercentage,
+                LabourCount = request.LabourCount,
+                EquipmentHours = request.EquipmentHours,
+                WorkCompleted = request.WorkCompleted.Trim(),
+                Remarks = request.Remarks
+            };
 
-        return new DailyProgressTaskEntryResponse(
-            entry.Id,
-            task.Id,
-            task.TaskNumber,
-            task.Title,
-            entry.ProgressPercentage,
-            entry.LabourCount,
-            0,
-            entry.EquipmentHours,
-            entry.WorkCompleted,
-            entry.Remarks);
+            _db.DailyProgressTaskEntries.Add(entry);
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return new DailyProgressTaskEntryResponse(
+                entry.Id,
+                task.Id,
+                task.TaskNumber,
+                task.Title,
+                entry.ProgressPercentage,
+                entry.LabourCount,
+                0,
+                entry.EquipmentHours,
+                entry.WorkCompleted,
+                entry.Remarks);
+        });
     }
 
     public async Task<EquipmentEntryResponse> AddEquipmentAsync(
