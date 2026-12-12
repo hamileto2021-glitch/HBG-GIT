@@ -18,8 +18,11 @@
 }
 else if (_project is null)
 {
-    <div class="alert alert-danger">
-        Project not found.
+    <div class="container py-4">
+        <div class="alert alert-danger">@(_error ?? "Project not found.")</div>
+        <button class="btn btn-outline-primary" @onclick="LoadProject">
+            Retry
+        </button>
     </div>
 }
 else
@@ -243,6 +246,12 @@ else
                             </InputSelect>
                         </div>
 
+                        @if (!string.IsNullOrWhiteSpace(_statusError))
+                        {
+                            <div class="alert alert-danger" role="alert">
+                                @_statusError
+                            </div>
+                        }
                         <button class="btn btn-primary w-100"
                                 @onclick="UpdateStatus">
                             Update Status
@@ -336,15 +345,16 @@ else
 @code {
     private static readonly string[] ProjectManagePermission = ["Projects_Manage"];
 
-
     [Parameter]
     public Guid Id { get; set; }
 
     private ProjectDetail? _project;
     private List<ProjectMilestone> _milestones = [];
     private string? _milestoneError;
+    private string? _error;
+    private string? _statusError;
     private bool _loading = true;
-    private bool _loaded;
+    private bool _savingStatus;
     private string SelectedStatus = "Planning";
 
     private IReadOnlyList<string> AvailableStatuses =>
@@ -360,52 +370,93 @@ else
             _ => [_project?.Status ?? "Draft"]
         };
 
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+        await LoadProject();
+    }
 
-        _loaded = true;
-
-        _project = await ProjectService.GetProjectAsync(Id);
+    private async Task LoadProject()
+    {
+        _loading = true;
+        _error = null;
+        _milestoneError = null;
 
         try
         {
-            _milestones = await ProjectService.GetProjectMilestonesAsync(Id);
+            _project = await ProjectService.GetProjectAsync(Id);
+
+            if (_project is null)
+            {
+                _error = "Project not found or you do not have access to it.";
+                _milestones = [];
+                return;
+            }
+
+            SelectedStatus = _project.Status;
+
+            try
+            {
+                _milestones = await ProjectService.GetProjectMilestonesAsync(Id);
+            }
+            catch
+            {
+                _milestones = [];
+                _milestoneError = "Unable to load project milestones. Please retry.";
+            }
         }
         catch
         {
-            _milestoneError = "Unable to load project milestones.";
+            _project = null;
+            _milestones = [];
+            _error = "Unable to load project details. Check your connection and try again.";
         }
-
-        SelectedStatus = _project?.Status ?? "Planning";
-
-        _loading = false;
-
-        StateHasChanged();
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private async Task UpdateStatus()
     {
-        if (_project is null)
+        if (_project is null || _savingStatus)
             return;
 
-        var success = await ProjectService.ChangeProjectStatusAsync(
-            Id,
-            SelectedStatus);
+        _statusError = null;
+        _savingStatus = true;
 
-        if (!success)
-            return;
+        try
+        {
+            var success = await ProjectService.ChangeProjectStatusAsync(
+                Id,
+                SelectedStatus);
 
-        _project = await ProjectService.GetProjectAsync(Id);
+            if (!success)
+            {
+                _statusError = "Project status could not be updated. Check your permissions and try again.";
+                return;
+            }
 
-        SelectedStatus = _project?.Status ?? "Draft";
+            _project = await ProjectService.GetProjectAsync(Id);
 
-        StateHasChanged();
+            if (_project is null)
+            {
+                _statusError = "Status was updated, but the project details could not be reloaded.";
+                return;
+            }
+
+            SelectedStatus = _project.Status;
+        }
+        catch
+        {
+            _statusError = "An error occurred while updating the project status. Please try again.";
+        }
+        finally
+        {
+            _savingStatus = false;
+        }
     }
 
-    void Back()
+    private void Back()
     {
         if (_project is null)
         {
@@ -416,22 +467,22 @@ else
         Navigation.NavigateTo($"/sites/{_project.SiteId}", true);
     }
 
-    void EditProject()
+    private void EditProject()
         => Navigation.NavigateTo($"/projects/{Id}/edit");
 
-    void OpenGantt()
+    private void OpenGantt()
         => Navigation.NavigateTo($"/projects/{Id}/gantt");
 
-    void OpenPhases()
+    private void OpenPhases()
         => Navigation.NavigateTo($"/projects/{Id}/phases");
 
-    void OpenMilestones()
+    private void OpenMilestones()
         => Navigation.NavigateTo($"/projects/{Id}/milestones");
 
-    void NewTask()
+    private void NewTask()
         => Navigation.NavigateTo($"/projects/{Id}/phases");
 
-    static string StatusBadge(string status) => status switch
+    private static string StatusBadge(string status) => status switch
     {
         "Planning" => "badge bg-secondary",
         "Active" => "badge bg-success",
@@ -440,7 +491,6 @@ else
         _ => "badge bg-dark"
     };
 }
-
 <style>
     .action-btn{
         height:52px;

@@ -1,0 +1,196 @@
+@page "/projects/{ProjectId:guid}/phases/{PhaseId:guid}/edit"
+@rendermode InteractiveServer
+
+@using CSM.Web.Models.Projects
+@using CSM.Web.Services
+
+@inject IProjectService ProjectService
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Project Phase</PageTitle>
+
+@if (_loading)
+{
+    <div class="container py-5 text-center">
+        <div class="spinner-border text-primary"></div>
+        <p class="mt-3">Loading phase...</p>
+    </div>
+}
+else if (_phase is null)
+{
+    <div class="container py-4">
+        <div class="alert alert-danger">@(_loadError ?? "Phase not found.")</div>
+            @if (!string.IsNullOrWhiteSpace(_loadError))
+            {
+                <button class="btn btn-outline-primary me-2" @onclick="LoadPhase">Retry</button>
+            }
+        <button class="btn btn-outline-secondary" @onclick="Back">Back to WBS</button>
+    </div>
+}
+else
+{
+    <div class="container py-4">
+        <div class="mb-4">
+            <button class="btn btn-outline-secondary mb-3" type="button" @onclick="Back" disabled="@_saving">
+                ← WBS
+            </button>
+            <h2>Edit Project Phase</h2>
+            <p class="text-muted">@_phase.PhaseNumber</p>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger">@_error</div>
+        }
+
+        <EditForm Model="_request" OnValidSubmit="Save">
+            <DataAnnotationsValidator />
+                    <ValidationSummary />
+            <div class="card shadow-sm border-0">
+                <div class="card-header bg-white">
+                    <strong>Phase Information</strong>
+                </div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Phase Name</label>
+                            <InputText class="form-control" @bind-Value="_request.Name" />
+                            <ValidationMessage For="@(() => _request.Name)" />
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Sequence</label>
+                            <InputNumber class="form-control" @bind-Value="_request.Sequence" />
+                            <ValidationMessage For="@(() => _request.Sequence)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Planned Start</label>
+                            <InputDate class="form-control" @bind-Value="_request.PlannedStartDate" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Planned Finish</label>
+                            <InputDate class="form-control" @bind-Value="_request.PlannedEndDate" />
+                            <ValidationMessage For="@(() => _request.PlannedEndDate)" />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">Description</label>
+                            <InputTextArea class="form-control" rows="5"
+                                           @bind-Value="_request.Description" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Status</label>
+                            <input class="form-control" value="@_phase.Status" disabled />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Calculated Progress</label>
+                            <input class="form-control"
+                                   value="@($"{_phase.ProgressPercentage:0.##}%")" disabled />
+                        </div>
+                    </div>
+                </div>
+                <div class="card-footer bg-white d-flex justify-content-end gap-2">
+                    <button class="btn btn-outline-secondary" type="button" @onclick="Back" disabled="@_saving">
+                        Cancel
+                    </button>
+                    <button class="btn btn-primary" type="submit" disabled="@_saving">
+                        @(_saving ? "Saving..." : "Save Changes")
+                    </button>
+                </div>
+            </div>
+        </EditForm>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public Guid PhaseId { get; set; }
+
+    private ProjectPhase? _phase;
+    private UpdateProjectPhaseRequest _request = new();
+    private bool _loading = true;
+    private bool _saving;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadPhase();
+    }
+
+    private async Task LoadPhase()
+    {
+        _loading = true;
+        _loadError = null;
+        _error = null;
+
+        try
+        {
+            var phases = await ProjectService.GetProjectPhasesAsync(ProjectId);
+            _phase = phases.FirstOrDefault(x => x.Id == PhaseId);
+
+            if (_phase is null)
+            {
+                _loadError = "Phase not found or you do not have access to it.";
+                return;
+            }
+
+            _request = new UpdateProjectPhaseRequest
+            {
+                Name = _phase.Name,
+                Description = _phase.Description,
+                Sequence = _phase.Sequence,
+                PlannedStartDate = _phase.PlannedStartDate,
+                PlannedEndDate = _phase.PlannedEndDate,
+                ActualStartDate = _phase.ActualStartDate,
+                ActualEndDate = _phase.ActualEndDate,
+                ProgressPercentage = _phase.ProgressPercentage,
+                Status = _phase.Status
+            };
+        }
+        catch
+        {
+            _phase = null;
+            _loadError = "Unable to load project phase. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (_phase is null || _saving)
+            return;
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            var success = await ProjectService.UpdateProjectPhaseAsync(
+                PhaseId,
+                _request);
+
+            if (success)
+            {
+                Navigation.NavigateTo($"/projects/{ProjectId}/phases", true);
+                return;
+            }
+
+            _error = "Unable to update project phase. Check your permission and try again.";
+        }
+        catch
+        {
+            _error = "Unable to update project phase. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Back()
+    {
+        Navigation.NavigateTo($"/projects/{ProjectId}/phases");
+    }
+}

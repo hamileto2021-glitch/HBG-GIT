@@ -17,6 +17,7 @@ public interface IProjectService
 
     Task<List<WorkTask>> GetWorkTasksAsync(Guid projectId);
     Task<(bool Success, string Message)> CreateTaskAsync(CreateWorkTaskRequest request);
+    Task<(bool Success, string Message)> UpdateTaskAsync(Guid taskId, UpdateWorkTaskRequest request);
 
     Task<List<ProjectPhase>> GetProjectPhasesAsync(Guid projectId);
     Task<bool> CreateProjectPhaseAsync(CreateProjectPhaseRequest request);

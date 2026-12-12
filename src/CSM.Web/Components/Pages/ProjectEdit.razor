@@ -19,20 +19,31 @@
 else if (_project is null)
 {
     <div class="container py-4">
-        <div class="alert alert-danger">
-            Project not found.
-        </div>
+        <div class="alert alert-danger">@(_loadError ?? "Project not found.")</div>
+        @if (!string.IsNullOrWhiteSpace(_loadError))
+        {
+            <button class="btn btn-outline-primary" @onclick="LoadProject">Retry</button>
+        }
     </div>
 }
 else
 {
-    <div class="container py-4">
+    <EditForm Model="_request" OnValidSubmit="Save">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="container pt-3">
+                <div class="alert alert-danger" role="alert">@_error</div>
+            </div>
+        }
+        <div class="container py-4">
 
         <div class="d-flex justify-content-between align-items-center mb-4">
 
             <div>
                 <button class="btn btn-outline-secondary mb-3"
-                        @onclick="Cancel">
+                        @onclick="Cancel" disabled="@_saving">
                     ← Project Details
                 </button>
 
@@ -40,9 +51,8 @@ else
                 <small class="text-muted">@_project.Code</small>
             </div>
 
-            <button class="btn btn-success"
-                    @onclick="Save">
-                Save Changes
+            <button class="btn btn-success" type="submit" disabled="@_saving">
+                @(_saving ? "Saving..." : "Save Changes")
             </button>
 
         </div>
@@ -60,7 +70,8 @@ else
                     <div class="col-md-6">
                         <label class="form-label">Project Name</label>
                         <InputText class="form-control"
-                                   @bind-Value="_project.Name"/>
+                                   @bind-Value="_request.Name"/>
+                        <ValidationMessage For="@(() => _request.Name)" />
                     </div>
 
                     <div class="col-md-6">
@@ -86,14 +97,15 @@ else
                         <label class="form-label">Planned Start</label>
 
                         <InputDate class="form-control"
-                                   @bind-Value="_project.PlannedStartDate"/>
+                                   @bind-Value="_request.PlannedStartDate"/>
                     </div>
 
                     <div class="col-md-6">
                         <label class="form-label">Planned End</label>
 
                         <InputDate class="form-control"
-                                   @bind-Value="_project.PlannedEndDate"/>
+                                   @bind-Value="_request.PlannedEndDate"/>
+                        <ValidationMessage For="@(() => _request.PlannedEndDate)" />
                     </div>
 
                     <div class="col-12">
@@ -101,7 +113,7 @@ else
 
                         <InputTextArea class="form-control"
                                        rows="5"
-                                       @bind-Value="_project.Description"/>
+                                       @bind-Value="_request.Description"/>
                     </div>
 
                 </div>
@@ -110,13 +122,12 @@ else
 
             <div class="card-footer bg-white d-flex justify-content-end gap-2">
 
-                <button class="btn btn-outline-secondary"
-                        @onclick="Cancel">
+                <button class="btn btn-outline-secondary" type="button"
+                        @onclick="Cancel" disabled="@_saving">
                     Cancel
                 </button>
 
-                <button class="btn btn-primary"
-                        @onclick="Save">
+                <button class="btn btn-primary" type="submit" disabled="@_saving">
                     Save
                 </button>
 
@@ -125,30 +136,60 @@ else
         </div>
 
     </div>
+    </EditForm>
 }
 
 @code {
-
     [Parameter]
     public Guid Id { get; set; }
 
     private ProjectDetail? _project;
-
+    private UpdateProjectRequest _request = new();
     private bool _loading = true;
-    private bool _loaded;
+    private bool _saving;
+    private string? _loadError;
+    private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+        await LoadProject();
+    }
 
-        _loaded = true;
+    private async Task LoadProject()
+    {
+        _loading = true;
+        _loadError = null;
+        _error = null;
 
-        _project = await ProjectService.GetProjectAsync(Id);
+        try
+        {
+            _project = await ProjectService.GetProjectAsync(Id);
 
-        _loading = false;
-
-        StateHasChanged();
+            if (_project is null)
+            {
+                _loadError = "Project not found or you do not have access to it.";
+            }
+            else
+            {
+                _request = new UpdateProjectRequest
+                {
+                    Name = _project.Name,
+                    Description = _project.Description,
+                    ContractValue = _project.Budget,
+                    PlannedStartDate = _project.PlannedStartDate,
+                    PlannedEndDate = _project.PlannedEndDate
+                };
+            }
+        }
+        catch
+        {
+            _project = null;
+            _loadError = "Unable to load project details. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private void Cancel()
@@ -158,24 +199,31 @@ else
 
     private async Task Save()
     {
-        if (_project is null)
+        if (_saving || _project is null)
             return;
 
-        var request = new UpdateProjectRequest
-        {
-            Name = _project.Name,
-            Description = _project.Description,
-            ContractValue = _project.Budget,
-            PlannedStartDate = _project.PlannedStartDate,
-            PlannedEndDate = _project.PlannedEndDate
-        };
+        _saving = true;
+        _error = null;
 
-        var success = await ProjectService.UpdateProjectAsync(Id, request);
-
-        if (success)
+        try
         {
-            Navigation.NavigateTo($"/projects/{Id}", true);
+            var success = await ProjectService.UpdateProjectAsync(Id, _request);
+
+            if (success)
+            {
+                Navigation.NavigateTo($"/projects/{Id}", true);
+                return;
+            }
+
+            _error = "Project update failed. Please review the entered details and try again.";
+        }
+        catch
+        {
+            _error = "Unable to update project. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
         }
     }
-
 }

@@ -231,7 +231,7 @@ public sealed class WorkTaskService : IWorkTaskService
 
         if (request.ProjectPhaseId.HasValue)
         {
-            await ValidatePhaseAsync(
+            await ValidatePhaseCanAcceptTasksAsync(
                 project.Id,
                 request.ProjectPhaseId.Value,
                 cancellationToken);
@@ -675,6 +675,39 @@ public sealed class WorkTaskService : IWorkTaskService
                 cancellationToken)
             ?? throw new WorkTaskManagementException(
                 "Work task was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
+    }
+
+    private async Task ValidatePhaseCanAcceptTasksAsync(
+        Guid projectId,
+        Guid phaseId,
+        CancellationToken cancellationToken)
+    {
+        var phase = await _dbContext.ProjectPhases
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.Id == phaseId,
+                cancellationToken);
+
+        if (phase is null)
+        {
+            throw new WorkTaskManagementException(
+                "Project phase was not found.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
+        }
+
+        if (phase.ProjectId != projectId)
+        {
+            throw new WorkTaskManagementException(
+                "The selected project phase does not belong to this project.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        if (phase.Status is ProjectPhaseStatus.Completed or ProjectPhaseStatus.Cancelled)
+        {
+            throw new WorkTaskManagementException(
+                $"Tasks cannot be assigned to a {phase.Status} project phase.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
     }
 
     private async Task ValidatePhaseAsync(

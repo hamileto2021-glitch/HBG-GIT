@@ -16,6 +16,13 @@
         <p class="mt-3">Loading Work Breakdown Structure...</p>
     </div>
 }
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="container py-4">
+        <div class="alert alert-danger" role="alert">@_error</div>
+        <button class="btn btn-primary" type="button" @onclick="LoadPhases">Retry</button>
+    </div>
+}
 else
 {
     <div class="container-fluid py-4">
@@ -35,10 +42,11 @@ else
                 </p>
             </div>
 
-            <button class="btn btn-primary"
-                    @onclick="OpenCreate">
-                + New Phase
-            </button>
+            <PermissionView AnyOf="@ProjectManagePermission">
+    <button class="btn btn-primary" @onclick="OpenCreate">
+        + New Phase
+    </button>
+</PermissionView>
 
         </div>
 
@@ -57,8 +65,8 @@ else
             <div class="col-lg-3 col-md-6">
                 <div class="card shadow-sm border-0">
                     <div class="card-body">
-                        <small class="text-muted">Active</small>
-                        <h2>@_phases.Count(x => x.Status == "Active")</h2>
+                        <small class="text-muted">In Progress</small>
+                        <h2>@_phases.Count(x => x.Status == "InProgress")</h2>
                     </div>
                 </div>
             </div>
@@ -102,21 +110,19 @@ else
                         Begin planning this project by creating Phase 1.
                     </p>
 
-                    <button class="btn btn-primary"
-                            @onclick="OpenCreate">
-                        Create First Phase
-                    </button>
+                    <PermissionView AnyOf="@ProjectManagePermission">
+    <button class="btn btn-primary" @onclick="OpenCreate">
+        Create First Phase
+    </button>
+</PermissionView>
 
                 </div>
             </div>
         }
         else
         {
-            @foreach (var item in _phases
-                .OrderBy(x => x.PlannedStartDate)
-                .Select((phase, index) => new { Phase = phase, Number = index + 1 }))
+            @foreach (var phase in _phases.OrderBy(x => x.Sequence))
             {
-                var phase = item.Phase;
                 <div class="card shadow-sm border-0 mb-3">
 
                     <div class="card-body">
@@ -125,7 +131,7 @@ else
 
                             <div>
                                 <div class="text-primary fw-semibold mb-1">
-                                    Phase @item.Number
+                                    @phase.PhaseNumber
                                 </div>
 
                                 <h4 class="mb-1">
@@ -148,7 +154,7 @@ else
                                         Completed
                                     </span>
                                 }
-                                else if (phase.Status == "Active")
+                                else if (phase.Status == "InProgress")
                                 {
                                     <span class="badge bg-success">
                                         Active
@@ -215,9 +221,12 @@ else
                                 Open
                             </button>
 
-                            <button class="btn btn-sm btn-outline-secondary">
-                                Edit
-                            </button>
+                            <PermissionView AnyOf="@ProjectManagePermission">
+                                <button class="btn btn-sm btn-outline-secondary"
+                                        @onclick='() => EditPhase(phase.Id)'>
+                                    Edit
+                                </button>
+                            </PermissionView>
 
                         </div>
 
@@ -235,23 +244,36 @@ else
     [Parameter]
     public Guid ProjectId { get; set; }
 
+    private static readonly string[] ProjectManagePermission = ["Projects_Manage"];
+
     private List<ProjectPhase> _phases = new();
 
     private bool _loading = true;
-    private bool _loaded;
+    private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+        await LoadPhases();
+    }
 
-        _loaded = true;
+    private async Task LoadPhases()
+    {
+        _loading = true;
+        _error = null;
 
-        _phases = await ProjectService.GetProjectPhasesAsync(ProjectId);
-
-        _loading = false;
-
-        StateHasChanged();
+        try
+        {
+            _phases = await ProjectService.GetProjectPhasesAsync(ProjectId);
+        }
+        catch
+        {
+            _phases = new();
+            _error = "Unable to load project phases. Please retry.";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     void Back()
@@ -267,6 +289,11 @@ else
     void OpenPhase(Guid phaseId)
     {
         Navigation.NavigateTo($"/projects/{ProjectId}/phases/{phaseId}");
+    }
+
+    void EditPhase(Guid phaseId)
+    {
+        Navigation.NavigateTo($"/projects/{ProjectId}/phases/{phaseId}/edit");
     }
 
 }

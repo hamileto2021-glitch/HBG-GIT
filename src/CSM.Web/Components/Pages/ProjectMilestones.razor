@@ -40,10 +40,19 @@ else
 
         @if (!string.IsNullOrWhiteSpace(_error) && !_showModal)
         {
-            <div class="alert alert-danger">@_error</div>
+            <div class="alert alert-danger">
+                @_error
+                @if (!_loading)
+                {
+                    <button class="btn btn-sm btn-outline-danger ms-2"
+                            @onclick="LoadMilestonesAsync">
+                        Retry
+                    </button>
+                }
+            </div>
         }
 
-        @if (!_milestones.Any())
+        @if (string.IsNullOrWhiteSpace(_error) && !_milestones.Any())
         {
             <div class="alert alert-info">
                 No milestones have been created.
@@ -95,14 +104,16 @@ else
             @if (m.IsCompleted)
             {
                 <button class="btn btn-sm btn-outline-warning"
-                        @onclick="() => ReopenMilestone(m.Id)">
+                        @onclick="() => ReopenMilestone(m.Id)"
+                        disabled="@_changingMilestoneState">
                     Reopen
                 </button>
             }
             else
             {
                 <button class="btn btn-sm btn-outline-success"
-                        @onclick="() => CompleteMilestone(m.Id)">
+                        @onclick="() => CompleteMilestone(m.Id)"
+                        disabled="@_changingMilestoneState">
                     Complete
                 </button>
             }
@@ -188,6 +199,7 @@ else
     private bool _canManageMilestones;
     private bool _showModal;
     private bool _saving;
+    private bool _changingMilestoneState;
     private string? _error;
 
     private Guid? _editingMilestoneId;
@@ -195,11 +207,8 @@ else
     private string? _description;
     private DateOnly _plannedDate = DateOnly.FromDateTime(DateTime.Today);
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
@@ -213,20 +222,25 @@ else
         }
 
         await LoadMilestonesAsync();
-        _loading = false;
-        StateHasChanged();
     }
 
     private async Task LoadMilestonesAsync()
     {
+        _loading = true;
+
         try
         {
             _milestones = await ProjectService.GetProjectMilestonesAsync(ProjectId);
             _error = null;
         }
-        catch (Exception ex)
+        catch
         {
-            _error = ex.Message;
+            _milestones = [];
+            _error = "Unable to load project milestones. Please retry.";
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
@@ -292,7 +306,7 @@ else
         {
             if (_editingMilestoneId.HasValue)
             {
-                await ProjectService.UpdateProjectMilestoneAsync(
+                var success = await ProjectService.UpdateProjectMilestoneAsync(
                     _editingMilestoneId.Value,
                     new UpdateProjectMilestoneRequest
                     {
@@ -300,10 +314,16 @@ else
                         Description = _description?.Trim(),
                         PlannedDate = _plannedDate
                     });
+
+                if (!success)
+                {
+                    _error = "Unable to update the milestone. Please try again.";
+                    return;
+                }
             }
             else
             {
-                await ProjectService.CreateProjectMilestoneAsync(
+                var success = await ProjectService.CreateProjectMilestoneAsync(
                     new CreateProjectMilestoneRequest
                     {
                         ProjectId = ProjectId,
@@ -311,14 +331,26 @@ else
                         Description = _description?.Trim(),
                         PlannedDate = _plannedDate
                     });
+
+                if (!success)
+                {
+                    _error = "Unable to create the milestone. Please try again.";
+                    return;
+                }
             }
 
             _showModal = false;
+
             await LoadMilestonesAsync();
+
+            if (!string.IsNullOrWhiteSpace(_error))
+            {
+                _error = "Milestone saved, but the list could not be refreshed. Use Retry to reload.";
+            }
         }
-        catch (Exception ex)
+        catch
         {
-            _error = ex.Message;
+            _error = "Unable to save the milestone. Please review the details and try again.";
         }
         finally
         {
@@ -340,18 +372,30 @@ else
 
     private async Task ChangeMilestoneStateAsync(Func<Task<bool>> operation)
     {
-        if (!_canManageMilestones) return;
+        if (!_canManageMilestones || _changingMilestoneState) return;
 
         _error = null;
+        _changingMilestoneState = true;
 
         try
         {
-            await operation();
+            var success = await operation();
+
+            if (!success)
+            {
+                _error = "Unable to change the milestone status. Please try again.";
+                return;
+            }
+
             await LoadMilestonesAsync();
         }
-        catch (Exception ex)
+        catch
         {
-            _error = ex.Message;
+            _error = "Unable to change the milestone status. Please try again.";
+        }
+        finally
+        {
+            _changingMilestoneState = false;
         }
     }
 

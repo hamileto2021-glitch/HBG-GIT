@@ -24,8 +24,14 @@ else if (_task is null)
 {
     <div class="container py-4">
         <div class="alert alert-danger">
-            Task not found.
+            @(_loadError.Length > 0 ? _loadError : "Task not found.")
         </div>
+        @if (_loadError.Length > 0)
+        {
+            <button class="btn btn-outline-primary" @onclick="LoadTask">
+                Retry
+            </button>
+        }
     </div>
 }
 else
@@ -47,6 +53,12 @@ else
                     @_task.TaskNumber
                 </div>
             </div>
+
+            <PermissionView AnyOf="@ProjectManagePermission">
+                <button class="btn btn-outline-primary me-2" @onclick="EditTask">
+                    Edit Task
+                </button>
+            </PermissionView>
 
             <PermissionView AnyOf="@DailyProgressCreatePermission">
                 <button class="btn btn-success"
@@ -251,7 +263,9 @@ else
                                                     Edit
                                                 </button>
                                                 <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => DeleteAssignment(assignment.Id)">
+                                                        @onclick="() => DeleteAssignment(assignment.Id)"
+                                                        disabled="@(_deletingAssignmentId.HasValue)">
+                                                    @(_deletingAssignmentId == assignment.Id ? "Deleting..." : "Delete")
                                                     Delete
                                                 </button>
                                             </PermissionView>
@@ -338,16 +352,52 @@ else
 
             </div>
 
-            <div class="card-body text-center py-5">
-
-                <h5>No Progress Recorded</h5>
-
-                <p class="text-muted">
-                    Site supervisors will submit daily production here.
-                </p>
-
+            <div class="card-body">
+                @if (_logs.Count == 0)
+                {
+                    <div class="text-center py-4">
+                        <h5>No Progress Recorded</h5>
+                        <p class="text-muted mb-0">
+                            Site supervisors will submit daily production here.
+                        </p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var log in _logs)
+                    {
+                        <div class="border rounded p-3 mb-3">
+                            <div class="d-flex justify-content-between flex-wrap gap-2 mb-2">
+                                <strong>@log.LogDate.ToString("dd MMM yyyy")</strong>
+                                <span class="text-success fw-bold">@log.ProgressPercentage.ToString("0.##")%</span>
+                            </div>
+                            <div class="row g-2 small mb-2">
+                                <div class="col-md-4">Labour: @log.LabourCount</div>
+                                <div class="col-md-4">Equipment: @log.EquipmentCount</div>
+                                <div class="col-md-4">Equipment hours: @log.EquipmentHours.ToString("0.##")</div>
+                            </div>
+                            @if (_entriesByLog.TryGetValue(log.Id, out var logEntries))
+                            {
+                                @foreach (var entry in logEntries)
+                                {
+                                    <div class="border-top pt-2 mt-2">
+                                        <strong>@entry.TaskTitle</strong>
+                                        <span class="text-muted">(@entry.ProgressPercentage.ToString("0.##")%)</span>
+                                        @if (!string.IsNullOrWhiteSpace(entry.WorkCompleted))
+                                        {
+                                            <p class="mb-1">@entry.WorkCompleted</p>
+                                        }
+                                        @if (!string.IsNullOrWhiteSpace(entry.Remarks))
+                                        {
+                                            <p class="text-muted small mb-0">Remarks: @entry.Remarks</p>
+                                        }
+                                    </div>
+                                }
+                            }
+                        </div>
+                    }
+                }
             </div>
-
         </div>
 
     </div>
@@ -367,9 +417,10 @@ else
     private List<DailyProgressLogResponse> _logs = new();
 
     private List<DailyProgressTaskEntryResponse> _entries = new();
+    private Dictionary<Guid, List<DailyProgressTaskEntryResponse>> _entriesByLog = new();
 
     private bool _loading = true;
-    private bool _loaded;
+    private string _loadError = string.Empty;
 
     private Guid _dailyLogId;
 
@@ -381,6 +432,7 @@ else
     private Guid? _editingAssignmentId;
     private bool _showAssignmentForm;
     private bool _savingAssignment;
+    private Guid? _deletingAssignmentId;
     private string _assignmentMessage = string.Empty;
     private string _assignmentError = string.Empty;
 
@@ -400,64 +452,75 @@ else
 
     private int TotalMaterials => 0;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnInitializedAsync() => LoadTask();
+
+    private async Task LoadTask()
     {
-        if (!firstRender || _loaded)
-            return;
+        _loading = true;
+        _loadError = string.Empty;
+        _assignmentError = string.Empty;
 
-        _loaded = true;
-
-        var tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
-        _task = tasks.FirstOrDefault(x => x.Id == TaskId);
-
-        if (_task is not null)
+        try
         {
+            var tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
+            _task = tasks.FirstOrDefault(x => x.Id == TaskId);
+
+            if (_task is null)
+            {
+                _loadError = "Task not found.";
+                return;
+            }
+
             try
             {
                 _assignments = await AssignmentService.GetByTaskAsync(TaskId);
             }
-            catch (Exception ex)
+            catch
             {
-                _assignmentError = ex.Message;
+                _assignmentError = "Unable to load resource assignments.";
             }
 
             try
             {
                 _employees = await EmployeeService.GetEmployeesAsync(status: "Active");
             }
-            catch (Exception ex)
+            catch
             {
                 _assignmentError = string.IsNullOrEmpty(_assignmentError)
-                    ? ex.Message
-                    : $"{_assignmentError} Employee list: {ex.Message}";
+                    ? "Unable to load the employee list."
+                    : $"{_assignmentError} Unable to load the employee list.";
             }
+
+            _logs = await ProjectService.GetTaskDailyProgressAsync(ProjectId);
+            _logs = _logs
+                .OrderByDescending(x => x.LogDate)
+                .ToList();
+
+            _entriesByLog = new Dictionary<Guid, List<DailyProgressTaskEntryResponse>>();
+            var allEntries = new List<DailyProgressTaskEntryResponse>();
+
+            foreach (var log in _logs)
+            {
+                var entries = await ProjectService.GetTaskProgressEntriesAsync(log.Id);
+                var taskEntries = entries
+                    .Where(x => x.WorkTaskId == TaskId)
+                    .ToList();
+
+                _entriesByLog[log.Id] = taskEntries;
+                allEntries.AddRange(taskEntries);
+            }
+
+            _entries = allEntries;
+            _dailyLogId = _logs.FirstOrDefault()?.Id ?? Guid.Empty;
         }
-
-        _logs = await ProjectService.GetTaskDailyProgressAsync(ProjectId);
-
-        _logs = _logs
-            .OrderByDescending(x => x.LogDate)
-            .ToList();
-
-        var allEntries = new List<DailyProgressTaskEntryResponse>();
-
-        foreach (var log in _logs)
+        catch
         {
-            var entries = await ProjectService.GetTaskProgressEntriesAsync(log.Id);
-            allEntries.AddRange(entries);
+            _loadError = "Unable to load task details and daily progress. Please try again.";
         }
-
-        _entries = allEntries
-            .Where(x => x.WorkTaskId == TaskId)
-            .ToList();
-
-        // Use the most recent log when adding another entry
-        _dailyLogId = _logs
-            .OrderByDescending(x => x.LogDate)
-            .FirstOrDefault()?.Id ?? Guid.Empty;
-
-        _loading = false;
-        StateHasChanged();
+        finally
+        {
+            _loading = false;
+        }
     }
 
     void StartNewAssignment()
@@ -540,9 +603,9 @@ else
             _showAssignmentForm = false;
             _editingAssignmentId = null;
         }
-        catch (Exception ex)
+        catch
         {
-            _assignmentError = ex.Message;
+            _assignmentError = "Unable to save the resource assignment. Check the details and try again.";
         }
         finally
         {
@@ -552,8 +615,12 @@ else
 
     async Task DeleteAssignment(Guid id)
     {
+        if (_deletingAssignmentId.HasValue)
+            return;
+
         _assignmentMessage = string.Empty;
         _assignmentError = string.Empty;
+        _deletingAssignmentId = id;
 
         try
         {
@@ -561,9 +628,13 @@ else
             _assignments = await AssignmentService.GetByTaskAsync(TaskId);
             _assignmentMessage = "Resource assignment deleted.";
         }
-        catch (Exception ex)
+        catch
         {
-            _assignmentError = ex.Message;
+            _assignmentError = "Unable to delete the resource assignment. Please try again.";
+        }
+        finally
+        {
+            _deletingAssignmentId = null;
         }
     }
 
@@ -580,8 +651,19 @@ else
             $"/projects/{ProjectId}/daily-progress/create?taskId={TaskId}");
     }
 
+    void EditTask()
+    {
+        Navigation.NavigateTo($"/projects/{ProjectId}/tasks/{TaskId}/edit");
+    }
+
     void Back()
     {
+        if (_task?.ProjectPhaseId is Guid phaseId)
+        {
+            Navigation.NavigateTo($"/projects/{ProjectId}/phases/{phaseId}");
+            return;
+        }
+
         Navigation.NavigateTo($"/projects/{ProjectId}/phases");
     }
 

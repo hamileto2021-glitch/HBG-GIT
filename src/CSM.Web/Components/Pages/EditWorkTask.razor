@@ -1,0 +1,247 @@
+@page "/projects/{ProjectId:guid}/tasks/{TaskId:guid}/edit"
+@rendermode InteractiveServer
+@using CSM.Web.Models.Projects
+@using CSM.Web.Services
+@inject IProjectService ProjectService
+@inject NavigationManager Navigation
+
+<PageTitle>Edit Work Task</PageTitle>
+
+<div class="container py-4">
+    <button class="btn btn-outline-secondary mb-3"
+            type="button" @onclick="Back" disabled="@_saving">
+        ← Task Details
+    </button>
+
+    <h2>Edit Work Task</h2>
+
+    @if (_loading)
+    {
+        <div class="text-muted">Loading task...</div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_loadError))
+    {
+        <div class="alert alert-danger" role="alert">@_loadError</div>
+        <button class="btn btn-outline-primary" @onclick="LoadData">Retry</button>
+    }
+    else if (_task is not null)
+    {
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger" role="alert">@_error</div>
+        }
+
+        <EditForm Model="_request" OnValidSubmit="Save">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <div class="card shadow-sm">
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Task No.</label>
+                            <input class="form-control" value="@_task.TaskNumber" readonly />
+                        </div>
+
+                        <div class="col-md-8">
+                            <label class="form-label">Task Title</label>
+                            <InputText class="form-control" @bind-Value="_request.Title" />
+                            <ValidationMessage For="@(() => _request.Title)" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Project Phase</label>
+                            <InputSelect class="form-select" @bind-Value="_request.ProjectPhaseId" @bind-Value:after="OnPhaseChanged">
+                                <option value="">No phase</option>
+                                @foreach (var phase in _phases.Where(x =>
+                                    (x.Status != "Completed" && x.Status != "Cancelled") ||
+                                    x.Id == _request.ProjectPhaseId))
+                                {
+                                    <option value="@phase.Id"
+                                            disabled="@(phase.Status == "Completed" || phase.Status == "Cancelled")">
+                                        @phase.PhaseNumber - @phase.Name (@phase.Status)
+                                    </option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Milestone</label>
+                            <InputSelect class="form-select" @bind-Value="_request.MilestoneId">
+                                <option value="">No milestone</option>
+                                @foreach (var milestone in _milestones.Where(x => !x.ProjectPhaseId.HasValue || x.ProjectPhaseId == _request.ProjectPhaseId))
+                                {
+                                    <option value="@milestone.Id">@milestone.MilestoneNumber - @milestone.Name</option>
+                                }
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Planned Start</label>
+                            <InputDate class="form-control" @bind-Value="_request.PlannedStartDate" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Planned End</label>
+                            <InputDate class="form-control" @bind-Value="_request.PlannedEndDate" />
+                            <ValidationMessage For="@(() => _request.PlannedEndDate)" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Priority</label>
+                            <InputSelect class="form-select" @bind-Value="_request.Priority">
+                                <option value="@Priority.Low">Low</option>
+                                <option value="@Priority.Medium">Medium</option>
+                                <option value="@Priority.High">High</option>
+                                <option value="@Priority.Critical">Critical</option>
+                            </InputSelect>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label">Description</label>
+                            <InputTextArea class="form-control" rows="4"
+                                           @bind-Value="_request.Description" />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Current Status</label>
+                            <input class="form-control" value="@_task.Status" readonly />
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Current Progress</label>
+                            <input class="form-control"
+                                   value="@($"{_task.ProgressPercentage:0.##}%")" readonly />
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card-footer bg-white text-end">
+                    <button class="btn btn-secondary me-2"
+                            type="button" @onclick="Back" disabled="@_saving">
+                        Cancel
+                    </button>
+                    <button class="btn btn-primary" type="submit" disabled="@_saving">
+                        @(_saving ? "Saving..." : "Save Changes")
+                    </button>
+                </div>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid ProjectId { get; set; }
+    [Parameter] public Guid TaskId { get; set; }
+
+    private WorkTask? _task;
+    private UpdateWorkTaskRequest _request = new();
+    private List<ProjectPhase> _phases = [];
+    private List<ProjectMilestone> _milestones = [];
+    private bool _loading = true;
+    private bool _saving;
+    private string? _loadError;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        _loading = true;
+        _loadError = null;
+        _error = null;
+
+        try
+        {
+            var tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
+            _task = tasks.FirstOrDefault(x => x.Id == TaskId);
+
+            if (_task is null)
+            {
+                _loadError = "Task not found in this project.";
+                return;
+            }
+
+            var phaseTask = ProjectService.GetProjectPhasesAsync(ProjectId);
+            var milestoneTask = ProjectService.GetProjectMilestonesAsync(ProjectId);
+
+            await Task.WhenAll(phaseTask, milestoneTask);
+
+            _phases = phaseTask.Result;
+            _milestones = milestoneTask.Result;
+
+            _request = new UpdateWorkTaskRequest
+            {
+                ProjectPhaseId = _task.ProjectPhaseId,
+                MilestoneId = _task.MilestoneId,
+                Title = _task.Title,
+                Description = _task.Description,
+                PlannedStartDate = _task.PlannedStartDate,
+                PlannedEndDate = _task.PlannedEndDate,
+                Priority = string.Equals(_task.Priority, "Normal", StringComparison.OrdinalIgnoreCase)
+                    ? Priority.Medium
+                    : Enum.TryParse<Priority>(_task.Priority, true, out var priority)
+                        ? priority
+                        : Priority.Medium
+            };
+        }
+        catch
+        {
+            _loadError = "Unable to load task details. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnPhaseChanged()
+    {
+        if (_request.MilestoneId is Guid milestoneId &&
+            !_milestones.Any(x =>
+                x.Id == milestoneId &&
+                (!x.ProjectPhaseId.HasValue ||
+                 x.ProjectPhaseId == _request.ProjectPhaseId)))
+        {
+            _request.MilestoneId = null;
+        }
+    }
+
+    private async Task Save()
+    {
+        if (_saving || _task is null)
+            return;
+
+        _saving = true;
+        _error = null;
+
+        try
+        {
+            var result = await ProjectService.UpdateTaskAsync(TaskId, _request);
+
+            if (!result.Success)
+            {
+                _error = result.Message;
+                return;
+            }
+
+            Navigation.NavigateTo($"/projects/{ProjectId}/tasks/{TaskId}", true);
+        }
+        catch
+        {
+            _error = "Unable to update the task. Please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Back()
+    {
+        Navigation.NavigateTo($"/projects/{ProjectId}/tasks/{TaskId}");
+    }
+}

@@ -118,15 +118,65 @@ public class ProjectService : IProjectService
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.Value);
 
+        var payload = new
+        {
+            request.ProjectId,
+            request.ProjectPhaseId,
+            request.MilestoneId,
+            request.TaskNumber,
+            request.Title,
+            request.Description,
+            request.PlannedStartDate,
+            request.PlannedEndDate,
+            Priority = request.Priority == CSM.Web.Models.Projects.Priority.Medium
+                ? "Normal"
+                : request.Priority.ToString()
+        };
+
         var response = await client.PostAsJsonAsync(
             $"projects/{request.ProjectId}/tasks",
-            request);
+            payload);
 
         if (response.IsSuccessStatusCode)
             return (true, "");
 
-        var error = await response.Content.ReadAsStringAsync();
-        return (false, $"HTTP {(int)response.StatusCode}: {error}");
+        return (false, $"Task creation failed (HTTP {(int)response.StatusCode}). Please review the entered details and try again.");
+    }
+
+    public async Task<(bool Success, string Message)> UpdateTaskAsync(
+        Guid taskId,
+        UpdateWorkTaskRequest request)
+    {
+        var token = await _storage.GetAsync<string>("jwt");
+
+        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+            return (false, "JWT token not found.");
+
+        var client = _factory.CreateClient("CSM.Api");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token.Value);
+
+        var payload = new
+        {
+            request.ProjectPhaseId,
+            request.MilestoneId,
+            request.Title,
+            request.Description,
+            request.PlannedStartDate,
+            request.PlannedEndDate,
+            Priority = request.Priority == CSM.Web.Models.Projects.Priority.Medium
+                ? "Normal"
+                : request.Priority.ToString()
+        };
+
+        var response = await client.PutAsJsonAsync(
+            $"WorkTasks/{taskId}",
+            payload);
+
+        if (response.IsSuccessStatusCode)
+            return (true, "");
+
+        return (false, $"Task update failed (HTTP {(int)response.StatusCode}). Please review the entered details and try again.");
     }
 
     public async Task<bool> UpdateProjectAsync(

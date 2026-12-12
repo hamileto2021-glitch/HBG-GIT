@@ -20,7 +20,13 @@ else if (_phase is null)
 {
     <div class="container py-4">
         <div class="alert alert-danger">
-            Phase not found.
+            @(_error ?? "Phase not found.")
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <button class="btn btn-outline-primary mt-2" @onclick="LoadPhase">
+                Retry
+            </button>
+        }
         </div>
     </div>
 }
@@ -201,50 +207,62 @@ else
 @code {
     private static readonly string[] ProjectManagePermission = ["Projects_Manage"];
 
-
     [Parameter] public Guid ProjectId { get; set; }
-
     [Parameter] public Guid PhaseId { get; set; }
 
     private ProjectPhase? _phase;
-
-    private List<WorkTask> _tasks = new();
-
+    private List<WorkTask> _tasks = [];
     private bool _loading = true;
-    private bool _loaded;
+    private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override Task OnInitializedAsync() => LoadPhase();
+
+    private async Task LoadPhase()
     {
-        if (!firstRender || _loaded)
-            return;
+        _loading = true;
+        _error = null;
 
-        _loaded = true;
+        try
+        {
+            var phases = await ProjectService.GetProjectPhasesAsync(ProjectId);
+            _phase = phases.FirstOrDefault(x => x.Id == PhaseId);
 
-        var phases = await ProjectService.GetProjectPhasesAsync(ProjectId);
+            if (_phase is null)
+            {
+                _tasks = [];
+                return;
+            }
 
-        _phase = phases.FirstOrDefault(x => x.Id == PhaseId);
-
-        _tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
-
-        _loading = false;
-
-        StateHasChanged();
+            var tasks = await ProjectService.GetWorkTasksAsync(ProjectId);
+            _tasks = tasks
+                .Where(x => x.ProjectPhaseId == PhaseId)
+                .OrderBy(x => x.TaskNumber)
+                .ToList();
+        }
+        catch
+        {
+            _phase = null;
+            _tasks = [];
+            _error = "Unable to load phase details. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
-    void OpenTask(Guid taskId)
+    private void OpenTask(Guid taskId)
     {
         Navigation.NavigateTo($"/projects/{ProjectId}/tasks/{taskId}");
     }
 
-    void Back()
+    private void Back()
     {
         Navigation.NavigateTo($"/projects/{ProjectId}/phases", true);
     }
 
-    void NewTask()
+    private void NewTask()
     {
-        Navigation.NavigateTo(
-            $"/projects/{ProjectId}/phases/{PhaseId}/tasks/create");
+        Navigation.NavigateTo($"/projects/{ProjectId}/phases/{PhaseId}/tasks/create");
     }
-
 }
