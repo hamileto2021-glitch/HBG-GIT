@@ -9,6 +9,11 @@ public interface IDailyProgressTaskEntryService
         CreateDailyProgressTaskEntryRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<DailyProgressTaskEntryResponse> CreateWithEquipmentAsync(
+        Guid currentUserId,
+        CreateDailyProgressTaskEntryWithEquipmentRequest request,
+        CancellationToken cancellationToken = default);
+
     Task<EquipmentEntryResponse> AddEquipmentAsync(
         Guid currentUserId,
         CreateEquipmentEntryRequest request,

@@ -22,9 +22,24 @@
         Record today's work completed on site.
     </p>
 
+    @if (!string.IsNullOrWhiteSpace(_loadError))
+    {
+        <div class="alert alert-danger" role="alert">
+            @_loadError
+            <button type="button" class="btn btn-sm btn-outline-danger ms-2"
+                    @onclick="LoadEquipment">Retry</button>
+        </div>
+    }
+
+    @if (!string.IsNullOrWhiteSpace(_saveError))
+    {
+        <div class="alert alert-danger" role="alert">@_saveError</div>
+    }
+
     <EditForm Model="_log" OnValidSubmit="Save">
 
         <DataAnnotationsValidator/>
+        <ValidationSummary class="text-danger"/>
 
         <div class="card shadow-sm">
 
@@ -66,6 +81,10 @@
                 <hr class="my-4"/>
 
                 <!-- Equipment Section -->
+                @if (_loadingEquipment)
+                {
+                    <p class="text-muted">Loading equipment...</p>
+                }
                 <div class="d-flex justify-content-between align-items-center mb-3">
 
                     <h5 class="mb-0">Equipment Used</h5>
@@ -99,7 +118,7 @@
 
                                     <option value="">Select equipment</option>
 
-                                    @foreach (var eq in _equipmentList)
+                                    @foreach (var eq in _equipmentList.Where(x => x.IsActive))
                                     {
                                         <option value="@eq.Id">
                                             @eq.EquipmentCode - @eq.Name
@@ -158,8 +177,9 @@
         </div>
 
         <div class="mt-3 text-end">
-            <button class="btn btn-success">
-                Save Daily Progress
+            <button type="submit" class="btn btn-success"
+                    disabled="@(_saving || _loadingEquipment || !string.IsNullOrWhiteSpace(_loadError))">
+                @(_saving ? "Saving..." : "Save Daily Progress")
             </button>
         </div>
 
@@ -178,14 +198,37 @@
 
     private List<EquipmentEntryModel> _equipment = new();
     private List<EquipmentSummary> _equipmentList = new();
+    private bool _loadingEquipment;
+    private bool _saving;
+    private string? _loadError;
+    private string? _saveError;
 
     protected override async Task OnInitializedAsync()
     {
         _log.ProjectId = ProjectId;
         _log.TaskId = TaskId;
         _log.LogDate = DateOnly.FromDateTime(DateTime.Today);
+        await LoadEquipment();
+    }
 
-        _equipmentList = await ProjectService.GetEquipmentAsync();
+    private async Task LoadEquipment()
+    {
+        _loadingEquipment = true;
+        _loadError = null;
+
+        try
+        {
+            _equipmentList = await ProjectService.GetEquipmentAsync();
+        }
+        catch
+        {
+            _equipmentList = new();
+            _loadError = "Unable to load procurement equipment. Retry before saving.";
+        }
+        finally
+        {
+            _loadingEquipment = false;
+        }
     }
 
     void AddEquipment()
@@ -200,43 +243,82 @@
 
     async Task Save()
     {
-        // Create or get today's daily log
-        var logId = await ProjectService.GetOrCreateDailyLogAsync(_log);
+        if (_saving)
+            return;
 
-        // Create task progress entry
-        var taskEntry = await ProjectService.CreateTaskProgressEntryAsync(
-            new CreateDailyProgressTaskEntryRequest
-            {
-                DailyProgressLogId = logId,
-                WorkTaskId = TaskId,
-                ProgressPercentage = _log.ProgressPercentage,
-                LabourCount = _log.LabourCount,
-                EquipmentHours = _equipment.Sum(x => x.HoursUsed),
-                WorkCompleted = _log.WorkDescription,
-                Remarks = _log.Remarks
-            });
+        _saveError = null;
 
-        // Save each equipment record
-        foreach (var machine in _equipment)
+        if (TaskId == Guid.Empty)
         {
-            machine.EquipmentName = _equipmentList
-                .FirstOrDefault(x => x.Id == machine.EquipmentId)?.Name ?? "";
-
-            await ProjectService.AddEquipmentEntryAsync(
-                new CreateEquipmentEntryRequest
-                {
-                    DailyProgressTaskEntryId = taskEntry.Id,
-                    EquipmentId = machine.EquipmentId,
-                    EquipmentName = machine.EquipmentName,
-                    HoursUsed = machine.HoursUsed,
-                    OperatorName = machine.OperatorName,
-                    Remarks = machine.Remarks
-                });
+            _saveError = "A valid task is required.";
+            return;
         }
 
-        Navigation.NavigateTo(
-            $"/projects/{ProjectId}/tasks/{TaskId}",
-            true);
+        if (string.IsNullOrWhiteSpace(_log.WorkDescription))
+        {
+            _saveError = "Work performed is required.";
+            return;
+        }
+
+        if (_log.ProgressPercentage < 0 || _log.ProgressPercentage > 100)
+        {
+            _saveError = "Progress must be between 0 and 100.";
+            return;
+        }
+
+        if (_log.LabourCount < 0)
+        {
+            _saveError = "Labour count cannot be negative.";
+            return;
+        }
+
+        if (_equipment.Any(x => x.EquipmentId == Guid.Empty))
+        {
+            _saveError = "Select equipment for every equipment entry.";
+            return;
+        }
+
+        if (_equipment.Any(x => x.HoursUsed < 0))
+        {
+            _saveError = "Equipment hours cannot be negative.";
+            return;
+        }
+
+        var activeEquipmentIds = _equipmentList
+            .Where(x => x.IsActive)
+            .Select(x => x.Id)
+            .ToHashSet();
+
+        if (_equipment.Any(x => !activeEquipmentIds.Contains(x.EquipmentId)))
+        {
+            _saveError = "One or more selected equipment items are inactive or unavailable. Reload equipment and review your entries.";
+            return;
+        }
+
+        _saving = true;
+
+        try
+        {
+            var logId = await ProjectService.GetOrCreateDailyLogAsync(_log);
+
+            await ProjectService.CreateTaskProgressEntryWithEquipmentAsync(
+                logId,
+                _log,
+                TaskId,
+                _equipment);
+
+            Navigation.NavigateTo(
+                $"/projects/{ProjectId}/tasks/{TaskId}",
+                true);
+        }
+        catch
+        {
+            _saveError = "Saving failed. The daily log or task progress entry may already have been saved. Check the task's progress history before trying again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
     }
 
     void Back()

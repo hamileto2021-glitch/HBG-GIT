@@ -160,6 +160,188 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         });
     }
 
+    public async Task<DailyProgressTaskEntryResponse> CreateWithEquipmentAsync(
+        Guid currentUserId,
+        CreateDailyProgressTaskEntryWithEquipmentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.TaskEntry is null || request.EquipmentEntries is null)
+            throw new DailyProgressLogManagementException(
+                "Task entry and equipment entries are required.",
+                ManagementErrorType.Validation);
+
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Projects_DailyProgress_Create,
+            cancellationToken);
+
+        var logQuery = _db.DailyProgressLogs
+            .Include(x => x.Project)
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            logQuery = logQuery.IgnoreQueryFilters();
+
+        var taskRequest = request.TaskEntry;
+        var log = await logQuery.FirstOrDefaultAsync(
+            x => x.Id == taskRequest.DailyProgressLogId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Daily log not found.", ManagementErrorType.NotFound);
+
+        if (log.Project.CompanyId != log.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The daily log has an invalid company relationship.");
+
+        var taskQuery = _db.WorkTasks
+            .Include(x => x.Project)
+            .Include(x => x.ProjectPhase)
+                .ThenInclude(x => x!.Tasks)
+            .AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            taskQuery = taskQuery.IgnoreQueryFilters();
+
+        var task = await taskQuery.FirstOrDefaultAsync(
+            x => x.Id == taskRequest.WorkTaskId && !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "Task not found.", ManagementErrorType.NotFound);
+
+        if (task.CompanyId != log.CompanyId ||
+            task.ProjectId != log.ProjectId ||
+            task.Project.CompanyId != log.CompanyId)
+            throw new DailyProgressLogManagementException(
+                "The task must belong to the same project and company as the daily log.");
+
+        await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
+
+        if (taskRequest.ProgressPercentage < 0m ||
+            taskRequest.ProgressPercentage > 100m)
+            throw new DailyProgressLogManagementException(
+                "Progress percentage must be between 0 and 100.",
+                ManagementErrorType.Validation);
+
+        if (taskRequest.LabourCount < 0)
+            throw new DailyProgressLogManagementException(
+                "Labour count cannot be negative.",
+                ManagementErrorType.Validation);
+
+        if (string.IsNullOrWhiteSpace(taskRequest.WorkCompleted))
+            throw new DailyProgressLogManagementException(
+                "Work completed is required.",
+                ManagementErrorType.Validation);
+
+        if (task.Status is WorkTaskStatus.Completed or WorkTaskStatus.Cancelled)
+            throw new DailyProgressLogManagementException(
+                $"A daily progress entry cannot change a {task.Status} task.",
+                ManagementErrorType.Conflict);
+
+        decimal totalEquipmentHours = 0m;
+        var equipmentEntities = new List<CSM.Domain.Entities.Procurement.Equipment>();
+
+        foreach (var item in request.EquipmentEntries)
+        {
+            if (item.EquipmentId == Guid.Empty)
+                throw new DailyProgressLogManagementException(
+                    "A valid procurement equipment item is required.",
+                    ManagementErrorType.Validation);
+
+            if (item.HoursUsed < 0m)
+                throw new DailyProgressLogManagementException(
+                    "Equipment hours cannot be negative.",
+                    ManagementErrorType.Validation);
+
+            totalEquipmentHours += item.HoursUsed;
+
+            var equipmentQuery = _db.Equipment.AsQueryable();
+            if (IsSuperAdmin(actor))
+                equipmentQuery = equipmentQuery.IgnoreQueryFilters();
+
+            var procurementEquipment = await equipmentQuery.FirstOrDefaultAsync(
+                x => x.Id == item.EquipmentId &&
+                     x.CompanyId == log.CompanyId &&
+                     !x.IsDeleted,
+                cancellationToken)
+                ?? throw new DailyProgressLogManagementException(
+                    "The selected procurement equipment was not found in this company.",
+                    ManagementErrorType.Validation);
+
+            if (!procurementEquipment.IsActive ||
+                procurementEquipment.Status is EquipmentStatus.UnderMaintenance
+                    or EquipmentStatus.OutOfService
+                    or EquipmentStatus.Retired)
+                throw new DailyProgressLogManagementException(
+                    "The selected procurement equipment is inactive or unavailable.",
+                    ManagementErrorType.Validation);
+
+            equipmentEntities.Add(procurementEquipment);
+        }
+
+        var strategy = _db.Database.CreateExecutionStrategy();
+
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction =
+                await _db.Database.BeginTransactionAsync(cancellationToken);
+
+            await _workTaskService.RecordDailyProgressAsync(
+                currentUserId,
+                task.Id,
+                taskRequest.ProgressPercentage,
+                cancellationToken);
+
+            var entry = new DailyProgressTaskEntry
+            {
+                CompanyId = log.CompanyId,
+                DailyProgressLogId = log.Id,
+                WorkTaskId = task.Id,
+                ProgressPercentage = taskRequest.ProgressPercentage,
+                LabourCount = taskRequest.LabourCount,
+                EquipmentHours = totalEquipmentHours,
+                WorkCompleted = taskRequest.WorkCompleted.Trim(),
+                Remarks = taskRequest.Remarks
+            };
+
+            _db.DailyProgressTaskEntries.Add(entry);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            for (var i = 0; i < request.EquipmentEntries.Count; i++)
+            {
+                var item = request.EquipmentEntries[i];
+                var equipment = equipmentEntities[i];
+
+                _db.DailyProgressEquipmentEntries.Add(
+                    new DailyProgressEquipmentEntry
+                    {
+                        CompanyId = log.CompanyId,
+                        DailyProgressTaskEntryId = entry.Id,
+                        EquipmentId = equipment.Id,
+                        EquipmentName = equipment.Name,
+                        HoursUsed = item.HoursUsed,
+                        OperatorName = item.OperatorName,
+                        Remarks = item.Remarks
+                    });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return new DailyProgressTaskEntryResponse(
+                entry.Id,
+                task.Id,
+                task.TaskNumber,
+                task.Title,
+                entry.ProgressPercentage,
+                entry.LabourCount,
+                request.EquipmentEntries.Count,
+                entry.EquipmentHours,
+                entry.WorkCompleted,
+                entry.Remarks);
+        });
+    }
+
     public async Task<EquipmentEntryResponse> AddEquipmentAsync(
         Guid currentUserId,
         CreateEquipmentEntryRequest request,
@@ -190,12 +372,46 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
         await EnsureProjectAccessAsync(
             actor, taskEntry.DailyProgressLog.Project, cancellationToken);
 
+        if (request.EquipmentId == Guid.Empty)
+            throw new DailyProgressLogManagementException(
+                "A valid procurement equipment item is required.",
+                ManagementErrorType.Validation);
+
+        if (request.HoursUsed < 0m)
+            throw new DailyProgressLogManagementException(
+                "Equipment hours cannot be negative.",
+                ManagementErrorType.Validation);
+
+        var equipmentQuery = _db.Equipment.AsQueryable();
+
+        if (IsSuperAdmin(actor))
+            equipmentQuery = equipmentQuery.IgnoreQueryFilters();
+
+        var procurementEquipment = await equipmentQuery.FirstOrDefaultAsync(
+            x => x.Id == request.EquipmentId &&
+                 x.CompanyId == taskEntry.CompanyId &&
+                 !x.IsDeleted,
+            cancellationToken)
+            ?? throw new DailyProgressLogManagementException(
+                "The selected procurement equipment was not found in this company.",
+                ManagementErrorType.Validation);
+
+        if (!procurementEquipment.IsActive ||
+            procurementEquipment.Status is EquipmentStatus.UnderMaintenance
+                or EquipmentStatus.OutOfService
+                or EquipmentStatus.Retired)
+        {
+            throw new DailyProgressLogManagementException(
+                "The selected procurement equipment is inactive or unavailable.",
+                ManagementErrorType.Validation);
+        }
+
         var equipment = new DailyProgressEquipmentEntry
         {
             CompanyId = taskEntry.CompanyId,
             DailyProgressTaskEntryId = taskEntry.Id,
-            EquipmentId = request.EquipmentId,
-            EquipmentName = request.EquipmentName,
+            EquipmentId = procurementEquipment.Id,
+            EquipmentName = procurementEquipment.Name,
             HoursUsed = request.HoursUsed,
             OperatorName = request.OperatorName,
             Remarks = request.Remarks

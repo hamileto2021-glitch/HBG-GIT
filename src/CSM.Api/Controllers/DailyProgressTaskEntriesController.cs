@@ -43,6 +43,15 @@ public class DailyProgressTaskEntriesController : ControllerBase
         return Ok(result);
     }
 
+    [HttpPost("with-equipment")]
+    public async Task<IActionResult> CreateWithEquipment(
+        CreateDailyProgressTaskEntryWithEquipmentRequest request)
+    {
+        var userId = CurrentUserId;
+        var result = await _service.CreateWithEquipmentAsync(userId, request);
+        return Ok(result);
+    }
+
     [HttpGet("{logId:guid}")]
     public async Task<IActionResult> Get(Guid logId)
     {

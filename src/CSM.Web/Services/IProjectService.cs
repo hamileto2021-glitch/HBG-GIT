@@ -56,6 +56,12 @@ Task CreateDailyProgressAsync(CreateDailyProgressRequest request);
 
 Task<List<DailyProgressLogResponse>> GetTaskDailyProgressAsync(Guid projectId);
 
+Task<DailyProgressTaskEntryResponse> CreateTaskProgressEntryWithEquipmentAsync(
+    Guid dailyProgressLogId,
+    CreateDailyProgressRequest log,
+    Guid taskId,
+    IReadOnlyList<EquipmentEntryModel> equipment);
+
 Task<DailyProgressTaskEntryResponse> CreateTaskProgressEntryAsync(
     CreateDailyProgressTaskEntryRequest request);
 

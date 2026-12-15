@@ -564,6 +564,51 @@ public class ProjectService : IProjectService
             ?? new();
     }
 
+    public async Task<DailyProgressTaskEntryResponse> CreateTaskProgressEntryWithEquipmentAsync(
+        Guid dailyProgressLogId,
+        CreateDailyProgressRequest log,
+        Guid taskId,
+        IReadOnlyList<EquipmentEntryModel> equipment)
+    {
+        var client = await CreateAuthorizedClientAsync();
+
+        var request = new
+        {
+            TaskEntry = new
+            {
+                DailyProgressLogId = dailyProgressLogId,
+                WorkTaskId = taskId,
+                ProgressPercentage = log.ProgressPercentage,
+                LabourCount = log.LabourCount,
+                EquipmentHours = equipment.Sum(x => x.HoursUsed),
+                WorkCompleted = log.WorkDescription,
+                Remarks = log.Remarks
+            },
+            EquipmentEntries = equipment.Select(x => new
+            {
+                x.EquipmentId,
+                x.HoursUsed,
+                x.OperatorName,
+                x.Remarks
+            }).ToList()
+        };
+
+        var response = await client.PostAsJsonAsync(
+            "DailyProgressTaskEntries/with-equipment",
+            request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"Creating daily progress with equipment failed. HTTP {(int)response.StatusCode} ({response.StatusCode}). Response: {error}",
+                null,
+                response.StatusCode);
+        }
+
+        return (await response.Content.ReadFromJsonAsync<DailyProgressTaskEntryResponse>())!;
+    }
+
     public async Task<DailyProgressTaskEntryResponse> CreateTaskProgressEntryAsync(
         CreateDailyProgressTaskEntryRequest request)
     {
