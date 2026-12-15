@@ -276,6 +276,24 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
                     "The selected procurement equipment is inactive or unavailable.",
                     ManagementErrorType.Validation);
 
+            var assignmentQuery = _db.EquipmentAssignments.AsQueryable();
+            if (IsSuperAdmin(actor))
+                assignmentQuery = assignmentQuery.IgnoreQueryFilters();
+
+            var hasValidAssignment = await assignmentQuery.AnyAsync(
+                x => x.EquipmentId == procurementEquipment.Id &&
+                     x.CompanyId == log.CompanyId &&
+                     x.ConstructionSiteId == log.Project.ConstructionSiteId &&
+                     x.ReleasedAtUtc == null &&
+                     !x.IsDeleted &&
+                     (!x.ProjectId.HasValue || x.ProjectId == log.ProjectId),
+                cancellationToken);
+
+            if (!hasValidAssignment)
+                throw new DailyProgressLogManagementException(
+                    "The selected equipment is not actively assigned to this project's construction site.",
+                    ManagementErrorType.Validation);
+
             equipmentEntities.Add(procurementEquipment);
         }
 

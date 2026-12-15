@@ -113,12 +113,24 @@ public class EquipmentService : IEquipmentService
             throw new Exception(body);
     }
 
-    public async Task<List<EquipmentAssignmentResponse>> GetAssignmentsAsync()
+    public async Task<List<EquipmentAssignmentResponse>> GetAssignmentsAsync(
+        Guid? constructionSiteId = null,
+        bool? activeOnly = null)
     {
         var client = await GetClientAsync();
+        var query = new List<string>();
 
-        return await client.GetFromJsonAsync<List<EquipmentAssignmentResponse>>(
-                   "equipmentassignments")
+        if (constructionSiteId.HasValue)
+            query.Add($"constructionSiteId={constructionSiteId.Value}");
+
+        if (activeOnly.HasValue)
+            query.Add($"activeOnly={activeOnly.Value.ToString().ToLowerInvariant()}");
+
+        var url = "equipmentassignments";
+        if (query.Count > 0)
+            url += "?" + string.Join("&", query);
+
+        return await client.GetFromJsonAsync<List<EquipmentAssignmentResponse>>(url)
                ?? [];
     }
 

@@ -6,6 +6,7 @@
 @using CSM.Web.Models.Equipment
 
 @inject IProjectService ProjectService
+@inject IEquipmentService EquipmentService
 @inject NavigationManager Navigation
 
 <PageTitle>Daily Progress</PageTitle>
@@ -118,7 +119,12 @@
 
                                     <option value="">Select equipment</option>
 
-                                    @foreach (var eq in _equipmentList.Where(x => x.IsActive))
+                                    @foreach (var eq in _equipmentList.Where(x =>
+                                        x.IsActive &&
+                                        (x.Id == item.EquipmentId ||
+                                         !_equipment.Any(selected =>
+                                             selected != item &&
+                                             selected.EquipmentId == x.Id))))
                                     {
                                         <option value="@eq.Id">
                                             @eq.EquipmentCode - @eq.Name
@@ -218,7 +224,26 @@
 
         try
         {
-            _equipmentList = await ProjectService.GetEquipmentAsync();
+            var project = await ProjectService.GetProjectAsync(ProjectId);
+            if (project is null || project.SiteId == Guid.Empty)
+                throw new InvalidOperationException("Project or construction site was not found.");
+
+            var assignments = await EquipmentService.GetAssignmentsAsync(
+                constructionSiteId: project.SiteId,
+                activeOnly: true);
+
+            _equipmentList = assignments
+                .Where(x => !x.ProjectId.HasValue || x.ProjectId == ProjectId)
+                .GroupBy(x => x.EquipmentId)
+                .Select(g => new EquipmentSummary
+                {
+                    Id = g.Key,
+                    EquipmentCode = g.First().EquipmentCode,
+                    Name = g.First().EquipmentName,
+                    Status = "Assigned",
+                    IsActive = true
+                })
+                .ToList();
         }
         catch
         {

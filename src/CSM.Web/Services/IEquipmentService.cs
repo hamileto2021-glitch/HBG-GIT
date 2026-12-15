@@ -12,7 +12,9 @@ public interface IEquipmentService
 
     Task UpdateEquipmentAsync(Guid id, UpdateEquipmentRequest request);
 
-    Task<List<EquipmentAssignmentResponse>> GetAssignmentsAsync();
+    Task<List<EquipmentAssignmentResponse>> GetAssignmentsAsync(
+        Guid? constructionSiteId = null,
+        bool? activeOnly = null);
 
     Task<Guid> CreateAssignmentAsync(
         CreateEquipmentAssignmentRequest request);
