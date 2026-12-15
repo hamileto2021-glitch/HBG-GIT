@@ -1,0 +1,110 @@
+/* ===== RESPONSIVE PROJECT CREATE ===== */
+.project-create-page {
+    width: 100%;
+    max-width: 960px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.75rem, 2vw, 1.5rem);
+}
+
+.project-create-page h2 {
+    font-size: clamp(1.45rem, 2.5vw, 1.9rem);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.project-create-form {
+    width: 100%;
+    min-width: 0;
+    padding: clamp(1rem, 2.5vw, 1.75rem);
+    border: 1px solid var(--csm-border, #dee2e6);
+    border-radius: 1rem;
+    background: var(--csm-surface, #fff);
+    box-shadow: 0 .2rem .8rem rgba(15, 23, 42, .04);
+}
+
+.project-create-form > *,
+.project-create-form .row > * {
+    min-width: 0;
+}
+
+.project-create-form .form-label {
+    margin-bottom: .45rem;
+    font-weight: 600;
+}
+
+.project-create-form .form-control,
+.project-create-form .form-select {
+    width: 100%;
+    min-height: 46px;
+    border-radius: .65rem;
+}
+
+.project-create-form textarea.form-control {
+    min-height: 120px;
+    resize: vertical;
+}
+
+.project-create-form .validation-message {
+    margin-top: .3rem;
+    font-size: .85rem;
+}
+
+.project-create-form .validation-summary-errors {
+    margin-bottom: 1rem;
+    color: var(--bs-danger);
+}
+
+.project-create-form .d-flex.gap-2 {
+    flex-wrap: wrap;
+}
+
+.project-create-form button {
+    min-height: 46px;
+    min-width: 110px;
+    padding-inline: 1.1rem;
+}
+
+@media (max-width: 760px) {
+    .project-create-page {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .project-create-form {
+        padding: 1rem;
+    }
+
+    .project-create-form .row {
+        --bs-gutter-x: .75rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .project-create-form .d-flex.gap-2 {
+        flex-direction: column;
+    }
+
+    .project-create-form button {
+        width: 100%;
+    }
+}
+
+@media (max-width: 360px) {
+    .project-create-page {
+        padding-inline: .55rem;
+    }
+
+    .project-create-form {
+        padding: .8rem;
+        border-radius: .75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .project-create-page *,
+    .project-create-page *::before,
+    .project-create-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

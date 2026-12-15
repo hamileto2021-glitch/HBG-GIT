@@ -1,0 +1,175 @@
+
+/* ===== RESPONSIVE PROJECT MILESTONES ===== */
+.project-milestones-page {
+    width: 100%;
+    max-width: 1500px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.7rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.project-milestones-header {
+    min-width: 0;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.project-milestones-header > * {
+    min-width: 0;
+}
+
+.project-milestones-header h2 {
+    font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+    font-weight: 750;
+}
+
+.project-milestones-header .btn {
+    min-height: 44px;
+}
+
+.project-milestones-table-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .75rem;
+}
+
+.project-milestones-table-wrap table {
+    min-width: 760px;
+    margin-bottom: 0;
+}
+
+.project-milestones-table-wrap th {
+    white-space: nowrap;
+    font-size: .875rem;
+}
+
+.project-milestones-table-wrap td {
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.project-milestones-table-wrap td:nth-child(2) {
+    min-width: 180px;
+}
+
+.project-milestones-table-wrap td:last-child {
+    min-width: 190px;
+}
+
+.project-milestones-table-wrap td .btn {
+    min-height: 36px;
+}
+
+.project-milestones-dialog {
+    width: calc(100% - 2rem);
+    max-width: 560px;
+    margin-inline: auto;
+}
+
+.project-milestones-dialog .modal-content {
+    border: 0;
+    border-radius: .9rem;
+    overflow: hidden;
+}
+
+.project-milestones-dialog .modal-header,
+.project-milestones-dialog .modal-body,
+.project-milestones-dialog .modal-footer {
+    padding: clamp(.9rem, 2vw, 1.25rem);
+}
+
+.project-milestones-dialog .form-control {
+    min-height: 46px;
+    border-radius: .65rem;
+}
+
+.project-milestones-dialog textarea.form-control {
+    min-height: 100px;
+}
+
+.project-milestones-dialog .modal-footer .btn {
+    min-height: 44px;
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+    .project-milestones-page {
+        padding-inline: 1rem;
+    }
+}
+
+@media (max-width: 760px) {
+    .project-milestones-page {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .project-milestones-header {
+        align-items: flex-start !important;
+        flex-direction: column;
+    }
+
+    .project-milestones-header > .d-flex {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .project-milestones-header > .d-flex .btn {
+        flex: 1 1 auto;
+    }
+
+    .project-milestones-table-wrap {
+        border-radius: .5rem;
+    }
+
+    .project-milestones-dialog {
+        width: calc(100% - 1rem);
+        margin: .5rem auto;
+    }
+}
+
+@media (max-width: 480px) {
+    .project-milestones-header > .d-flex {
+        flex-direction: column;
+    }
+
+    .project-milestones-header > .d-flex .btn {
+        width: 100%;
+    }
+
+    .project-milestones-table-wrap td:last-child .btn {
+        min-height: 40px;
+    }
+
+    .project-milestones-dialog .modal-footer {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .project-milestones-dialog .modal-footer .btn {
+        width: 100%;
+    }
+}
+
+@media (max-width: 360px) {
+    .project-milestones-page {
+        padding-inline: .55rem;
+    }
+
+    .project-milestones-dialog {
+        width: calc(100% - .5rem);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .project-milestones-page *,
+    .project-milestones-dialog *,
+    .project-milestones-page *::before,
+    .project-milestones-dialog *::before {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

@@ -52,3 +52,89 @@
         justify-content: flex-start;
     }
 }
+
+/* ===== RESPONSIVE PAGE HEADER REFINEMENTS ===== */
+
+.csm-page-header {
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+}
+
+.csm-page-header-copy {
+    flex: 1 1 auto;
+    overflow-wrap: anywhere;
+}
+
+.csm-page-header-title {
+    overflow-wrap: anywhere;
+    letter-spacing: -.025em;
+}
+
+.csm-page-header-description {
+    line-height: 1.55;
+}
+
+.csm-page-header-actions {
+    max-width: 100%;
+}
+
+.csm-page-header-actions ::deep .btn {
+    min-height: 40px;
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+    .csm-page-header {
+        align-items: flex-start;
+        gap: 1rem;
+    }
+
+    .csm-page-header-actions {
+        max-width: 45%;
+    }
+}
+
+@media (max-width: 640px) {
+    .csm-page-header {
+        align-items: stretch;
+        gap: .75rem;
+        margin-bottom: 1.1rem;
+    }
+
+    .csm-page-header-title {
+        font-size: clamp(1.35rem, 6vw, 1.75rem);
+        line-height: 1.2;
+    }
+
+    .csm-page-header-description {
+        margin-top: .4rem;
+        font-size: .9rem;
+    }
+
+    .csm-page-header-actions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr));
+        justify-content: stretch;
+        gap: .55rem;
+    }
+
+    .csm-page-header-actions ::deep .btn {
+        width: 100%;
+        min-height: 44px;
+        white-space: normal;
+    }
+}
+
+@media (max-width: 360px) {
+    .csm-page-header-eyebrow {
+        font-size: .68rem;
+    }
+
+    .csm-page-header-title {
+        font-size: 1.35rem;
+    }
+
+    .csm-page-header-actions {
+        grid-template-columns: 1fr;
+    }
+}

@@ -1,0 +1,144 @@
+/* ===== RESPONSIVE SITE MATERIAL REQUESTS ===== */
+
+.container.py-4 {
+    width: 100%;
+    max-width: 1200px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.75rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.container.py-4 h2 {
+    font-size: clamp(1.4rem, 3vw, 2rem);
+    font-weight: 750;
+}
+
+.container.py-4 .btn {
+    min-height: 44px;
+}
+
+.container.py-4 > .d-flex.justify-content-between {
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.container.py-4 > .d-flex.justify-content-between > div {
+    min-width: 0;
+}
+
+.container.py-4 .card {
+    min-width: 0;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .85rem;
+    transition: border-color .18s ease, box-shadow .18s ease;
+    cursor: pointer;
+}
+
+.container.py-4 .card:hover {
+    border-color: var(--bs-primary);
+    box-shadow: 0 .25rem .8rem rgba(0, 0, 0, .08);
+}
+
+.container.py-4 .card:active {
+    transform: scale(.995);
+}
+
+.container.py-4 .card-body {
+    min-width: 0;
+    padding: 1.15rem 1.25rem;
+}
+
+.container.py-4 .card-body > .d-flex {
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+
+.container.py-4 .card h5 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-weight: 700;
+}
+
+.container.py-4 .badge {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex-shrink: 0;
+}
+
+.container.py-4 .alert {
+    overflow-wrap: anywhere;
+}
+
+/* Tablet */
+@media (max-width: 991px) {
+    .container.py-4 {
+        max-width: 100%;
+    }
+}
+
+/* Mobile */
+@media (max-width: 760px) {
+    .container.py-4 {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .container.py-4 > .d-flex.justify-content-between {
+        align-items: flex-start !important;
+    }
+
+    .container.py-4 > .d-flex.justify-content-between > div {
+        width: 100%;
+    }
+
+    .container.py-4 > .d-flex.justify-content-between > button,
+    .container.py-4 > .d-flex.justify-content-between > div > button {
+        width: 100%;
+    }
+
+    .container.py-4 .card-body {
+        padding: 1rem;
+    }
+}
+
+/* Small phones */
+@media (max-width: 480px) {
+    .container.py-4 {
+        padding-inline: .55rem;
+    }
+
+    .container.py-4 .card {
+        border-radius: .7rem;
+    }
+
+    .container.py-4 .card-body {
+        padding: .9rem;
+    }
+
+    .container.py-4 .card-body > .d-flex {
+        align-items: flex-start;
+    }
+}
+
+@media (max-width: 340px) {
+    .container.py-4 {
+        padding-inline: .4rem;
+    }
+}
+
+@media (hover: none) {
+    .container.py-4 .card:hover {
+        border-color: var(--bs-border-color);
+        box-shadow: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .container.py-4 *,
+    .container.py-4 *::before,
+    .container.py-4 *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

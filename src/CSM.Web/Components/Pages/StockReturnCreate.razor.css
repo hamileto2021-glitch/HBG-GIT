@@ -1,0 +1,170 @@
+
+/* Responsive Inventory UI */
+.container, .container-fluid {
+    width: 100%;
+    max-width: 1800px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.65rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.container h2, .container h3, .container-fluid h2,
+.container-fluid h3, .container-fluid h4 {
+    overflow-wrap: anywhere;
+}
+
+.container .row, .container-fluid .row,
+.container [class*="col-"], .container-fluid [class*="col-"] {
+    min-width: 0;
+}
+
+.container .btn, .container-fluid .btn {
+    min-height: 44px;
+}
+
+.container .card, .container-fluid .card {
+    min-width: 0;
+    border-radius: .85rem;
+}
+
+.container .card-body, .container-fluid .card-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.container .form-control, .container .form-select,
+.container-fluid .form-control, .container-fluid .form-select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+}
+
+.container .alert, .container-fluid .alert,
+.container small, .container-fluid small {
+    overflow-wrap: anywhere;
+}
+
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+table {
+    margin-bottom: 0;
+}
+
+th, td {
+    vertical-align: middle;
+}
+
+@media (max-width: 991px) {
+    .container, .container-fluid {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 760px) {
+    .container, .container-fluid {
+        padding: 1rem .7rem 2rem;
+    }
+
+    .container .card-body, .container-fluid .card-body {
+        padding: 1rem !important;
+    }
+
+    .container .d-flex, .container-fluid .d-flex {
+        flex-wrap: wrap;
+    }
+
+    .container .row, .container-fluid .row {
+        row-gap: .75rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .container, .container-fluid {
+        padding-inline: .5rem;
+    }
+
+    .container .card, .container-fluid .card {
+        border-radius: .7rem;
+    }
+
+    .container .card-body, .container-fluid .card-body {
+        padding: .85rem !important;
+    }
+}
+
+@media (max-width: 340px) {
+    .container, .container-fluid {
+        padding-inline: .35rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}
+
+/* Responsive form layout */
+.container.py-4 {
+    max-width: 1000px;
+}
+
+.container .form-label {
+    font-weight: 600;
+    margin-bottom: .45rem;
+}
+
+.container textarea.form-control {
+    min-height: 100px;
+    resize: vertical;
+}
+
+.container .card-footer {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: .6rem;
+    padding: 1rem;
+}
+
+.container .card-footer .btn {
+    min-width: 120px;
+}
+
+@media (max-width: 760px) {
+    .container .card-footer {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+    }
+
+    .container .card-footer .btn {
+        width: 100%;
+        min-width: 0;
+        margin: 0 !important;
+    }
+}
+
+@media (max-width: 480px) {
+    .container .card-footer {
+        grid-template-columns: 1fr;
+    }
+
+    .container .card-footer .btn {
+        min-height: 46px;
+    }
+
+    .container .input-group {
+        flex-wrap: wrap;
+    }
+
+    .container .input-group > * {
+        min-width: 0;
+    }
+}

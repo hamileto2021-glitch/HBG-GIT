@@ -1,0 +1,139 @@
+/* ===== RESPONSIVE PROJECT EDIT ===== */
+.project-edit-form {
+    width: 100%;
+    min-width: 0;
+}
+
+.project-edit-page {
+    width: 100%;
+    max-width: 1100px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.75rem, 2vw, 1.5rem);
+}
+
+.project-edit-header {
+    gap: 1rem;
+    min-width: 0;
+}
+
+.project-edit-header > * {
+    min-width: 0;
+}
+
+.project-edit-header h2 {
+    font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.project-edit-header .btn,
+.project-edit-header button {
+    min-height: 44px;
+}
+
+.project-edit-card {
+    min-width: 0;
+    border-radius: .9rem;
+    overflow: hidden;
+}
+
+.project-edit-card .card-header,
+.project-edit-card .card-body,
+.project-edit-card .card-footer {
+    padding: clamp(.9rem, 2vw, 1.35rem);
+}
+
+.project-edit-card .row > * {
+    min-width: 0;
+}
+
+.project-edit-card .form-label {
+    font-weight: 600;
+}
+
+.project-edit-card .form-control,
+.project-edit-card .form-select {
+    width: 100%;
+    min-height: 46px;
+    border-radius: .65rem;
+}
+
+.project-edit-card textarea.form-control {
+    min-height: 120px;
+    resize: vertical;
+}
+
+.project-edit-card .card-footer {
+    flex-wrap: wrap;
+}
+
+.project-edit-card .card-footer .btn {
+    min-height: 44px;
+    min-width: 100px;
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+    .project-edit-page {
+        padding-inline: 1rem;
+    }
+}
+
+@media (max-width: 760px) {
+    .project-edit-page {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .project-edit-header {
+        align-items: stretch !important;
+        flex-direction: column;
+        gap: .85rem;
+    }
+
+    .project-edit-header > :last-child {
+        align-self: flex-start;
+    }
+
+    .project-edit-card .card-header,
+    .project-edit-card .card-body,
+    .project-edit-card .card-footer {
+        padding: .9rem;
+    }
+
+    .project-edit-card .row {
+        --bs-gutter-x: .75rem;
+        --bs-gutter-y: .85rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .project-edit-header > :last-child,
+    .project-edit-card .card-footer .btn {
+        width: 100%;
+    }
+
+    .project-edit-card .card-footer {
+        flex-direction: column;
+    }
+}
+
+@media (max-width: 360px) {
+    .project-edit-page {
+        padding-inline: .55rem;
+    }
+
+    .project-edit-card .card-header,
+    .project-edit-card .card-body,
+    .project-edit-card .card-footer {
+        padding: .75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .project-edit-page *,
+    .project-edit-page *::before,
+    .project-edit-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

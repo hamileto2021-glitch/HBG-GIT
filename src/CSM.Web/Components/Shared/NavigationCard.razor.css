@@ -128,3 +128,101 @@
         transition: none;
     }
 }
+
+/* ===== RESPONSIVE NAVIGATION CARD REFINEMENTS ===== */
+.navigation-card {
+    width: 100%;
+    overflow-wrap: anywhere;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.navigation-card:active {
+    transform: scale(.99);
+}
+
+.navigation-card-icon {
+    width: 3.25rem;
+    height: 3.25rem;
+}
+
+.navigation-card-title {
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.navigation-card-description {
+    overflow-wrap: anywhere;
+}
+
+.navigation-card-arrow {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+    .navigation-card {
+        min-height: 145px;
+        gap: .8rem;
+        padding: .9rem;
+    }
+
+    .navigation-card-icon {
+        width: 2.9rem;
+        height: 2.9rem;
+    }
+}
+
+@media (max-width: 640px) {
+    .navigation-card {
+        min-height: 112px;
+        gap: .8rem;
+        padding: .85rem;
+        border-radius: .85rem;
+    }
+
+    .navigation-card-icon {
+        width: 2.85rem;
+        height: 2.85rem;
+        border-radius: .8rem;
+        font-size: 1.2rem;
+    }
+
+    .navigation-card-title {
+        font-size: 1rem;
+    }
+
+    .navigation-card-description {
+        font-size: .82rem;
+        line-height: 1.4;
+    }
+}
+
+@media (max-width: 360px) {
+    .navigation-card {
+        gap: .65rem;
+        padding: .75rem;
+    }
+
+    .navigation-card-icon {
+        width: 2.5rem;
+        height: 2.5rem;
+        font-size: 1.05rem;
+    }
+
+    .navigation-card-arrow {
+        width: 1.9rem;
+        height: 1.9rem;
+    }
+}
+
+@media (hover: none) {
+    .navigation-card:hover {
+        transform: none;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .navigation-card:active {
+        transform: none;
+    }
+}

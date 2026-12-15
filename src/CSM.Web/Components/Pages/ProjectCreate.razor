@@ -19,7 +19,7 @@
 }
 else
 {
-    <div class="container py-4">
+    <div class="container py-4 project-create-page">
         <h2 class="mb-4">Create Project</h2>
 
         @if (!string.IsNullOrWhiteSpace(_error))
@@ -27,7 +27,7 @@ else
             <div class="alert alert-danger">@_error</div>
         }
 
-        <EditForm Model="_project" OnValidSubmit="Save">
+        <EditForm Model="_project" OnValidSubmit="Save" class="project-create-form">
             <DataAnnotationsValidator />
             <ValidationSummary />
 

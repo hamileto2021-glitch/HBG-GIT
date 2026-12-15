@@ -25,10 +25,10 @@ else if (!string.IsNullOrWhiteSpace(_error))
 }
 else
 {
-    <div class="container-fluid py-4">
+    <div class="container-fluid py-4 project-phases-page">
 
         <!-- Header -->
-        <div class="d-flex justify-content-between align-items-start mb-4">
+        <div class="d-flex justify-content-between align-items-start mb-4 project-phases-header">
 
             <div>
                 <button class="btn btn-outline-secondary mb-3"
@@ -51,7 +51,7 @@ else
         </div>
 
         <!-- KPI Cards -->
-        <div class="row g-3 mb-4">
+        <div class="row g-3 mb-4 project-phases-kpis">
 
             <div class="col-lg-3 col-md-6">
                 <div class="card shadow-sm border-0">
@@ -123,7 +123,7 @@ else
         {
             @foreach (var phase in _phases.OrderBy(x => x.Sequence))
             {
-                <div class="card shadow-sm border-0 mb-3">
+                <div class="card shadow-sm border-0 mb-3 project-phase-card">
 
                     <div class="card-body">
 

@@ -1,0 +1,125 @@
+/* ===== RESPONSIVE PROJECT TRACKING PAGE ===== */
+.project-tracking-page {
+    width: 100%;
+    min-width: 0;
+    max-width: 1800px;
+    margin-inline: auto;
+    padding-inline: clamp(.75rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.project-tracking-header {
+    min-width: 0;
+}
+
+.project-tracking-header h2 {
+    font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+    font-weight: 700;
+}
+
+.project-tracking-header p {
+    max-width: 680px;
+    margin-bottom: 0;
+    line-height: 1.6;
+}
+
+.project-tracking-grid {
+    min-width: 0;
+}
+
+.project-tracking-grid > * {
+    min-width: 0;
+}
+
+.project-tracking-card {
+    height: 100%;
+    min-width: 0;
+    border-radius: .9rem;
+    overflow: hidden;
+    transition: box-shadow .18s ease, transform .18s ease;
+}
+
+.project-tracking-card .card-body {
+    padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.project-tracking-card h5 {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.project-tracking-card p {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.project-tracking-card .card-footer {
+    padding: 0 1rem 1rem;
+}
+
+.project-tracking-card .btn {
+    min-height: 46px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .project-tracking-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 .65rem 1.5rem rgba(15, 23, 42, .09) !important;
+    }
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+    .project-tracking-page {
+        padding-inline: 1rem;
+    }
+
+    .project-tracking-grid {
+        --bs-gutter-x: 1rem;
+        --bs-gutter-y: 1rem;
+    }
+}
+
+@media (max-width: 760px) {
+    .project-tracking-page {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .project-tracking-header {
+        margin-bottom: 1.25rem !important;
+    }
+
+    .project-tracking-grid {
+        --bs-gutter-x: .85rem;
+        --bs-gutter-y: .85rem;
+    }
+
+    .project-tracking-card .card-body {
+        padding: 1rem;
+    }
+
+    .project-tracking-card .card-footer {
+        padding: 0 1rem 1rem;
+    }
+}
+
+@media (max-width: 360px) {
+    .project-tracking-page {
+        padding-inline: .55rem;
+    }
+
+    .project-tracking-card .card-body {
+        padding: .85rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .project-tracking-page *,
+    .project-tracking-page *::before,
+    .project-tracking-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

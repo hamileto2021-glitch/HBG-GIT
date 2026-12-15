@@ -1,0 +1,132 @@
+/* ===== RESPONSIVE EQUIPMENT DOWNTIME CREATE ===== */
+
+.container.py-4 {
+    width: 100%;
+    max-width: 1000px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.75rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.container.py-4 > .d-flex:first-child {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: .75rem;
+}
+
+.container.py-4 h3 {
+    min-width: 0;
+    font-size: clamp(1.35rem, 3vw, 1.8rem);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.container.py-4 .card {
+    min-width: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: .9rem;
+    box-shadow: 0 .2rem .8rem rgba(0, 0, 0, .07) !important;
+}
+
+.container.py-4 .card-body {
+    padding: clamp(1rem, 3vw, 1.75rem);
+}
+
+.container.py-4 .card-footer {
+    padding: 1rem clamp(1rem, 3vw, 1.75rem);
+    background: transparent;
+}
+
+.container.py-4 .form-control,
+.container.py-4 .form-select {
+    width: 100%;
+    max-width: 100%;
+    min-height: 46px;
+}
+
+.container.py-4 textarea.form-control {
+    min-height: 110px;
+    resize: vertical;
+}
+
+.container.py-4 .form-label {
+    display: block;
+    margin-bottom: .45rem;
+    font-weight: 600;
+}
+
+.container.py-4 .form-text,
+.container.py-4 .validation-message,
+.container.py-4 .alert {
+    overflow-wrap: anywhere;
+}
+
+.container.py-4 .btn {
+    min-height: 44px;
+}
+
+/* Tablet */
+@media (min-width: 761px) and (max-width: 1100px) {
+    .container.py-4 {
+        max-width: 100%;
+        padding-inline: 1rem;
+    }
+}
+
+/* Mobile */
+@media (max-width: 760px) {
+    .container.py-4 {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .container.py-4 .card-body {
+        padding: 1rem;
+    }
+
+    .container.py-4 .card-footer {
+        display: grid !important;
+        grid-template-columns: 1fr 1fr;
+        padding: .85rem 1rem;
+    }
+
+    .container.py-4 .card-footer .btn {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+/* Small phones */
+@media (max-width: 480px) {
+    .container.py-4 {
+        padding-inline: .6rem;
+    }
+
+    .container.py-4 .card-body {
+        padding: .85rem;
+    }
+
+    .container.py-4 .card-footer {
+        grid-template-columns: 1fr;
+    }
+
+    .container.py-4 .card-footer .btn {
+        min-height: 46px;
+    }
+}
+
+@media (max-width: 360px) {
+    .container.py-4 {
+        padding-inline: .45rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .container.py-4 *,
+    .container.py-4 *::before,
+    .container.py-4 *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}

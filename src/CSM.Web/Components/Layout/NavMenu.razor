@@ -270,6 +270,51 @@
     </div>
 </aside>
 
+<nav class="mobile-bottom-nav" aria-label="Quick navigation">
+    @if (HasAnyPermission(
+        "Reports_View", "Reports_FinancialSummary_View", "Projects_View",
+        "HRM_Employee_View", "Compliance_View", "Procurement_Inventory_View",
+        "Finance_Payment_View", "Procurement_PurchaseOrder_View"))
+    {
+        <NavLink class="mobile-bottom-link" href="/dashboard" Match="NavLinkMatch.All">
+            <i class="bi bi-speedometer2" aria-hidden="true"></i>
+            <span>Home</span>
+        </NavLink>
+    }
+
+    @if (HasPermission("Projects_View"))
+    {
+        <NavLink class="mobile-bottom-link" href="/project-tracking">
+            <i class="bi bi-kanban" aria-hidden="true"></i>
+            <span>Projects</span>
+        </NavLink>
+    }
+
+    @if (HasPermission("Procurement_MaterialRequest_View") ||
+         HasPermission("Procurement_PurchaseOrder_View") ||
+         HasPermission("Procurement_Vendor_View"))
+    {
+        <NavLink class="mobile-bottom-link" href="/procurement">
+            <i class="bi bi-box-seam" aria-hidden="true"></i>
+            <span>Procurement</span>
+        </NavLink>
+    }
+
+    @if (HasPermission("Procurement_Inventory_View"))
+    {
+        <NavLink class="mobile-bottom-link" href="/inventory">
+            <i class="bi bi-boxes" aria-hidden="true"></i>
+            <span>Inventory</span>
+        </NavLink>
+    }
+
+    <button type="button" class="mobile-bottom-link mobile-bottom-more"
+            @onclick="OpenNavAsync" aria-label="Open full navigation menu">
+        <i class="bi bi-grid" aria-hidden="true"></i>
+        <span>More</span>
+    </button>
+</nav>
+
 @code
 {
     private int _unreadNotificationCount;
@@ -554,6 +599,8 @@
     {
         return permissions.Any(HasPermission);
     }
+
+    private Task OpenNavAsync() => IsNavOpenChanged.InvokeAsync(true);
 
     private Task CloseNavAsync()
     {

@@ -89,11 +89,6 @@
                             <i class="bi bi-chevron-right company-link-arrow" aria-hidden="true"></i>
                         </button>
                     }
-                    <button class="company-finance-link" type="button" @onclick="OpenCompanyVendors">
-                        <span class="company-link-icon company-tone-blue"><i class="bi bi-people" aria-hidden="true"></i></span>
-                        <span><strong>Vendors</strong><small>View supplier records</small></span>
-                        <i class="bi bi-chevron-right company-link-arrow" aria-hidden="true"></i>
-                    </button>
                     @if (Can("Finance_Budget_View"))
                     {
                         <button class="company-finance-link" type="button" @onclick="OpenCompanyBudgets">
@@ -455,7 +450,7 @@
     private void OpenExpenses(Guid siteId) => Navigation.NavigateTo($"/finance/sites/{siteId}/expenses");
     private void OpenPettyCash(Guid siteId) => Navigation.NavigateTo($"/finance/petty-cash/site/{siteId}");
     private void OpenCompanyCostCodes() => Navigation.NavigateTo("/finance/company/cost-codes");
-    private void OpenCompanyVendors() => Navigation.NavigateTo("/finance/company/vendors");
+
     private void OpenCompanyBudgets() => Navigation.NavigateTo("/finance/company/budgets");
     private void OpenCompanyInvoices() => Navigation.NavigateTo("/finance/company/invoices");
     private void OpenCompanyPayments() => Navigation.NavigateTo("/finance/company/payments");

@@ -1,0 +1,189 @@
+
+/* ===== RESPONSIVE PROJECT PHASES ===== */
+.project-phases-page {
+    width: 100%;
+    max-width: 1800px;
+    min-width: 0;
+    margin-inline: auto;
+    padding-inline: clamp(.7rem, 2vw, 1.5rem);
+    overflow-wrap: anywhere;
+}
+
+.project-phases-header {
+    min-width: 0;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.project-phases-header > * {
+    min-width: 0;
+}
+
+.project-phases-header h2 {
+    font-size: clamp(1.4rem, 2.5vw, 1.9rem);
+    font-weight: 750;
+}
+
+.project-phases-header .btn {
+    min-height: 44px;
+}
+
+.project-phases-kpis > * {
+    min-width: 0;
+}
+
+.project-phases-kpis .card {
+    height: 100%;
+    border-radius: .85rem;
+}
+
+.project-phases-kpis .card-body {
+    padding: clamp(.9rem, 2vw, 1.25rem);
+}
+
+.project-phases-kpis h2 {
+    font-size: clamp(1.5rem, 3vw, 2rem);
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+.project-phase-card {
+    min-width: 0;
+    border-radius: .9rem;
+    overflow: hidden;
+}
+
+.project-phase-card .card-body {
+    min-width: 0;
+    padding: clamp(1rem, 2vw, 1.5rem);
+}
+
+.project-phase-card .card-body > .d-flex:first-child {
+    gap: 1rem;
+    min-width: 0;
+}
+
+.project-phase-card .card-body > .d-flex:first-child > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.project-phase-card h4 {
+    font-size: clamp(1.1rem, 2vw, 1.35rem);
+}
+
+.project-phase-card .row > * {
+    min-width: 0;
+}
+
+.project-phase-card .progress {
+    min-width: 0;
+    overflow: hidden;
+    border-radius: 1rem;
+}
+
+.project-phase-card .card-body > .d-flex:last-child {
+    flex-wrap: wrap;
+}
+
+.project-phase-card .btn {
+    min-height: 40px;
+    min-width: 76px;
+}
+
+@media (min-width: 761px) and (max-width: 1100px) {
+    .project-phases-page {
+        padding-inline: 1rem;
+    }
+
+    .project-phases-kpis {
+        --bs-gutter-x: .85rem;
+        --bs-gutter-y: .85rem;
+    }
+}
+
+@media (max-width: 760px) {
+    .project-phases-page {
+        padding: 1rem .75rem 2rem;
+    }
+
+    .project-phases-header {
+        align-items: flex-start !important;
+        flex-direction: column;
+    }
+
+    .project-phases-header > :last-child {
+        width: 100%;
+    }
+
+    .project-phases-header > :last-child .btn {
+        width: 100%;
+    }
+
+    .project-phase-card .card-body > .d-flex:first-child {
+        align-items: flex-start !important;
+    }
+
+    .project-phase-card .row > * {
+        margin-bottom: .65rem;
+    }
+
+    .project-phase-card .card-body > .d-flex:last-child {
+        justify-content: stretch !important;
+    }
+
+    .project-phase-card .card-body > .d-flex:last-child .btn {
+        flex: 1 1 auto;
+    }
+}
+
+@media (max-width: 480px) {
+    .project-phases-kpis {
+        --bs-gutter-x: .65rem;
+        --bs-gutter-y: .65rem;
+    }
+
+    .project-phases-kpis .card-body {
+        padding: .8rem;
+    }
+
+    .project-phase-card .card-body {
+        padding: .9rem;
+    }
+
+    .project-phase-card .card-body > .d-flex:first-child {
+        flex-direction: column;
+    }
+
+    .project-phase-card .card-body > .d-flex:first-child > .text-end {
+        width: 100%;
+        text-align: left !important;
+    }
+
+    .project-phase-card .card-body > .d-flex:last-child {
+        flex-direction: column;
+    }
+
+    .project-phase-card .card-body > .d-flex:last-child .btn {
+        width: 100%;
+    }
+}
+
+@media (max-width: 360px) {
+    .project-phases-page {
+        padding-inline: .55rem;
+    }
+
+    .project-phases-kpis {
+        --bs-gutter-x: .5rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .project-phases-page *,
+    .project-phases-page *::before,
+    .project-phases-page *::after {
+        transition-duration: .01ms !important;
+        animation-duration: .01ms !important;
+    }
+}
