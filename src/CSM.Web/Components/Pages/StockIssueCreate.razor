@@ -9,6 +9,7 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
 @inject NavigationManager Navigation
 
@@ -31,7 +32,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Construction Site</label>
 
-                    <select class="form-select" @onchange="SiteChanged">
+                    <select class="form-select" value="@model.SiteId" @onchange="SiteChanged">
                         <option value="">-- Select Site --</option>
 
                         @foreach (var site in sites)
@@ -170,12 +171,14 @@
 
         sites = await ProjectService.GetSitesAsync();
 
-        if (SiteId.HasValue)
+        var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
+
+        if (selectedSiteId.HasValue)
         {
-            model.SiteId = SiteId.Value;
+            model.SiteId = selectedSiteId.Value;
 
             materials = await InventoryService.GetStockBySiteAsync(
-                SiteId.Value);
+                selectedSiteId.Value);
         }
 
         StateHasChanged();

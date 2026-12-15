@@ -1,10 +1,14 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
+@page "/stock-returns/create"
 @page "/stock-returns/create/{SiteId:guid}"
 @rendermode InteractiveServer
 
+@using CSM.Web.Models.Sites
 @using CSM.Web.Models.Procurement
 @using CSM.Web.Services
 
+@inject IProjectService ProjectService
+@inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
 @inject NavigationManager Navigation
 
@@ -28,6 +32,17 @@
         }
 
         <div class="row g-3">
+
+            <div class="col-md-6">
+                <label class="form-label">Construction Site</label>
+                <select class="form-select" value="@SiteId" @onchange="SiteChanged">
+                    <option value="">-- Select Site --</option>
+                    @foreach (var site in sites)
+                    {
+                        <option value="@site.Id">@site.SiteCode - @site.Name</option>
+                    }
+                </select>
+            </div>
 
             <div class="col-12">
                 <label class="form-label">Original Stock Issue</label>
@@ -124,8 +139,10 @@
 
 @code{
     [Parameter]
-    public Guid SiteId { get; set; }
+    public Guid? SiteId { get; set; }
 
+    private List<SiteResponse> sites = [];
+    private List<StockIssueResponse> allIssueMovements = [];
     private List<StockIssueResponse> issueMovements = [];
 
     private static readonly string[] InventoryAdjustPermission = ["Procurement_Inventory_Adjust"];
@@ -140,19 +157,43 @@
 
         loaded = true;
 
-        issueMovements =
-            (await InventoryService.GetStockIssuesAsync())
-            .Where(x =>
-                x.ConstructionSiteId == SiteId &&
-                x.RemainingReturnableQuantity > 0m)
-            .OrderByDescending(x => x.IssueDateUtc)
-            .ToList();
+        sites = await ProjectService.GetSitesAsync();
+        allIssueMovements = await InventoryService.GetStockIssuesAsync();
+
+        SiteId ??= SiteContext.SelectedSiteId;
+        FilterIssuesBySite();
 
         StateHasChanged();
     }
 
+    private void FilterIssuesBySite()
+    {
+        issueMovements = allIssueMovements
+            .Where(x => SiteId.HasValue &&
+                        x.ConstructionSiteId == SiteId.Value &&
+                        x.RemainingReturnableQuantity > 0m)
+            .OrderByDescending(x => x.IssueDateUtc)
+            .ToList();
+    }
+
+    private void SiteChanged(ChangeEventArgs e)
+    {
+        SiteId = Guid.TryParse(e.Value?.ToString(), out var siteId)
+            ? siteId
+            : null;
+
+        model.OriginalIssueMovementId = null;
+        selectedIssue = null;
+        FilterIssuesBySite();
+    }
+
     void GoBack()
-        => Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
+    {
+        if (SiteId.HasValue)
+            Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
+        else
+            Navigation.NavigateTo("/stock-returns");
+    }
 
     private StockIssueResponse? selectedIssue;
 
@@ -221,7 +262,10 @@ private async Task SaveReturn()
     {
         UiNotifications.Show("Stock return created successfully.", UiNotificationType.Success);
         await Task.Delay(2500);
-        Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
+        if (SiteId.HasValue)
+            Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
+        else
+            Navigation.NavigateTo("/stock-returns");
     }
     else
     {
