@@ -15,19 +15,60 @@
         <h4>Loading Gantt Timeline...</h4>
     </div>
 }
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="container mt-4">
+        <button class="btn btn-outline-secondary mb-3" @onclick="Back">
+            ← Back to Project
+        </button>
+
+        <div class="alert alert-danger">
+            @_error
+        </div>
+
+        <button class="btn btn-primary" @onclick="LoadTasksAsync">
+            Retry
+        </button>
+    </div>
+}
 else if (!_tasks.Any())
 {
     <div class="container mt-4">
-
-        <button class="btn btn-outline-secondary mb-3"
-                @onclick="Back">
+        <button class="btn btn-outline-secondary mb-3" @onclick="Back">
             ← Back to Project
         </button>
 
         <div class="alert alert-info">
-            No work tasks available for this project.
+            No scheduled work tasks are available for this project.
         </div>
 
+        @if (_unscheduledTasks.Any())
+        {
+            <h5 class="mt-3">Unscheduled Tasks</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped">
+                    <thead>
+                        <tr>
+                            <th>Task Number</th>
+                            <th>Title</th>
+                            <th>Status</th>
+                            <th>Progress</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in _unscheduledTasks)
+                        {
+                            <tr>
+                                <td>@task.TaskNumber</td>
+                                <td>@task.Title</td>
+                                <td><span class="badge @StatusBadgeClass(task.Status)">@task.Status</span></td>
+                                <td>@task.ProgressPercentage%</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
     </div>
 }
 else
@@ -99,13 +140,7 @@ else
                                         @task.TaskNumber
                                     </span>
 
-                                    <span class="badge @(task.Status == "Completed"
-                                                            ? "bg-success"
-                                                            : task.Status == "InProgress"
-                                                                ? "bg-warning text-dark"
-                                                                : task.Status == "Delayed"
-                                                                    ? "bg-danger"
-                                                                    : "bg-secondary")">
+                                    <span class="badge @StatusBadgeClass(task.Status)">
                                         @task.Status
                                     </span>
                                 </div>
@@ -146,23 +181,42 @@ else
 
         <div class="mt-3 d-flex gap-4 flex-wrap">
 
-            <div>
-                <span class="legend active"></span> Active
-            </div>
-
-            <div>
-                <span class="legend completed"></span> Completed
-            </div>
-
-            <div>
-                <span class="legend delayed"></span> Delayed
-            </div>
-
-            <div>
-                <span class="legend planning"></span> Planning
-            </div>
+            <div><span class="legend not-started"></span> Not Started</div>
+            <div><span class="legend in-progress"></span> In Progress</div>
+            <div><span class="legend blocked"></span> Blocked</div>
+            <div><span class="legend on-hold"></span> On Hold</div>
+            <div><span class="legend completed"></span> Completed</div>
+            <div><span class="legend cancelled"></span> Cancelled</div>
 
         </div>
+
+        @if (_unscheduledTasks.Any())
+        {
+            <h5 class="mt-4">Unscheduled Tasks</h5>
+            <div class="table-responsive">
+                <table class="table table-sm table-striped">
+                    <thead>
+                        <tr>
+                            <th>Task Number</th>
+                            <th>Title</th>
+                            <th>Status</th>
+                            <th>Progress</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var task in _unscheduledTasks)
+                        {
+                            <tr>
+                                <td>@task.TaskNumber</td>
+                                <td>@task.Title</td>
+                                <td><span class="badge @StatusBadgeClass(task.Status)">@task.Status</span></td>
+                                <td>@task.ProgressPercentage%</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
 
     </div>
 }
@@ -250,10 +304,12 @@ else
         vertical-align:middle;
     }
 
-    .active{background:#198754;}
-    .completed{background:#0d6efd;}
-    .delayed{background:#dc3545;}
-    .planning{background:#6c757d;}
+    .not-started{background:#6c757d;}
+    .in-progress{background:#0d6efd;}
+    .blocked{background:#dc3545;}
+    .on-hold{background:#ffc107;}
+    .completed{background:#198754;}
+    .cancelled{background:#343a40;}
 </style>
 
 @code {
@@ -262,39 +318,66 @@ else
     public Guid Id { get; set; }
 
     private List<WorkTask> _tasks = [];
+    private List<WorkTask> _unscheduledTasks = [];
     private bool _loading = true;
-    private bool _loaded = false;
+    private string? _error;
 
     private DateTime _start;
     private DateTime _end;
     private int _totalDays;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+        await LoadTasksAsync();
+    }
 
-        _loaded = true;
+    private async Task LoadTasksAsync()
+    {
+        _loading = true;
+        _error = null;
 
-        _tasks = (await ProjectService.GetWorkTasksAsync(Id))
-            .Where(t => t.PlannedStartDate.HasValue)
-            .OrderBy(t => t.PlannedStartDate)
-            .ToList();
-
-        if (_tasks.Any())
+        try
         {
-            _start = _tasks.Min(t => t.PlannedStartDate!.Value)
-                .ToDateTime(TimeOnly.MinValue);
+            var allTasks = await ProjectService.GetWorkTasksAsync(Id);
 
-            _end = _tasks.Max(t =>
-                (t.PlannedEndDate ?? t.PlannedStartDate)!.Value)
-                .ToDateTime(TimeOnly.MinValue);
+            _tasks = allTasks
+                .Where(t => t.PlannedStartDate.HasValue)
+                .OrderBy(t => t.PlannedStartDate)
+                .ToList();
 
-            _totalDays = (_end - _start).Days + 1;
+            _unscheduledTasks = allTasks
+                .Where(t => !t.PlannedStartDate.HasValue)
+                .OrderBy(t => t.TaskNumber)
+                .ToList();
+
+            if (_tasks.Any())
+            {
+                _start = _tasks.Min(t => t.PlannedStartDate!.Value)
+                    .ToDateTime(TimeOnly.MinValue);
+
+                _end = _tasks.Max(t =>
+                    (t.PlannedEndDate ?? t.PlannedStartDate)!.Value)
+                    .ToDateTime(TimeOnly.MinValue);
+
+                _totalDays = (_end - _start).Days + 1;
+            }
+            else
+            {
+                _start = DateTime.MinValue;
+                _end = DateTime.MinValue;
+                _totalDays = 0;
+            }
         }
-
-        _loading = false;
-        StateHasChanged();
+        catch
+        {
+            _tasks = [];
+            _unscheduledTasks = [];
+            _error = "Unable to load the project Gantt timeline. Please retry.";
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     void Back()
@@ -302,13 +385,25 @@ else
         Navigation.NavigateTo($"/projects/{Id}");
     }
 
+    static string StatusBadgeClass(string status) => status switch
+    {
+        "NotStarted" => "bg-secondary",
+        "InProgress" => "bg-primary",
+        "Blocked" => "bg-danger",
+        "OnHold" => "bg-warning text-dark",
+        "Completed" => "bg-success",
+        "Cancelled" => "bg-dark",
+        _ => "bg-secondary"
+    };
+
     static string BarColor(string status) => status switch
     {
-        "Active" => "#198754",
-        "Completed" => "#0d6efd",
-        "Delayed" => "#dc3545",
-        "Planning" => "#6c757d",
-        "InProgress" => "#FFC107",
+        "NotStarted" => "#6c757d",
+        "InProgress" => "#0d6efd",
+        "Blocked" => "#dc3545",
+        "OnHold" => "#ffc107",
+        "Completed" => "#198754",
+        "Cancelled" => "#343a40",
         _ => "#6c757d"
     };
 }

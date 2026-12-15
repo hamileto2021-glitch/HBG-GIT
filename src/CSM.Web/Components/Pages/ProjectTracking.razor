@@ -16,6 +16,24 @@
 
     <div class="row g-4">
 
+        <PermissionView AnyOf="@ProjectViewPermissions">
+        <div class="col-lg-4">
+            <div class="card shadow-sm h-100 border-0">
+                <div class="card-body">
+                    <h5>Projects</h5>
+                    <p class="text-muted">
+                        View projects, lifecycle status, progress and project details.
+                    </p>
+                </div>
+                <div class="card-footer bg-white border-0">
+                    <a class="btn btn-primary w-100" href="/projects">
+                        Open
+                    </a>
+                </div>
+            </div>
+        </div>
+        </PermissionView>
+
         <PermissionView AnyOf="@SiteViewPermissions">
             <div class="col-lg-4">
                 <div class="card shadow-sm h-100 border-0">
@@ -37,6 +55,8 @@
 </div>
 
 @code {
+    private static readonly string[] ProjectViewPermissions = ["Projects_View"];
+
     private static readonly string[] SiteViewPermissions =
         ["Sites_View", "Sites_Manage"];
 }
