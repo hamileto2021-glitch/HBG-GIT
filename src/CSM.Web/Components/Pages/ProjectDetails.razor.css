@@ -36,9 +36,15 @@
 }
 
 .project-details-kpis .card,
-.project-details-main .card,
-.project-details-sidebar .card {
+.project-details-main .card {
     height: 100%;
+    min-width: 0;
+    border-radius: .85rem;
+    overflow-wrap: anywhere;
+}
+
+.project-details-sidebar .card {
+    height: auto;
     min-width: 0;
     border-radius: .85rem;
     overflow-wrap: anywhere;
