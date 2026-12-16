@@ -231,26 +231,44 @@ public sealed class ExecutiveDashboardService
                 x => x.PaidAmount,
                 cancellationToken);
 
-        var invoicePayments = await (
-            from payment in _context.Payments.AsNoTracking()
-            join invoice in _context.Invoices.AsNoTracking()
-                on payment.InvoiceId equals (Guid?)invoice.Id
-            where payment.InvoiceId.HasValue &&
-                  invoice.PurchaseOrderId.HasValue &&
-                  purchaseOrderIds.Contains(invoice.PurchaseOrderId.Value) &&
-                  payment.Status == Domain.Enums.PaymentStatus.Completed &&
-                  payment.Direction == Domain.Enums.PaymentDirection.Outgoing
-            group payment by invoice.PurchaseOrderId.GetValueOrDefault()
-            into paymentGroup
-            select new
+        var invoicePurchaseOrders = await _context.Invoices
+            .AsNoTracking()
+            .Where(invoice =>
+                invoice.PurchaseOrderId.HasValue &&
+                purchaseOrderIds.Contains(invoice.PurchaseOrderId.Value))
+            .Select(invoice => new
             {
-                PurchaseOrderId = paymentGroup.Key,
-                PaidAmount = paymentGroup.Sum(p => p.Amount)
+                InvoiceId = invoice.Id,
+                PurchaseOrderId = invoice.PurchaseOrderId!.Value
             })
-            .ToDictionaryAsync(
-                x => x.PurchaseOrderId,
-                x => x.PaidAmount,
-                cancellationToken);
+            .ToListAsync(cancellationToken);
+
+        var invoiceIds = invoicePurchaseOrders
+            .Select(invoice => invoice.InvoiceId)
+            .ToArray();
+
+        var invoicePaymentRows = await _context.Payments
+            .AsNoTracking()
+            .Where(payment =>
+                payment.InvoiceId.HasValue &&
+                invoiceIds.Contains(payment.InvoiceId.Value) &&
+                payment.Status == Domain.Enums.PaymentStatus.Completed &&
+                payment.Direction == Domain.Enums.PaymentDirection.Outgoing)
+            .Select(payment => new
+            {
+                InvoiceId = payment.InvoiceId!.Value,
+                payment.Amount
+            })
+            .ToListAsync(cancellationToken);
+
+        var purchaseOrderByInvoiceId = invoicePurchaseOrders
+            .ToDictionary(invoice => invoice.InvoiceId, invoice => invoice.PurchaseOrderId);
+
+        var invoicePayments = invoicePaymentRows
+            .GroupBy(payment => purchaseOrderByInvoiceId[payment.InvoiceId])
+            .ToDictionary(
+                group => group.Key,
+                group => group.Sum(payment => payment.Amount));
 
         var purchaseOrderPaymentReminders = purchaseOrders
             .Select(po =>
