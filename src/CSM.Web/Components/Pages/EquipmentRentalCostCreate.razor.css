@@ -1,0 +1,16 @@
+.container { max-width: 1100px; }
+.card { border: 1px solid var(--csm-border, #e4e6ec); border-radius: 14px; }
+.card-body { padding: clamp(1rem, 3vw, 2rem); }
+.form-label { font-weight: 600; }
+.form-control, .form-select { min-height: 44px; }
+textarea.form-control { min-height: 96px; }
+.validation-message, .validation-errors { color: var(--bs-danger); }
+@media (max-width: 576px) {
+ .container { padding-top: 1rem !important; padding-bottom: 1.25rem !important; }
+ .container > .d-flex { align-items: flex-start !important; }
+ .container > .d-flex > div { min-width: 0; }
+ .container > .d-flex > a { min-height: 44px; display: inline-flex; align-items: center; }
+ .card-body { padding: 1rem; }
+ .card-body > .d-flex.justify-content-end { display: grid !important; grid-template-columns: 1fr; }
+ .card-body > .d-flex.justify-content-end .btn { width: 100%; min-height: 44px; }
+}

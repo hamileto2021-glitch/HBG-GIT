@@ -1,0 +1,8 @@
+:host { display: block; min-width: 0; }
+.table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.table { min-width: 520px; }
+@media (max-width: 767.98px) {
+    :host { overflow-x: auto; }
+    h1 { font-size: 1.65rem; }
+    table.table { font-size: .875rem; }
+}

@@ -1,0 +1,15 @@
+.container-fluid { max-width: 1650px; }
+h2 { font-weight: 700; }
+.card { border-radius: 14px; }
+.table-responsive { overflow-x: auto; }
+.table { min-width: 1050px; }
+.table th { white-space: nowrap; font-size: .85rem; }
+.table td { vertical-align: middle; }
+.btn { min-height: 40px; }
+@media(max-width:576px) {
+ .container-fluid { padding-left: 12px; padding-right: 12px; }
+ .container-fluid > .d-flex { align-items: flex-start !important; flex-wrap: wrap; }
+ .container-fluid > .d-flex > div:last-child { width: 100%; }
+ .container-fluid > .d-flex .btn { flex: 1 1 auto; }
+ .card-body { padding: 1rem; }
+}

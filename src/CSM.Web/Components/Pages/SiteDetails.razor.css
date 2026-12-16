@@ -1,0 +1,14 @@
+.container-fluid { min-width: 0; padding-inline: clamp(12px, 2vw, 28px); }
+h2, h5 { overflow-wrap: anywhere; }
+.card { min-width: 0; border: 1px solid var(--bs-border-color); border-radius: 14px; overflow: hidden; }
+.card-header { padding: 1rem 1.25rem; }
+.card-body { min-width: 0; padding: clamp(1rem, 2.5vw, 1.5rem); overflow-wrap: anywhere; }
+.row > * { min-width: 0; }
+.module-card { height: 100%; }
+@media(max-width:767.98px) {
+ .container-fluid > .d-flex { flex-wrap: wrap; gap: 1rem; }
+ .container-fluid > .d-flex > div:first-child { flex: 1 1 100%; }
+ .container-fluid > .d-flex > a.btn { width: 100%; }
+ .card-header { padding: .85rem 1rem; }
+ .card-body { padding: 1rem; }
+}

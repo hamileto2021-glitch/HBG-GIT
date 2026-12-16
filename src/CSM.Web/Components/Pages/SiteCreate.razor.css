@@ -1,0 +1,20 @@
+.container { max-width: 1200px; width: 100%; padding-inline: clamp(12px, 2vw, 24px); }
+.card { border: 1px solid var(--bs-border-color); border-radius: 14px; overflow: hidden; }
+.card-body { padding: clamp(1rem, 3vw, 2rem); }
+.row > * { min-width: 0; }
+.form-control, .form-select { min-height: 44px; }
+textarea.form-control { min-height: 90px; }
+#siteMap { width: 100%; max-width: 100%; height: clamp(280px, 45vw, 420px) !important; }
+.input-group .btn { min-height: 44px; }
+.btn { min-height: 42px; }
+@media(max-width:767.98px) {
+ .container > .d-flex { align-items: flex-start !important; flex-wrap: wrap; gap: .75rem; }
+ .container > .d-flex > * { width: 100%; }
+ .container > .d-flex h2 { margin-bottom: 0; }
+ .card-body { padding: 1rem; }
+ #siteMap { height: 320px !important; }
+}
+@media(max-width:420px) {
+ .input-group { flex-wrap: wrap; }
+ .input-group .form-control, .input-group .btn { width: 100%; border-radius: .375rem !important; }
+}

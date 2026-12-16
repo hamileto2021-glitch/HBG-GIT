@@ -1,0 +1,10 @@
+:host { display: block; min-width: 0; }
+.card, .card-body { min-width: 0; }
+.form-control, .form-select { min-width: 0; }
+.form-check { min-height: 2.5rem; display: flex; align-items: center; gap: .5rem; }
+.form-check-input { flex: 0 0 auto; }
+@media (max-width: 767.98px) {
+    .card-body { padding: 1rem; }
+    .d-flex.gap-2 { flex-direction: column; }
+    .d-flex.gap-2 .btn { width: 100%; min-height: 44px; margin: 0; }
+}

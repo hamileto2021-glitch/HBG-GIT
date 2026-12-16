@@ -1,0 +1,10 @@
+.container { max-width: 100%; min-width: 0; }
+.card { min-width: 0; }
+.form-control, .form-select { min-width: 0; }
+@media (max-width: 767.98px) {
+    .container { padding-left: 1rem; padding-right: 1rem; }
+    .card-body { padding: 1rem; }
+    .container > .d-flex { flex-wrap: wrap; }
+    .container .d-flex.justify-content-end { display: grid !important; grid-template-columns: 1fr; }
+    .container .d-flex.justify-content-end .btn { width: 100%; min-height: 44px; margin: 0 !important; }
+}

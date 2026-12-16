@@ -1,0 +1,13 @@
+.container-fluid { width: 100%; min-width: 0; padding-inline: clamp(12px, 2vw, 28px); }
+h2 { font-size: clamp(1.35rem, 3vw, 1.9rem); font-weight: 700; overflow-wrap: anywhere; }
+.card { min-width: 0; border: 1px solid var(--bs-border-color); border-radius: 14px; overflow: hidden; }
+.card-header { padding: 1rem 1.25rem; }
+.card-body { min-width: 0; padding: clamp(1rem, 2.5vw, 1.5rem); overflow-wrap: anywhere; }
+dl.row > dt, dl.row > dd { margin-bottom: .65rem; overflow-wrap: anywhere; }
+@media(max-width:767.98px) {
+ .container-fluid > .d-flex { align-items: flex-start !important; flex-wrap: wrap; gap: .75rem; }
+ .container-fluid > .d-flex > div:last-child { width: 100%; }
+ .container-fluid > .d-flex > div:last-child .btn { flex: 1 1 auto; }
+ .card-header { padding: .85rem 1rem; }
+ .card-body { padding: 1rem; }
+}

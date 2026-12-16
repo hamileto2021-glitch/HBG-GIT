@@ -1,0 +1,9 @@
+.container { min-width: 0; }
+.card { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 767.98px) {
+    .container { padding-left: 1rem; padding-right: 1rem; }
+    .container > .d-flex { align-items: stretch !important; flex-direction: column; gap: .75rem; }
+    .container > .d-flex > div, .container > .d-flex > button { width: 100%; }
+    .card-body { padding: 1rem; }
+    .card-body > .d-flex { align-items: flex-start !important; gap: .5rem; flex-wrap: wrap; }
+}

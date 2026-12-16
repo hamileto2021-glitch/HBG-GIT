@@ -1,0 +1,19 @@
+.container { max-width: 1350px; }
+h2 { font-weight: 700; }
+.container > .d-flex:first-child { flex-wrap: wrap; gap: 1rem; }
+.container > .d-flex:first-child > .d-flex:last-child { flex-wrap: wrap; }
+.card { border: 1px solid var(--bs-border-color); border-radius: 14px; }
+.card-body { padding: clamp(1rem, 2.5vw, 1.5rem); }
+.card h5 { font-weight: 650; overflow-wrap: anywhere; }
+.card .row { row-gap: 1rem; }
+.card .row > div { overflow-wrap: anywhere; }
+.card hr { opacity: .15; }
+.btn { min-height: 40px; }
+@media (max-width: 767px) {
+  .container { padding-left: 12px; padding-right: 12px; }
+  .container > .d-flex:first-child { align-items: flex-start !important; }
+  .container > .d-flex:first-child > .d-flex:last-child { width: 100%; }
+  .container > .d-flex:first-child > .d-flex:last-child .btn { flex: 1 1 150px; }
+  .card-body > .d-flex { gap: 1rem; flex-wrap: wrap; }
+  .card-body > .d-flex > .text-end { text-align: left !important; }
+}

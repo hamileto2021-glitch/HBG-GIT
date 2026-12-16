@@ -1,0 +1,19 @@
+.container { max-width: 1000px; }
+.card {
+ border: 1px solid var(--csm-border, #e4e6ec);
+ border-radius: 14px;
+ transition: border-color .15s ease, box-shadow .15s ease;
+ cursor: pointer;
+}
+.card:hover { border-color: var(--csm-primary, #2563eb); box-shadow: 0 4px 16px rgba(18,34,58,.08); }
+.card-body { padding: 1.1rem 1.25rem; }
+.card h5 { overflow-wrap: anywhere; }
+@media (max-width: 576px) {
+ .container { padding-top: 1rem !important; padding-bottom: 1.25rem !important; }
+ .container > .d-flex { align-items: flex-start !important; }
+ .container > .d-flex > div { min-width: 0; }
+ .container > .d-flex > a { min-height: 44px; display: inline-flex; align-items: center; }
+ .card { margin-bottom: .75rem !important; }
+ .card-body { min-height: 76px; padding: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }

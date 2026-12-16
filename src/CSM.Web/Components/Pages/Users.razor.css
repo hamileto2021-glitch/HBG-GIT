@@ -1,0 +1,13 @@
+:host { display: block; min-width: 0; }
+.row { min-width: 0; }
+.table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+table.table { min-width: 900px; }
+.table td { vertical-align: middle; }
+.table td:last-child { white-space: nowrap; }
+@media (max-width: 767.98px) {
+    .row { --bs-gutter-y: .75rem; }
+    .row > div { width: 100%; }
+    .row .text-end { text-align: left !important; }
+    .row .text-end .btn { width: 100%; min-height: 44px; }
+    table.table { font-size: .875rem; }
+}
