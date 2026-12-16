@@ -55,6 +55,21 @@ main {
     font-size: 1.35rem;
 }
 
+.mobile-nav-toggle::before {
+    content: "";
+    display: block;
+    width: 20px;
+    height: 16px;
+    background: linear-gradient(
+        to bottom,
+        currentColor 0 2px,
+        transparent 2px 7px,
+        currentColor 7px 9px,
+        transparent 9px 14px,
+        currentColor 14px 16px
+    );
+}
+
 .mobile-nav-toggle:hover {
     border-color: #8eb5ff;
     color: #2563eb;
