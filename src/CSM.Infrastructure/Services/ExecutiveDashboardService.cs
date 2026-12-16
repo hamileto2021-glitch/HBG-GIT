@@ -82,43 +82,58 @@ public sealed class ExecutiveDashboardService
                 .ToListAsync(cancellationToken)
             : [];
 
-        var activeProjects = await _context.Projects
-            .CountAsync(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                x.Status != Domain.Enums.ProjectStatus.Completed &&
-                (!isSiteScoped ||
-                 authorizedSiteIds.Contains(x.ConstructionSiteId)),
-                cancellationToken);
-
-        var completedProjects = await _context.Projects
-            .CountAsync(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                x.Status == Domain.Enums.ProjectStatus.Completed &&
-                (!isSiteScoped ||
-                 authorizedSiteIds.Contains(x.ConstructionSiteId)),
-                cancellationToken);
-
-        var totalBudget = await _context.Budgets
+        var projectStatusCounts = await _context.Projects
+            .AsNoTracking()
             .Where(x =>
                 (isSuperAdmin || x.CompanyId == companyId) &&
                 (!isSiteScoped ||
-                 (x.ConstructionSiteId.HasValue &&
-                  authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
-                 (x.ProjectId.HasValue &&
-                  authorizedProjectIds.Contains(x.ProjectId.Value))))
-            .SumAsync(x => (decimal?)x.TotalAmount ?? 0,
+                 authorizedSiteIds.Contains(x.ConstructionSiteId)))
+            .GroupBy(x => x.Status == Domain.Enums.ProjectStatus.Completed)
+            .Select(group => new
+            {
+                IsCompleted = group.Key,
+                Count = group.Count()
+            })
+            .ToDictionaryAsync(
+                x => x.IsCompleted,
+                x => x.Count,
                 cancellationToken);
 
-        var totalExpenses = await _context.Expenses
-            .Where(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                (!isSiteScoped ||
-                 (x.ConstructionSiteId.HasValue &&
-                  authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
-                 (x.ProjectId.HasValue &&
-                  authorizedProjectIds.Contains(x.ProjectId.Value))))
-            .SumAsync(x => (decimal?)x.Amount ?? 0,
-                cancellationToken);
+        var activeProjects = projectStatusCounts
+            .GetValueOrDefault(false);
+
+        var completedProjects = projectStatusCounts
+            .GetValueOrDefault(true);
+
+        var financialTotals = await _context.Users
+            .AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(_ => new
+            {
+                TotalBudget = _context.Budgets
+                    .Where(x =>
+                        (isSuperAdmin || x.CompanyId == companyId) &&
+                        (!isSiteScoped ||
+                         (x.ConstructionSiteId.HasValue &&
+                          authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
+                         (x.ProjectId.HasValue &&
+                          authorizedProjectIds.Contains(x.ProjectId.Value))))
+                    .Sum(x => (decimal?)x.TotalAmount) ?? 0m,
+
+                TotalExpenses = _context.Expenses
+                    .Where(x =>
+                        (isSuperAdmin || x.CompanyId == companyId) &&
+                        (!isSiteScoped ||
+                         (x.ConstructionSiteId.HasValue &&
+                          authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
+                         (x.ProjectId.HasValue &&
+                          authorizedProjectIds.Contains(x.ProjectId.Value))))
+                    .Sum(x => (decimal?)x.Amount) ?? 0m
+            })
+            .SingleAsync(cancellationToken);
+
+        var totalBudget = financialTotals.TotalBudget;
+        var totalExpenses = financialTotals.TotalExpenses;
 
         var budgetUtilization = totalBudget == 0
             ? 0
@@ -132,79 +147,116 @@ public sealed class ExecutiveDashboardService
                  authorizedSiteIds.Contains(x.Project.ConstructionSiteId)),
                 cancellationToken);
 
-        int? totalEmployees = null;
-        if (!isEmployee)
-        {
-            totalEmployees = isSiteScoped
-                ? await _context.SiteAssignments
-                    .Where(x =>
+        var operationalMetrics = await _context.Users
+            .AsNoTracking()
+            .Where(x => x.Id == userId)
+            .Select(_ => new
+            {
+                TotalEmployees = isEmployee
+                    ? (int?)null
+                    : isSiteScoped
+                        ? _context.SiteAssignments
+                            .Where(x =>
+                                (isSuperAdmin || x.CompanyId == companyId) &&
+                                authorizedSiteIds.Contains(x.ConstructionSiteId) &&
+                                x.StartDate <= DateOnly.FromDateTime(DateTime.UtcNow) &&
+                                (!x.EndDate.HasValue ||
+                                 x.EndDate.Value >= DateOnly.FromDateTime(DateTime.UtcNow)))
+                            .Select(x => x.EmployeeId)
+                            .Distinct()
+                            .Count()
+                        : _context.Employees
+                            .Count(x => isSuperAdmin || x.CompanyId == companyId),
+
+                LowStockItems = _context.StockItems
+                    .Count(x =>
                         (isSuperAdmin || x.CompanyId == companyId) &&
-                        authorizedSiteIds.Contains(x.ConstructionSiteId) &&
-                        x.StartDate <= DateOnly.FromDateTime(DateTime.UtcNow) &&
-                        (!x.EndDate.HasValue ||
-                         x.EndDate.Value >= DateOnly.FromDateTime(DateTime.UtcNow)))
-                    .Select(x => x.EmployeeId)
-                    .Distinct()
-                    .CountAsync(cancellationToken)
-                : await _context.Employees
-                    .CountAsync(
-                        x => (isSuperAdmin || x.CompanyId == companyId),
-                        cancellationToken);
-        }
+                        x.QuantityOnHand <= x.ReorderLevel &&
+                        (!isSiteScoped ||
+                         authorizedSiteIds.Contains(x.ConstructionSiteId))),
 
-        var lowStockItems = await _context.StockItems
-            .CountAsync(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                x.QuantityOnHand <= x.ReorderLevel &&
-                (!isSiteScoped ||
-                 authorizedSiteIds.Contains(x.ConstructionSiteId)),
-                cancellationToken);
+                OpenSafetyIncidents = _context.SafetyIncidents
+                    .Count(x =>
+                        (isSuperAdmin || x.CompanyId == companyId) &&
+                        x.Status != Domain.Enums.SafetyIncidentStatus.Resolved &&
+                        (!isSiteScoped ||
+                         authorizedSiteIds.Contains(x.ConstructionSiteId)))
+            })
+            .SingleAsync(cancellationToken);
 
-        var openSafetyIncidents = await _context.SafetyIncidents
-            .CountAsync(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                x.Status != Domain.Enums.SafetyIncidentStatus.Resolved &&
-                (!isSiteScoped ||
-                 authorizedSiteIds.Contains(x.ConstructionSiteId)),
-                cancellationToken);
+        var totalEmployees = operationalMetrics.TotalEmployees;
+        var lowStockItems = operationalMetrics.LowStockItems;
+        var openSafetyIncidents = operationalMetrics.OpenSafetyIncidents;
 
 
         var purchaseOrders = await _context.PurchaseOrders
             .AsNoTracking()
             .Where(x =>
                 (isSuperAdmin || x.CompanyId == companyId) &&
-                !x.IsDeleted &&
                 (!isSiteScoped ||
                     authorizedSiteIds.Contains(x.ConstructionSiteId)) &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.Draft &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.PendingApproval &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.Cancelled &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.Closed)
-            .Include(x => x.Vendor)
-            .Include(x => x.ConstructionSite)
-            .Include(x => x.Lines)
-        .ThenInclude(line => line.Material)
-            .Include(x => x.Payments)
-            .Include(x => x.Invoices)
-                .ThenInclude(x => x.Payments)
+            .Select(x => new
+            {
+                x.Id,
+                x.PurchaseOrderNumber,
+                x.TotalAmount,
+                VendorName = x.Vendor.Name,
+                SiteName = x.ConstructionSite.Name
+            })
             .ToListAsync(cancellationToken);
+
+        var purchaseOrderIds = purchaseOrders
+            .Select(x => x.Id)
+            .ToArray();
+
+        var directPayments = await _context.Payments
+            .AsNoTracking()
+            .Where(p =>
+                p.PurchaseOrderId.HasValue &&
+                purchaseOrderIds.Contains(p.PurchaseOrderId.Value) &&
+                p.Status == Domain.Enums.PaymentStatus.Completed &&
+                p.Direction == Domain.Enums.PaymentDirection.Outgoing)
+            .GroupBy(p => p.PurchaseOrderId!.Value)
+            .Select(g => new
+            {
+                PurchaseOrderId = g.Key,
+                PaidAmount = g.Sum(p => p.Amount)
+            })
+            .ToDictionaryAsync(
+                x => x.PurchaseOrderId,
+                x => x.PaidAmount,
+                cancellationToken);
+
+        var invoicePayments = await (
+            from payment in _context.Payments.AsNoTracking()
+            join invoice in _context.Invoices.AsNoTracking()
+                on payment.InvoiceId equals (Guid?)invoice.Id
+            where payment.InvoiceId.HasValue &&
+                  invoice.PurchaseOrderId.HasValue &&
+                  purchaseOrderIds.Contains(invoice.PurchaseOrderId.Value) &&
+                  payment.Status == Domain.Enums.PaymentStatus.Completed &&
+                  payment.Direction == Domain.Enums.PaymentDirection.Outgoing
+            group payment by invoice.PurchaseOrderId.GetValueOrDefault()
+            into paymentGroup
+            select new
+            {
+                PurchaseOrderId = paymentGroup.Key,
+                PaidAmount = paymentGroup.Sum(p => p.Amount)
+            })
+            .ToDictionaryAsync(
+                x => x.PurchaseOrderId,
+                x => x.PaidAmount,
+                cancellationToken);
 
         var purchaseOrderPaymentReminders = purchaseOrders
             .Select(po =>
             {
-                var directPaid = po.Payments
-                    .Where(p => !p.IsDeleted &&
-                                p.Status == Domain.Enums.PaymentStatus.Completed &&
-                                p.Direction == Domain.Enums.PaymentDirection.Outgoing)
-                    .Sum(p => p.Amount);
-
-                var invoicePaid = po.Invoices
-                    .Where(i => !i.IsDeleted)
-                    .SelectMany(i => i.Payments)
-                    .Where(p => !p.IsDeleted &&
-                                p.Status == Domain.Enums.PaymentStatus.Completed &&
-                                p.Direction == Domain.Enums.PaymentDirection.Outgoing)
-                    .Sum(p => p.Amount);
+                directPayments.TryGetValue(po.Id, out var directPaid);
+                invoicePayments.TryGetValue(po.Id, out var invoicePaid);
 
                 var outstanding = Math.Max(
                     0m, po.TotalAmount - directPaid - invoicePaid);
@@ -212,8 +264,8 @@ public sealed class ExecutiveDashboardService
                 return new PurchaseOrderReminderResponse(
                     po.Id,
                     po.PurchaseOrderNumber,
-                    po.Vendor.Name,
-                    po.ConstructionSite.Name,
+                    po.VendorName,
+                    po.SiteName,
                     outstanding,
                     0,
                     0m,
@@ -222,33 +274,51 @@ public sealed class ExecutiveDashboardService
             .Where(x => x.OutstandingAmount > 0m)
             .ToList();
 
+        var remainingMaterialLines = await _context.PurchaseOrderLines
+            .AsNoTracking()
+            .Where(line =>
+                purchaseOrderIds.Contains(line.PurchaseOrderId) &&
+                line.OrderedQuantity > line.ReceivedQuantity)
+            .Select(line => new
+            {
+                line.PurchaseOrderId,
+                RemainingQuantity =
+                    line.OrderedQuantity - line.ReceivedQuantity,
+                MaterialName = line.Material.Name
+            })
+            .ToListAsync(cancellationToken);
+
+        var materialRemindersByOrder = remainingMaterialLines
+            .GroupBy(line => line.PurchaseOrderId)
+            .ToDictionary(
+                group => group.Key,
+                group => new
+                {
+                    LineCount = group.Count(),
+                    TotalRemainingQuantity =
+                        group.Sum(line => line.RemainingQuantity),
+                    MaterialNames = group
+                        .Select(line => line.MaterialName)
+                        .Distinct()
+                        .ToList()
+                });
+
         var purchaseOrderMaterialReminders = purchaseOrders
+            .Where(po => materialRemindersByOrder.ContainsKey(po.Id))
             .Select(po =>
             {
-                var remainingLines = po.Lines
-                    .Where(line => !line.IsDeleted)
-                    .Select(line => Math.Max(
-                        0m, line.OrderedQuantity - line.ReceivedQuantity))
-                    .Where(quantity => quantity > 0m)
-                    .ToList();
+                var remaining = materialRemindersByOrder[po.Id];
 
                 return new PurchaseOrderReminderResponse(
                     po.Id,
                     po.PurchaseOrderNumber,
-                    po.Vendor.Name,
-                    po.ConstructionSite.Name,
+                    po.VendorName,
+                    po.SiteName,
                     0m,
-                    remainingLines.Count,
-                    remainingLines.Sum(),
-                    po.Lines
-                        .Where(line =>
-                            !line.IsDeleted &&
-                            line.OrderedQuantity > line.ReceivedQuantity)
-                        .Select(line => line.Material.Name)
-                        .Distinct()
-                        .ToList());
+                    remaining.LineCount,
+                    remaining.TotalRemainingQuantity,
+                    remaining.MaterialNames);
             })
-            .Where(x => x.RemainingMaterialLineCount > 0)
             .ToList();
 
         return new ExecutiveDashboardResponse(

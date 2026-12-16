@@ -25,42 +25,44 @@ public class ComplianceReportService
             .CountAsync(x => (!companyId.HasValue || x.CompanyId == companyId.Value) &&
                              (siteIds == null || siteIds.Contains(x.ConstructionSiteId)), cancellationToken);
 
-        var compliant = await _db.InspectionChecklistItems
-            .CountAsync(x =>
+        var checklistItems = _db.InspectionChecklistItems
+            .Where(x =>
                 (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                (siteIds == null || (x.Inspection != null && siteIds.Contains(x.Inspection.ConstructionSiteId))) &&
-                x.IsCompliant == true,
-                cancellationToken);
+                (siteIds == null || (x.Inspection != null &&
+                                     siteIds.Contains(x.Inspection.ConstructionSiteId))));
 
-        var nonCompliant = await _db.InspectionChecklistItems
-            .CountAsync(x =>
-                (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                (siteIds == null || (x.Inspection != null && siteIds.Contains(x.Inspection.ConstructionSiteId))) &&
-                x.IsCompliant == false,
-                cancellationToken);
+        var checklistTotals = await checklistItems
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Compliant = g.Count(x => x.IsCompliant == true),
+                NonCompliant = g.Count(x => x.IsCompliant == false),
+                Corrective = g.Count(x =>
+                    x.IsCompliant == false && !x.IsResolved)
+            })
+            .SingleOrDefaultAsync(cancellationToken);
 
-        var corrective = await _db.InspectionChecklistItems
-            .CountAsync(x =>
-                (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                (siteIds == null || (x.Inspection != null && siteIds.Contains(x.Inspection.ConstructionSiteId))) &&
-                x.IsCompliant == false &&
-                !x.IsResolved,
-                cancellationToken);
+        var compliant = checklistTotals?.Compliant ?? 0;
+        var nonCompliant = checklistTotals?.NonCompliant ?? 0;
+        var corrective = checklistTotals?.Corrective ?? 0;
 
-        var activePermits = await _db.Permits
-            .CountAsync(x =>
+        var permitQuery = _db.Permits
+            .Where(x =>
                 (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                (siteIds == null || siteIds.Contains(x.ConstructionSiteId)) &&
-                x.Status == PermitStatus.Active,
-                cancellationToken);
+                (siteIds == null || siteIds.Contains(x.ConstructionSiteId)));
 
-        var expiredPermits = await _db.Permits
-            .CountAsync(x =>
-                (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                (siteIds == null || siteIds.Contains(x.ConstructionSiteId)) &&
-                x.ExpiryDate != null &&
-                x.ExpiryDate < today,
-                cancellationToken);
+        var permitTotals = await permitQuery
+            .GroupBy(_ => 1)
+            .Select(g => new
+            {
+                Active = g.Count(x => x.Status == PermitStatus.Active),
+                Expired = g.Count(x =>
+                    x.ExpiryDate != null && x.ExpiryDate < today)
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        var activePermits = permitTotals?.Active ?? 0;
+        var expiredPermits = permitTotals?.Expired ?? 0;
 
         var incidents = await _db.SafetyIncidents
             .CountAsync(x => (!companyId.HasValue || x.CompanyId == companyId.Value) &&
