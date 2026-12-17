@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CSM.Web.Models.Compliance;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using Microsoft.AspNetCore.Components.Forms;
 
 
@@ -10,29 +9,28 @@ namespace CSM.Web.Services;
 public sealed class ComplianceService : IComplianceService
 {
     private readonly IHttpClientFactory _factory;
-    private readonly ProtectedSessionStorage _storage;
+    private readonly AuthService _authService;
 
     public ComplianceService(
         IHttpClientFactory factory,
-        ProtectedSessionStorage storage)
+        AuthService authService)
     {
         _factory = factory;
-        _storage = storage;
+        _authService = authService;
     }
 
     private async Task<HttpClient> ClientAsync()
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success &&
-            !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue(
                     "Bearer",
-                    token.Value);
+                    token);
         }
 
         return client;

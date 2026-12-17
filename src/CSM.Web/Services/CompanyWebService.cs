@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 
 namespace CSM.Web.Services;
 
@@ -40,29 +39,29 @@ public sealed record CompanyLookupApiResponse(
 public sealed class CompanyWebService
 {
     private readonly IHttpClientFactory _factory;
-    private readonly ProtectedSessionStorage _storage;
+    private readonly AuthService _authService;
 
     public CompanyWebService(
         IHttpClientFactory factory,
-        ProtectedSessionStorage storage)
+        AuthService authService)
     {
         _factory = factory;
-        _storage = storage;
+        _authService = authService;
     }
 
     public async Task<CompanyApiResponse> CreateCompanyAsync(
         CreateCompanyApiRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             throw new InvalidOperationException(
                 "Your session has expired. Please sign in again.");
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var response = await client.PostAsJsonAsync("companies", request);
 
@@ -83,15 +82,15 @@ public sealed class CompanyWebService
 
     public async Task<IReadOnlyList<CompanyApiResponse>> GetAllCompaniesAsync()
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             throw new InvalidOperationException(
                 "Your session has expired. Please sign in again.");
 
         var client = _factory.CreateClient("CSM.Api");
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var response = await client.GetAsync("companies");
 
@@ -108,16 +107,16 @@ public sealed class CompanyWebService
 
     public async Task<IReadOnlyList<CompanyLookupApiResponse>> GetCompaniesAsync()
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             throw new InvalidOperationException(
                 "Your session has expired. Please sign in again.");
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         using var response = await client.GetAsync("companies/lookup");
 

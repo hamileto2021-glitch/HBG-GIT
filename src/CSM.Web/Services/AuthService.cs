@@ -23,6 +23,10 @@ public class AuthService : IAuthService
     }
 
     private IReadOnlyCollection<string>? _permissions;
+    private readonly SemaphoreSlim _permissionsLock = new(1, 1);
+    private string? _permissionsCacheToken;
+    private DateTimeOffset _permissionsCacheTime;
+
     private Guid? _companyId;
     private string? _currentUserCacheToken;
     private CurrentUserResponse? _currentUserCache;
@@ -190,31 +194,60 @@ public class AuthService : IAuthService
 
     public async Task<IReadOnlyCollection<string>> GetPermissionsAsync()
     {
-        if (_permissions is not null)
-            return _permissions;
+        var token = await GetTokenAsync();
 
-        if (string.IsNullOrWhiteSpace(await GetTokenAsync()))
+        if (string.IsNullOrWhiteSpace(token))
             return Array.Empty<string>();
 
-        var client = _factory.CreateClient("CSM.Api");
-
-        await ApplyAuthenticationAsync(client);
-
-        var response =
-            await client.GetAsync("auth/permissions");
-
-        if (!response.IsSuccessStatusCode)
+        if (_permissions is not null &&
+            string.Equals(_permissionsCacheToken, token, StringComparison.Ordinal) &&
+            DateTimeOffset.UtcNow - _permissionsCacheTime < TimeSpan.FromSeconds(30))
         {
-            return Array.Empty<string>();
+            return _permissions;
         }
 
-        var permissions =
-            await response.Content
-                .ReadFromJsonAsync<List<string>>();
+        await _permissionsLock.WaitAsync();
 
-        _permissions = permissions ?? [];
+        try
+        {
+            token = await GetTokenAsync();
 
-        return _permissions;
+            if (string.IsNullOrWhiteSpace(token))
+                return Array.Empty<string>();
+
+            if (_permissions is not null &&
+                string.Equals(_permissionsCacheToken, token, StringComparison.Ordinal) &&
+                DateTimeOffset.UtcNow - _permissionsCacheTime < TimeSpan.FromSeconds(30))
+            {
+                return _permissions;
+            }
+
+            var client = _factory.CreateClient("CSM.Api");
+            await ApplyAuthenticationAsync(client);
+
+            var response = await client.GetAsync("auth/permissions");
+
+            if (!response.IsSuccessStatusCode)
+                return Array.Empty<string>();
+
+            var permissions =
+                await response.Content.ReadFromJsonAsync<List<string>>();
+
+            var currentToken = await GetTokenAsync();
+
+            if (!string.Equals(currentToken, token, StringComparison.Ordinal))
+                return Array.Empty<string>();
+
+            _permissions = permissions ?? [];
+            _permissionsCacheToken = token;
+            _permissionsCacheTime = DateTimeOffset.UtcNow;
+
+            return _permissions;
+        }
+        finally
+        {
+            _permissionsLock.Release();
+        }
     }
 
     public async Task ApplyAuthenticationAsync(HttpClient httpClient)

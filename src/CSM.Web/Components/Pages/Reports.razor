@@ -635,6 +635,7 @@
     private string _selectedSiteId = string.Empty;
 
     private bool _busy = true;
+    private long _reportLoadGeneration;
     private bool _exporting;
     private string? _exportError;
     private bool _canExportReports => HasPermission("Reports_Export");
@@ -837,6 +838,8 @@
 
     private async Task ScopeChangedAsync()
     {
+        ++_reportLoadGeneration;
+        _busy = false;
         ClearErrors();
 
         if (_isSiteScopedAccountant)
@@ -876,6 +879,8 @@
 
     private async Task SiteChangedAsync()
     {
+        ++_reportLoadGeneration;
+        _busy = false;
         ClearErrors();
 
         if (!_canSelectSites ||
@@ -970,10 +975,9 @@
     private async Task LoadCompanyLevelAsync()
     {
         if (!_canViewFinancialReports || _isSiteScopedAccountant)
-        {
             return;
-        }
 
+        var generation = ++_reportLoadGeneration;
         _busy = true;
         ClearErrors();
 
@@ -982,30 +986,40 @@
 
         try
         {
-            _companyLevelSummary = await ReportingService.GetFinancialSummaryAsync();
+            var summary = await ReportingService.GetFinancialSummaryAsync();
+
+            if (generation == _reportLoadGeneration)
+                _companyLevelSummary = summary;
         }
         catch (HttpRequestException ex)
             when (ex.StatusCode == HttpStatusCode.Forbidden)
         {
-            _financialError =
-                "Company-level figures are only visible to roles with company-wide access.";
+            if (generation == _reportLoadGeneration)
+            {
+                _financialError =
+                    "Company-level figures are only visible to roles with company-wide access.";
+            }
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load the company-level financial report.");
-            _financialError = FriendlyError(ex);
-        }
 
-        _busy = false;
+            if (generation == _reportLoadGeneration)
+                _financialError = FriendlyError(ex);
+        }
+        finally
+        {
+            if (generation == _reportLoadGeneration)
+                _busy = false;
+        }
     }
 
     private async Task LoadAllAsync()
     {
         if (_isSiteScopedAccountant)
-        {
             return;
-        }
 
+        var generation = ++_reportLoadGeneration;
         _busy = true;
         ClearErrors();
 
@@ -1013,39 +1027,64 @@
         _all = null;
         _managementReports = null;
 
+        var tasks = new List<Task>();
+
         if (_canViewExecutiveReports)
         {
-            try
-            {
-                _allExecutive = await ReportingService.GetExecutiveDashboardAsync();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Failed to load the executive report.");
-                _executiveError = FriendlyError(ex);
-            }
+            tasks.Add(LoadExecutiveAsync());
         }
 
         if (_canViewFinancialReports)
         {
-            // One call gives head office, every site and the company total.
-            try
-            {
-                _all = await ReportingService.GetAllFinancialSummariesAsync();
-            }
-            catch (Exception ex)
-            {
-                Logger.LogError(ex, "Failed to load financial reports.");
-                _financialError = FriendlyError(ex);
-            }
+            tasks.Add(LoadFinancialAsync());
         }
 
         if (_hasManagementReports)
         {
-            await LoadManagementReportsAsync(null);
+            tasks.Add(LoadManagementReportsAsync(null, generation));
         }
 
-        _busy = false;
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            if (generation == _reportLoadGeneration)
+                _busy = false;
+        }
+
+        async Task LoadExecutiveAsync()
+        {
+            try
+            {
+                var result = await ReportingService.GetExecutiveDashboardAsync();
+                if (generation == _reportLoadGeneration)
+                    _allExecutive = result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Failed to load the executive report.");
+                if (generation == _reportLoadGeneration)
+                    _executiveError = FriendlyError(ex);
+            }
+        }
+
+        async Task LoadFinancialAsync()
+        {
+            try
+            {
+                var result = await ReportingService.GetAllFinancialSummariesAsync();
+                if (generation == _reportLoadGeneration)
+                    _all = result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "Failed to load financial reports.");
+                if (generation == _reportLoadGeneration)
+                    _financialError = FriendlyError(ex);
+            }
+        }
     }
 
     private async Task LoadSiteAsync(Guid siteId)
@@ -1059,6 +1098,7 @@
             return;
         }
 
+        var generation = ++_reportLoadGeneration;
         _busy = true;
         ClearErrors();
 
@@ -1066,38 +1106,58 @@
         _siteSummary = null;
         _managementReports = null;
 
+        var tasks = new List<Task>();
+
         if (_canViewExecutiveReports)
+            tasks.Add(LoadSiteExecutiveAsync());
+
+        if (_canViewFinancialReports)
+            tasks.Add(LoadSiteFinancialAsync());
+
+        if (_hasManagementReports)
+            tasks.Add(LoadManagementReportsAsync(siteId, generation));
+
+        try
+        {
+            await Task.WhenAll(tasks);
+        }
+        finally
+        {
+            if (generation == _reportLoadGeneration)
+                _busy = false;
+        }
+
+        async Task LoadSiteExecutiveAsync()
         {
             try
             {
-                _siteExecutive = await ReportingService.GetSiteExecutiveDashboardAsync(siteId);
+                var result = await ReportingService.GetSiteExecutiveDashboardAsync(siteId);
+                if (generation == _reportLoadGeneration)
+                    _siteExecutive = result;
             }
             catch (Exception ex)
             {
                 Logger.LogError(ex, "Failed to load the site executive report.");
-                _executiveError = FriendlyError(ex);
+                if (generation == _reportLoadGeneration)
+                    _executiveError = FriendlyError(ex);
             }
         }
 
-        if (_canViewFinancialReports)
+        async Task LoadSiteFinancialAsync()
         {
             try
             {
-                _siteSummary = await ReportingService.GetSiteFinancialSummaryAsync(siteId);
+                var result = await ReportingService.GetSiteFinancialSummaryAsync(siteId);
+                if (generation == _reportLoadGeneration)
+                    _siteSummary = result;
             }
             catch (Exception ex)
             {
                 Logger.LogError(ex, "Failed to load the site financial report.");
-                _financialError = FriendlyError(ex);
+                if (generation == _reportLoadGeneration)
+                    _financialError = FriendlyError(ex);
             }
         }
-
-        if (_hasManagementReports)
-        {
-            await LoadManagementReportsAsync(siteId);
-        }
-
-        _busy = false;
     }
 
     private void ClearErrors()
@@ -1107,17 +1167,21 @@
         _managementError = null;
     }
 
-    private async Task LoadManagementReportsAsync(Guid? siteId)
+    private async Task LoadManagementReportsAsync(
+        Guid? siteId,
+        long generation)
     {
         try
         {
-            _managementReports =
-                await ReportingService.GetManagementReportsAsync(siteId);
+            var result = await ReportingService.GetManagementReportsAsync(siteId);
+            if (generation == _reportLoadGeneration)
+                _managementReports = result;
         }
         catch (Exception ex)
         {
             Logger.LogError(ex, "Failed to load additional management reports.");
-            _managementError = FriendlyError(ex);
+            if (generation == _reportLoadGeneration)
+                _managementError = FriendlyError(ex);
         }
     }
 

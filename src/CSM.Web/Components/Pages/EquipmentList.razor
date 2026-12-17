@@ -89,15 +89,16 @@
     private List<EquipmentResponse> equipment = [];
     private bool loading = true;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
-
-        equipment = await EquipmentService.GetEquipmentAsync();
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            equipment = await EquipmentService.GetEquipmentAsync();
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void Open(Guid id)

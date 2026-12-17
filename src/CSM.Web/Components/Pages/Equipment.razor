@@ -154,13 +154,19 @@
 
         try
         {
-            var permissions = await AuthService.GetPermissionsAsync();
+            var permissionsTask = AuthService.GetPermissionsAsync();
+            var userScopeTask = AuthService.GetCurrentUserScopeAsync();
+
+            await Task.WhenAll(permissionsTask, userScopeTask);
+
+            var permissions = await permissionsTask;
+            var userScope = await userScopeTask;
+
             _canViewEquipment = permissions.Contains("Equipment_View", StringComparer.Ordinal);
             _canManageEquipment = permissions.Contains("Equipment_Manage", StringComparer.Ordinal);
             _canViewInventory = permissions.Contains(
                 "Procurement_Inventory_View",
                 StringComparer.Ordinal);
-            var userScope = await AuthService.GetCurrentUserScopeAsync();
             _isAccountant = userScope.Roles.Contains(
                 "Accountant",
                 StringComparer.OrdinalIgnoreCase);

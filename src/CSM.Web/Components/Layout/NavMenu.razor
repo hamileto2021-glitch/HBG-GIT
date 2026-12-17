@@ -337,7 +337,6 @@
     {
         NavigationManager.LocationChanged += OnLocationChanged;
         NotificationService.OnNotificationsChanged += OnNotificationsChanged;
-        _ = RefreshLoopAsync();
     }
 
     private void OnNotificationsChanged()
@@ -377,6 +376,7 @@
             }
 
             var token = await AuthService.GetTokenAsync();
+            var unreadCountTask = RefreshUnreadCountAsync();
 
             if (string.IsNullOrWhiteSpace(token))
             {
@@ -408,8 +408,9 @@
                 }
             }
 
-            await RefreshUnreadCountAsync();
+            await unreadCountTask;
             await InvokeAsync(StateHasChanged);
+            _ = RefreshLoopAsync();
         }
         catch (Microsoft.JSInterop.JSDisconnectedException)
         {

@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using CSM.Web.Models.Procurement;
 
 namespace CSM.Web.Services;
@@ -8,27 +7,27 @@ namespace CSM.Web.Services;
 public class ProcurementService : IProcurementService
 {
     private readonly IHttpClientFactory _factory;
-    private readonly ProtectedSessionStorage _storage;
+    private readonly AuthService _authService;
 
     public ProcurementService(
         IHttpClientFactory factory,
-        ProtectedSessionStorage storage)
+        AuthService authService)
     {
         _factory = factory;
-        _storage = storage;
+        _authService = authService;
     }
 
     private async Task<HttpClient?> GetClientAsync()
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return null;
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         return client;
     }

@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CSM.Web.Models.Notifications;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 
 namespace CSM.Web.Services;
 
@@ -10,26 +9,28 @@ public sealed class NotificationApiService : INotificationApiService
     public event Action? OnNotificationsChanged;
 
     private readonly IHttpClientFactory _factory;
-    private readonly ProtectedSessionStorage _storage;
+    private readonly AuthService _authService;
+    private readonly object _unreadCountLock = new();
+    private Task<int>? _unreadCountRequest;
 
     public NotificationApiService(
         IHttpClientFactory factory,
-        ProtectedSessionStorage storage)
+        AuthService authService)
     {
         _factory = factory;
-        _storage = storage;
+        _authService = authService;
     }
 
     private async Task<HttpClient> ClientAsync()
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
         }
 
         return client;
@@ -45,18 +46,60 @@ public sealed class NotificationApiService : INotificationApiService
             cancellationToken) ?? [];
     }
 
-    public async Task<int> GetUnreadCountAsync(
+    public Task<int> GetUnreadCountAsync(
         CancellationToken cancellationToken = default)
     {
-        var token = await _storage.GetAsync<string>("jwt");
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        Task<int> request;
+
+        lock (_unreadCountLock)
+        {
+            if (_unreadCountRequest is null || _unreadCountRequest.IsCompleted)
+            {
+                request = FetchUnreadCountAsync();
+                _unreadCountRequest = request;
+                _ = ClearUnreadCountRequestAsync(request);
+            }
+            else
+            {
+                request = _unreadCountRequest;
+            }
+        }
+
+        return request.WaitAsync(cancellationToken);
+    }
+
+    private async Task<int> FetchUnreadCountAsync()
+    {
+        var token = await _authService.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
             return 0;
 
-        var client = await ClientAsync();
+        var client = _factory.CreateClient("CSM.Api");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
 
         return await client.GetFromJsonAsync<int>(
-            "Notifications/unread-count",
-            cancellationToken);
+            "Notifications/unread-count");
+    }
+
+    private async Task ClearUnreadCountRequestAsync(Task<int> request)
+    {
+        try
+        {
+            await request;
+        }
+        catch
+        {
+            // The original callers receive the request failure.
+        }
+        finally
+        {
+            lock (_unreadCountLock)
+            {
+                if (ReferenceEquals(_unreadCountRequest, request))
+                    _unreadCountRequest = null;
+            }
+        }
     }
 
     public async Task<NotificationResponse?> MarkReadAsync(

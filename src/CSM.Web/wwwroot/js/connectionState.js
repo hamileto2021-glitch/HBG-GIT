@@ -13,25 +13,8 @@ window.csmConnectionState = (() => {
         });
     }
 
-    function registerBrowserSyncHandler() {
-        window.addEventListener("online", async () => {
-            try {
-                if (
-                    window.csmOfflineSync &&
-                    typeof window.csmOfflineSync.syncPending === "function"
-                ) {
-                    await window.csmOfflineSync.syncPending();
-                }
-            }
-            catch {
-                // Leave queued operations for the next synchronization attempt.
-            }
-        });
-    }
-
     return {
         isOnline,
-        registerConnectionHandlers,
-        registerBrowserSyncHandler
+        registerConnectionHandlers
     };
 })();

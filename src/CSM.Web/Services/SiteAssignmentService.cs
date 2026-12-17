@@ -1,33 +1,32 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CSM.Web.Models.HRM;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 
 namespace CSM.Web.Services.HRM;
 
 public sealed class SiteAssignmentService : ISiteAssignmentService
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly ProtectedSessionStorage _sessionStorage;
+    private readonly AuthService _authService;
 
     public SiteAssignmentService(
         IHttpClientFactory httpClientFactory,
-        ProtectedSessionStorage sessionStorage)
+        AuthService authService)
     {
         _httpClientFactory = httpClientFactory;
-        _sessionStorage = sessionStorage;
+        _authService = authService;
     }
 
     private async Task<HttpClient> CreateClientAsync()
     {
         var client = _httpClientFactory.CreateClient("CSM.Api");
 
-        var tokenResult = await _sessionStorage.GetAsync<string>("jwt");
+        var tokenResult = await _authService.GetTokenAsync();
 
-        if (tokenResult.Success && !string.IsNullOrWhiteSpace(tokenResult.Value))
+        if (!string.IsNullOrWhiteSpace(tokenResult))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", tokenResult.Value);
+                new AuthenticationHeaderValue("Bearer", tokenResult);
         }
 
         return client;

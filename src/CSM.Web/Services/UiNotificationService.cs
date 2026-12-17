@@ -16,6 +16,8 @@ public sealed record UiNotification(
 public sealed class UiNotificationService : IDisposable
 {
     private readonly Dictionary<Guid, CancellationTokenSource> _dismissals = [];
+    private readonly object _lock = new();
+    private bool _disposed;
 
     public event Action<UiNotification>? OnNotification;
     public event Action<Guid>? OnDismiss;
@@ -29,16 +31,34 @@ public sealed class UiNotificationService : IDisposable
 
         var notification = new UiNotification(Guid.NewGuid(), message, type);
         var cancellation = new CancellationTokenSource();
+        var cancellationToken = cancellation.Token;
 
-        _dismissals[notification.Id] = cancellation;
+        lock (_lock)
+        {
+            if (_disposed)
+            {
+                cancellation.Dispose();
+                return;
+            }
+
+            _dismissals[notification.Id] = cancellation;
+        }
+
         OnNotification?.Invoke(notification);
-
-        _ = AutoDismissAsync(notification.Id, cancellation.Token);
+        _ = AutoDismissAsync(notification.Id, cancellationToken);
     }
 
     public void Dismiss(Guid id)
     {
-        if (_dismissals.Remove(id, out var cancellation))
+        CancellationTokenSource? cancellation = null;
+
+        lock (_lock)
+        {
+            if (_dismissals.Remove(id, out var existing))
+                cancellation = existing;
+        }
+
+        if (cancellation is not null)
         {
             cancellation.Cancel();
             cancellation.Dispose();
@@ -62,12 +82,22 @@ public sealed class UiNotificationService : IDisposable
 
     public void Dispose()
     {
-        foreach (var cancellation in _dismissals.Values)
+        CancellationTokenSource[] cancellations;
+
+        lock (_lock)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            cancellations = _dismissals.Values.ToArray();
+            _dismissals.Clear();
+        }
+
+        foreach (var cancellation in cancellations)
         {
             cancellation.Cancel();
             cancellation.Dispose();
         }
-
-        _dismissals.Clear();
     }
 }

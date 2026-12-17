@@ -1,6 +1,5 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage;
 using CSM.Web.Models.Projects;
 using CSM.Web.Models.Sites;
 using System.Text.Json;
@@ -12,26 +11,30 @@ namespace CSM.Web.Services;
 public class ProjectService : IProjectService
 {
     private readonly IHttpClientFactory _factory;
-    private readonly ProtectedSessionStorage _storage;
+    private readonly AuthService _authService;
+    private readonly SemaphoreSlim _sitesCacheLock = new(1, 1);
+    private List<SiteResponse>? _sitesCache;
+    private string? _sitesCacheToken;
+    private DateTimeOffset _sitesCacheExpiresAtUtc;
 
     public ProjectService(
         IHttpClientFactory factory,
-        ProtectedSessionStorage storage)
+        AuthService authService)
     {
         _factory = factory;
-        _storage = storage;
+        _authService = authService;
     }
 
     private async Task<HttpClient> CreateAuthorizedClientAsync()
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
         }
 
         return client;
@@ -41,12 +44,12 @@ public class ProjectService : IProjectService
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
         }
 
         var response = await client.PostAsJsonAsync("projects", request);
@@ -56,15 +59,15 @@ public class ProjectService : IProjectService
 
     public async Task<List<ProjectSummary>> GetProjectsAsync()
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return [];
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var result = await client.GetFromJsonAsync<List<ProjectSummary>>(
             "projects");
@@ -74,15 +77,15 @@ public class ProjectService : IProjectService
 
     public async Task<ProjectDetail?> GetProjectAsync(Guid id)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return null;
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         return await client.GetFromJsonAsync<ProjectDetail>(
             $"projects/{id}");
@@ -90,15 +93,15 @@ public class ProjectService : IProjectService
 
     public async Task<List<WorkTask>> GetWorkTasksAsync(Guid projectId)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return [];
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var result = await client.GetFromJsonAsync<List<WorkTask>>(
             $"projects/{projectId}/tasks");
@@ -108,15 +111,15 @@ public class ProjectService : IProjectService
 
     public async Task<(bool Success, string Message)> CreateTaskAsync(CreateWorkTaskRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return (false, "JWT token not found.");
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token.Value);
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
 
         var payload = new
         {
@@ -147,14 +150,14 @@ public class ProjectService : IProjectService
         Guid taskId,
         UpdateWorkTaskRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return (false, "JWT token not found.");
 
         var client = _factory.CreateClient("CSM.Api");
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var payload = new
         {
@@ -183,9 +186,9 @@ public class ProjectService : IProjectService
         Guid projectId,
         UpdateProjectRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return false;
 
         var client = _factory.CreateClient("CSM.Api");
@@ -193,7 +196,7 @@ public class ProjectService : IProjectService
         client.DefaultRequestHeaders.Authorization =
             new System.Net.Http.Headers.AuthenticationHeaderValue(
                 "Bearer",
-                token.Value);
+                token);
 
         var response = await client.PutAsJsonAsync(
             $"projects/{projectId}",
@@ -217,15 +220,15 @@ public class ProjectService : IProjectService
 
     public async Task<List<ProjectPhase>> GetProjectPhasesAsync(Guid projectId)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return [];
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         return await client.GetFromJsonAsync<List<ProjectPhase>>(
             $"projectphases?projectId={projectId}") ?? [];
@@ -246,15 +249,15 @@ public class ProjectService : IProjectService
         Guid phaseId,
         UpdateProjectPhaseRequest request)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return false;
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         var response = await client.PutAsJsonAsync(
             $"projectphases/{phaseId}",
@@ -351,43 +354,73 @@ public class ProjectService : IProjectService
                 "The stock transfer sites response was empty.");
     }
 
+    private async Task InvalidateSitesCacheAsync()
+    {
+        await _sitesCacheLock.WaitAsync();
+        try
+        {
+            _sitesCache = null;
+            _sitesCacheToken = null;
+            _sitesCacheExpiresAtUtc = DateTimeOffset.MinValue;
+        }
+        finally
+        {
+            _sitesCacheLock.Release();
+        }
+    }
+
     public async Task<List<SiteResponse>> GetSitesAsync()
     {
-        var client = _factory.CreateClient("CSM.Api");
+        var token = await _authService.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
+            return [];
 
-        var token = await _storage.GetAsync<string>("jwt");
-
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        await _sitesCacheLock.WaitAsync();
+        try
         {
+            if (_sitesCache is not null
+                && _sitesCacheToken == token
+                && DateTimeOffset.UtcNow < _sitesCacheExpiresAtUtc)
+            {
+                return _sitesCache.ToList();
+            }
+
+            var client = _factory.CreateClient("CSM.Api");
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
+
+            using var response = await client.GetAsync("sites");
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var responseBody = await response.Content.ReadAsStringAsync();
+                throw new HttpRequestException(
+                    $"GET {response.RequestMessage?.RequestUri} returned " +
+                    $"{(int)response.StatusCode} ({response.StatusCode}). " +
+                    $"Response: {responseBody}",
+                    null,
+                    response.StatusCode);
+            }
+
+            var options = new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            };
+            options.Converters.Add(new JsonStringEnumConverter());
+
+            var sites = await response.Content.ReadFromJsonAsync<List<SiteResponse>>(options)
+                ?? [];
+
+            _sitesCache = sites;
+            _sitesCacheToken = token;
+            _sitesCacheExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(30);
+
+            return sites.ToList();
         }
-
-        using var response = await client.GetAsync("sites");
-
-        if (!response.IsSuccessStatusCode)
+        finally
         {
-            var responseBody =
-                await response.Content.ReadAsStringAsync();
-
-            throw new HttpRequestException(
-                $"GET {response.RequestMessage?.RequestUri} returned " +
-                $"{(int)response.StatusCode} ({response.StatusCode}). " +
-                $"Response: {responseBody}",
-                null,
-                response.StatusCode);
+            _sitesCacheLock.Release();
         }
-
-        var options = new JsonSerializerOptions
-        {
-            PropertyNameCaseInsensitive = true
-        };
-
-        options.Converters.Add(new JsonStringEnumConverter());
-
-        return await response.Content.ReadFromJsonAsync<List<SiteResponse>>(
-                   options)
-               ?? [];
     }
 
     public async Task<List<SiteResponse>> GetMyAssignedSitesAsync()
@@ -403,14 +436,14 @@ public class ProjectService : IProjectService
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue(
                     "Bearer",
-                    token.Value);
+                    token);
         }
 
         var options = new JsonSerializerOptions
@@ -429,15 +462,15 @@ public class ProjectService : IProjectService
     public async Task<List<ProjectResponse>> GetProjectsBySiteAsync(
         Guid constructionSiteId)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return [];
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         return await client.GetFromJsonAsync<List<ProjectResponse>>(
             $"projects?constructionSiteId={constructionSiteId}") ?? [];
@@ -446,15 +479,15 @@ public class ProjectService : IProjectService
     public async Task<List<DailyProgressLogResponse>> GetDailyProgressLogsAsync(
         Guid projectId)
     {
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (!token.Success || string.IsNullOrWhiteSpace(token.Value))
+        if (string.IsNullOrWhiteSpace(token))
             return [];
 
         var client = _factory.CreateClient("CSM.Api");
 
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token.Value);
+            new AuthenticationHeaderValue("Bearer", token);
 
         return await client.GetFromJsonAsync<List<DailyProgressLogResponse>>(
             $"dailyprogresslogs?projectId={projectId}") ?? [];
@@ -464,12 +497,12 @@ public class ProjectService : IProjectService
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
         }
 
         var response = await client.PostAsJsonAsync("sites", request);
@@ -479,18 +512,20 @@ public class ProjectService : IProjectService
             var message = await response.Content.ReadAsStringAsync();
             throw new Exception(message);
         }
+
+        await InvalidateSitesCacheAsync();
     }
 
     public async Task<List<BusinessUnitModel>> GetBusinessUnitsAsync()
     {
         var client = _factory.CreateClient("CSM.Api");
 
-        var token = await _storage.GetAsync<string>("jwt");
+        var token = await _authService.GetTokenAsync();
 
-        if (token.Success && !string.IsNullOrWhiteSpace(token.Value))
+        if (!string.IsNullOrWhiteSpace(token))
         {
             client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token.Value);
+                new AuthenticationHeaderValue("Bearer", token);
         }
 
         return await client.GetFromJsonAsync<List<BusinessUnitModel>>(
@@ -513,6 +548,8 @@ public class ProjectService : IProjectService
         var response = await client.PutAsJsonAsync($"sites/{siteId}", request);
 
         response.EnsureSuccessStatusCode();
+
+        await InvalidateSitesCacheAsync();
     }
 
     public async Task<SiteResponse> ChangeSiteStatusAsync(Guid siteId, SiteStatus status)
@@ -535,8 +572,12 @@ public class ProjectService : IProjectService
 
         response.EnsureSuccessStatusCode();
 
+        await InvalidateSitesCacheAsync();
+
         return await response.Content.ReadFromJsonAsync<SiteResponse>(options)
                ?? throw new Exception("Unable to read updated site.");
+
+
     }
 
     public async Task CreateDailyProgressAsync(CreateDailyProgressRequest request)
