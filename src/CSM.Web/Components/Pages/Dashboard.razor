@@ -1,5 +1,5 @@
 @page "/dashboard"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Dashboard
 @using CSM.Web.Services
@@ -350,11 +350,8 @@
             ? "bar-warning"
             : "bar-good";
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         var token = await AuthService.GetTokenAsync();
 
         if (string.IsNullOrWhiteSpace(token))
@@ -378,7 +375,6 @@
         if (_accessDenied)
         {
             _loading = false;
-            StateHasChanged();
             return;
         }
 
@@ -395,7 +391,6 @@
         _canViewPurchaseOrderPayments = HasPermission(permissions, "Finance_Payment_View");
         _canViewPurchaseOrderMaterials = HasPermission(permissions, "Procurement_PurchaseOrder_View");
         await LoadDashboardAsync();
-        StateHasChanged();
     }
 
     private async Task LoadDashboardAsync()

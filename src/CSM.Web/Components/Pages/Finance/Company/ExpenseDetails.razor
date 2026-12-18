@@ -500,8 +500,12 @@ else
     {
         try
         {
-            var permissions = await AuthService.GetPermissionsAsync();
-            var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+            var permissionsTask = AuthService.GetPermissionsAsync();
+            var scopeTask = AuthService.GetCurrentUserScopeAsync();
+            await Task.WhenAll(permissionsTask, scopeTask);
+
+            var permissions = await permissionsTask;
+            var (roles, _) = await scopeTask;
             var isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
             _canEdit = !isSiteManager && permissions.Contains("Finance_Expense_Submit");
             _canSubmit = !isSiteManager && (permissions.Contains("Finance_Expense_Submit") ||
@@ -514,20 +518,24 @@ else
             // The rest is only used for display names. If the user lacks
             // access to one of these lists, the page still opens and shows
             // "Unknown ..." instead of reporting the expense as missing.
-            _sites = await SafeAsync<List<SiteResponse>>(
+            var sitesTask = SafeAsync<List<SiteResponse>>(
                 () => ProjectService.GetSitesAsync(), []);
-
-            _projects = _expense.ProjectId.HasValue && _expense.ConstructionSiteId.HasValue
-                ? await SafeAsync<List<ProjectResponse>>(
+            var projectsTask = _expense.ProjectId.HasValue && _expense.ConstructionSiteId.HasValue
+                ? SafeAsync<List<ProjectResponse>>(
                     () => ProjectService.GetProjectsBySiteAsync(
                         _expense.ConstructionSiteId.Value), [])
-                : new List<ProjectResponse>();
-
-            _vendors = await SafeAsync<List<VendorResponse>>(
+                : Task.FromResult(new List<ProjectResponse>());
+            var vendorsTask = SafeAsync<List<VendorResponse>>(
                 () => VendorService.GetVendorsAsync(), []);
-
-            _costCodes = await SafeAsync<IReadOnlyList<CostCodeResponse>>(
+            var costCodesTask = SafeAsync<IReadOnlyList<CostCodeResponse>>(
                 () => FinanceService.GetActiveCostCodesAsync(), []);
+
+            await Task.WhenAll(sitesTask, projectsTask, vendorsTask, costCodesTask);
+
+            _sites = await sitesTask;
+            _projects = await projectsTask;
+            _vendors = await vendorsTask;
+            _costCodes = await costCodesTask;
         }
         catch (HttpRequestException ex)
             when (ex.StatusCode == HttpStatusCode.Forbidden)

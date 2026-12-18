@@ -1,5 +1,5 @@
 @page "/sites-management"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Sites
 @using CSM.Web.Services
@@ -165,7 +165,6 @@ else
 
     private List<SiteResponse> _sites = [];
     private bool _loading = true;
-    private bool _loaded;
 
     private string _search = "";
     private string _statusFilter = "";
@@ -179,18 +178,16 @@ else
             (string.IsNullOrWhiteSpace(_statusFilter) ||
              string.Equals(site.Status, _statusFilter, StringComparison.OrdinalIgnoreCase)));
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        _sites = await ProjectService.GetSitesAsync();
-
-        _loading = false;
-
-        StateHasChanged();
+        try
+        {
+            _sites = await ProjectService.GetSitesAsync();
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     void OpenSite(Guid siteId)

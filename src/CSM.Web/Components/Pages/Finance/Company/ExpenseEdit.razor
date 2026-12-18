@@ -297,25 +297,21 @@ else
     private bool _loading = true;
     private bool _saving;
     private string? _error;
-
-    private bool _loaded;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
-            _expense = await FinanceService.GetExpenseAsync(id);
+            var expenseTask = FinanceService.GetExpenseAsync(id);
+            var sitesTask = ProjectService.GetSitesAsync();
+            var costCodesTask = FinanceService.GetActiveCostCodesAsync();
+            var vendorsTask = VendorService.GetVendorsAsync();
 
-            _sites = await ProjectService.GetSitesAsync();
+            await Task.WhenAll(expenseTask, sitesTask, costCodesTask, vendorsTask);
 
-            _costCodes = await FinanceService.GetActiveCostCodesAsync();
-
-            _vendors = (await VendorService.GetVendorsAsync())
+            _expense = await expenseTask;
+            _sites = await sitesTask;
+            _costCodes = await costCodesTask;
+            _vendors = (await vendorsTask)
                 .Where(v => v.IsActive)
                 .ToList();
 
@@ -349,8 +345,6 @@ else
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private async Task SiteChanged(ChangeEventArgs e)

@@ -202,17 +202,18 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        var vendorsTask = VendorService.GetVendorsAsync();
+
+        var scope = await scopeTask;
         _isSuperAdmin = scope.Roles.Contains(
             "SuperAdmin",
             StringComparer.OrdinalIgnoreCase);
 
         if (_isSuperAdmin)
-        {
             _companies = (await CompanyWebService.GetCompaniesAsync()).ToList();
-        }
 
-        _vendors = (await VendorService.GetVendorsAsync()).ToList();
+        _vendors = (await vendorsTask).ToList();
     }
 
     private void CalculateTotal()

@@ -1,5 +1,5 @@
 @page "/equipment/timesheet/edit/{Id:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Models.Projects
@@ -257,26 +257,19 @@
 
     private CreateEquipmentTimesheetRequest request = new();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
             _canManage = permissions.Contains("Equipment_Manage", StringComparer.Ordinal);
+
             if (!_canManage)
-            {
-                loading = false;
-                await InvokeAsync(StateHasChanged);
                 return;
-            }
 
             var item = await EquipmentService.GetTimesheetByIdAsync(Id);
 
             siteId = item.SiteId;
-
             request.EquipmentId = item.EquipmentId;
             request.SiteId = item.SiteId;
             request.OperatorName = item.OperatorName;
@@ -286,12 +279,10 @@
             request.Remarks = item.Remarks;
 
             workDate = item.WorkDate;
-
             LoadEthiopian(item.StartTime, true);
             LoadEthiopian(item.EndTime, false);
 
             var sites = await ProjectService.GetSitesAsync();
-
             siteName = sites.FirstOrDefault(x => x.Id == siteId)?.Name ?? "";
 
             equipment = (await EquipmentService.GetEquipmentAsync())
@@ -305,7 +296,6 @@
         finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

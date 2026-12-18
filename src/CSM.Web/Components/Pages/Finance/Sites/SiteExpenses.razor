@@ -144,8 +144,12 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var permissions = await AuthService.GetPermissionsAsync();
-        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        var permissionsTask = AuthService.GetPermissionsAsync();
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        await Task.WhenAll(permissionsTask, scopeTask);
+
+        var permissions = await permissionsTask;
+        var (roles, _) = await scopeTask;
         var isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
         _canCreate = !isSiteManager && permissions.Contains("Finance_Expense_Submit");
         await LoadExpensesAsync();

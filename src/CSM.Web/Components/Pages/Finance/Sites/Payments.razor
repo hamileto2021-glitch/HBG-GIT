@@ -139,31 +139,26 @@ else
     private List<PaymentResponse> _payments = new();
 
     private bool _loading = true;
-    private bool _loaded;
     private bool _canManagePayments;
     private bool _confirmActions = true;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+var preferencesTask = PreferencesService.GetAsync();
+        var permissionsTask = AuthService.GetPermissionsAsync();
+        var paymentsTask = FinanceService.GetPaymentsBySiteAsync(SiteId);
 
-        var preferences = await PreferencesService.GetAsync();
+        await Task.WhenAll(preferencesTask, permissionsTask, paymentsTask);
 
+        var preferences = await preferencesTask;
         _confirmActions = preferences?.ConfirmActions ?? true;
 
-        var permissions = await AuthService.GetPermissionsAsync();
-        _canManagePayments =
-            permissions.Contains("Finance_Payment_Manage");
+        var permissions = await permissionsTask;
+        _canManagePayments = permissions.Contains("Finance_Payment_Manage");
 
-        _loaded = true;
-
-        _payments = await FinanceService
-            .GetPaymentsBySiteAsync(SiteId);
+        _payments = await paymentsTask;
 
         _loading = false;
-
-        StateHasChanged();
     }
 
    private async Task Delete(Guid id)

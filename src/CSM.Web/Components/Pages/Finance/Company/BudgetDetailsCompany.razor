@@ -352,7 +352,6 @@ else
     private List<BudgetLineResponse> _budgetLines = new();
 
     private bool _loading = true;
-    private bool _loaded;
     private string? _error;
 
     private decimal BudgetedLinesTotal =>
@@ -365,23 +364,20 @@ else
         (_budget?.TotalAmount ?? 0m) -
         RevisedLinesTotal;
 
-    protected override async Task OnAfterRenderAsync(
-        bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
-            var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
-            _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
-_budget =
-                await FinanceService.GetBudgetAsync(Id);
+            var rolesTask = AuthService.GetCurrentUserScopeAsync();
+            var budgetTask = FinanceService.GetBudgetAsync(Id);
+            var budgetLinesTask = FinanceService.GetBudgetLinesAsync(Id);
 
-            _budgetLines =
-                await FinanceService.GetBudgetLinesAsync(Id);
+            await Task.WhenAll(rolesTask, budgetTask, budgetLinesTask);
+
+            var (roles, _) = await rolesTask;
+            _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+            _budget = await budgetTask;
+            _budgetLines = await budgetLinesTask;
             }
         catch (Exception ex)
         {
@@ -391,8 +387,6 @@ _budget =
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private async Task ChangeStatus(int status)

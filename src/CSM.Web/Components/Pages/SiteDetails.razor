@@ -1,5 +1,5 @@
 @page "/sites/{SiteId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Sites
 @using CSM.Web.Models.Projects
@@ -439,7 +439,6 @@ else
     private SiteStatus SelectedStatus;
 
     private bool _loading = true;
-    private bool _loaded;
 
     private List<ProjectSummary> _siteProjects = [];
 
@@ -448,49 +447,52 @@ else
     private decimal _contractValue;
     private int _averageProgress;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        _site = await ProjectService.GetSiteAsync(SiteId);
-
-        if (_site is null)
+        try
         {
-            Navigation.NavigateTo("/project-tracking");
-            return;
+            var siteTask = ProjectService.GetSiteAsync(SiteId);
+            var permissionsTask = AuthService.GetPermissionsAsync();
+
+            await Task.WhenAll(siteTask, permissionsTask);
+
+            _site = await siteTask;
+            var permissions = await permissionsTask;
+
+            if (_site is null)
+            {
+                Navigation.NavigateTo("/project-tracking");
+                return;
+            }
+
+            SelectedStatus = Enum.TryParse<SiteStatus>(
+                _site.Status,
+                out var status)
+                    ? status
+                    : SiteStatus.Planning;
+
+            if (permissions.Contains("Projects_View"))
+            {
+                var projects = await ProjectService.GetProjectsAsync();
+
+                _siteProjects = projects
+                    .Where(x => x.ConstructionSiteId == SiteId)
+                    .OrderBy(x => x.Name)
+                    .ToList();
+
+                _projectCount = _siteProjects.Count;
+                _activeProjects = _siteProjects.Count(x => x.Status == "Active");
+                _contractValue = _siteProjects.Sum(x => x.ContractValue);
+
+                _averageProgress = _siteProjects.Count == 0
+                    ? 0
+                    : (int)Math.Round(_siteProjects.Average(x => x.ProgressPercentage));
+            }
         }
-
-        SelectedStatus = Enum.TryParse<SiteStatus>(
-            _site.Status,
-            out var status)
-                ? status
-                : SiteStatus.Planning;
-
-        var permissions = await AuthService.GetPermissionsAsync();
-        if (permissions.Contains("Projects_View"))
+        finally
         {
-            var projects = await ProjectService.GetProjectsAsync();
-
-            _siteProjects = projects
-                .Where(x => x.ConstructionSiteId == SiteId)
-                .OrderBy(x => x.Name)
-                .ToList();
-
-            _projectCount = _siteProjects.Count;
-            _activeProjects = _siteProjects.Count(x => x.Status == "Active");
-            _contractValue = _siteProjects.Sum(x => x.ContractValue);
-
-            _averageProgress = _siteProjects.Count == 0
-                ? 0
-                : (int)Math.Round(_siteProjects.Average(x => x.ProgressPercentage));
+            _loading = false;
         }
-
-        _loading = false;
-
-        StateHasChanged();
     }
 
     private async Task UpdateStatus()

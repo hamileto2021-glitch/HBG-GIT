@@ -155,14 +155,19 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
-        _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
-        var permissions = await AuthService.GetPermissionsAsync();
-        _canApprove = permissions.Contains("Finance_PettyCash_Manage");
-        _account = await FinanceService.GetPettyCashAccountAsync(AccountId);
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        var permissionsTask = AuthService.GetPermissionsAsync();
+        var accountTask = FinanceService.GetPettyCashAccountAsync(AccountId);
+        var transactionsTask = FinanceService.GetPettyCashTransactionsAsync(AccountId);
 
-        _items = await FinanceService
-            .GetPettyCashTransactionsAsync(AccountId);
+        await Task.WhenAll(scopeTask, permissionsTask, accountTask, transactionsTask);
+
+        var (roles, _) = await scopeTask;
+        _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
+        var permissions = await permissionsTask;
+        _canApprove = permissions.Contains("Finance_PettyCash_Manage");
+        _account = await accountTask;
+        _items = await transactionsTask;
 
         _loading = false;
     }

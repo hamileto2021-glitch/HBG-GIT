@@ -126,19 +126,17 @@
     private List<ExpenseResponse> _expenses = new();
 
     private bool _loading = true;
-    private bool _loaded;
     private bool _canCreate;
     private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+var permissionsTask = AuthService.GetPermissionsAsync();
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        await Task.WhenAll(permissionsTask, scopeTask);
 
-        _loaded = true;
-
-        var permissions = await AuthService.GetPermissionsAsync();
-        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await permissionsTask;
+        var (roles, _) = await scopeTask;
         var isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
         _canCreate = !isSiteManager && permissions.Contains("Finance_Expense_Submit");
 
@@ -156,8 +154,6 @@
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private void Back()

@@ -1,5 +1,5 @@
 @page "/equipment/rental/edit/{SiteId:guid}/{RentalCostId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Services
@@ -129,16 +129,15 @@
 
     private UpdateEquipmentRentalCostRequest request = new();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
             _canManage = permissions.Contains("Equipment_Manage");
 
-            if (!_canManage) return;
+            if (!_canManage)
+                return;
 
             var sites = await ProjectService.GetSitesAsync();
             siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name ?? "";
@@ -175,7 +174,6 @@
         finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

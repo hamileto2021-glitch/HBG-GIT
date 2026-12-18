@@ -1,7 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/finance/sites/{SiteId:guid}/invoices/create"
 @namespace CSM.Web.Components.Pages.Finance
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Finance
 @using CSM.Web.Models.Projects
@@ -205,33 +205,29 @@
 
     private List<ProjectResponse> _projects = new();
     private string _siteName = "";
-
-    private bool _loaded;
-
     private List<VendorResponse> _vendors = new();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
+_invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
         _invoice.DueDate = DateOnly.FromDateTime(DateTime.Today.AddDays(30));
         _invoice.CurrencyCode = "ETB";
         _invoice.ConstructionSiteId = SiteId;
         _invoice.Type = 2;
         _invoice.ExchangeRate = 1;
 
-        var sites = await ProjectService.GetSitesAsync();
+        var sitesTask = ProjectService.GetSitesAsync();
+        var projectsTask = ProjectService.GetProjectsBySiteAsync(SiteId);
+        var vendorsTask = VendorService.GetVendorsAsync();
+
+        await Task.WhenAll(sitesTask, projectsTask, vendorsTask);
+
+        var sites = await sitesTask;
         _siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name ?? "";
 
         // Loads ONLY projects belonging to the selected site
-        _projects = await ProjectService.GetProjectsBySiteAsync(SiteId);
-        _vendors = await VendorService.GetVendorsAsync();
-
-        StateHasChanged();
+        _projects = await projectsTask;
+        _vendors = await vendorsTask;
     }
 
     private void OnSubtotalChanged(decimal value)

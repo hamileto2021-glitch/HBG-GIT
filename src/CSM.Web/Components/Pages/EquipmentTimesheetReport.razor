@@ -1,5 +1,5 @@
 @page "/equipment/timesheet/report/{SiteId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Services
@@ -122,6 +122,7 @@ else
     [Parameter] public Guid SiteId { get; set; }
 
     private string siteName = "";
+    private string? errorMessage;
 
     private DateTime reportDate = DateTime.Today;
 
@@ -146,28 +147,27 @@ else
     private decimal TotalHours =>
         report.Sum(x => x.WorkedHours);
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
-        var permissions = await AuthService.GetPermissionsAsync();
-        _canView = permissions.Contains("Equipment_View", StringComparer.Ordinal);
-        if (!_canView)
+        try
         {
-            loading = false;
-            await InvokeAsync(StateHasChanged);
-            return;
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canView = permissions.Contains("Equipment_View", StringComparer.Ordinal);
+
+            if (!_canView)
+                return;
+
+            var site = (await ProjectService.GetSitesAsync())
+                .FirstOrDefault(x => x.Id == SiteId);
+
+            siteName = site?.Name ?? "";
+            await LoadReport();
         }
-
-        var site = (await ProjectService.GetSitesAsync())
-            .FirstOrDefault(x => x.Id == SiteId);
-
-        siteName = site?.Name ?? "";
-
-        await LoadReport();
-
-        await InvokeAsync(StateHasChanged);
+        catch (Exception ex)
+        {
+            errorMessage = ex.Message;
+            loading = false;
+        }
     }
 
     private async Task LoadReport()

@@ -1,7 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/daily-material-usage/create"
 @page "/daily-material-usage/create/{SiteId:guid?}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Sites
 @using CSM.Web.Models.Procurement
@@ -202,19 +202,18 @@
     private List<StockBalanceResponse> materials = [];
     private List<StockIssueResponse> stockIssues = [];
 
-    private bool loaded;
     private bool saving;
     private string? errorMessage = string.Empty;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || loaded)
-            return;
+        var sitesTask = ProjectService.GetSitesAsync();
+        var stockIssuesTask = InventoryService.GetStockIssuesAsync();
 
-        loaded = true;
+        await Task.WhenAll(sitesTask, stockIssuesTask);
 
-        sites = await ProjectService.GetSitesAsync();
-        stockIssues = await InventoryService.GetStockIssuesAsync();
+        sites = await sitesTask;
+        stockIssues = await stockIssuesTask;
 
         var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
 
@@ -222,14 +221,16 @@
         {
             model.SiteId = selectedSiteId.Value;
 
-            materials = await InventoryService.GetStockBySiteAsync(
+            var materialsTask = InventoryService.GetStockBySiteAsync(
+                selectedSiteId.Value);
+            var projectsTask = ProjectService.GetProjectsBySiteAsync(
                 selectedSiteId.Value);
 
-            projects = await ProjectService.GetProjectsBySiteAsync(
-                selectedSiteId.Value);
+            await Task.WhenAll(materialsTask, projectsTask);
+
+            materials = await materialsTask;
+            projects = await projectsTask;
         }
-
-        StateHasChanged();
     }
 
     private async Task SiteChanged(ChangeEventArgs e)

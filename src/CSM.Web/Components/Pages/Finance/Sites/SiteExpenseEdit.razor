@@ -288,22 +288,14 @@ else
     private bool _loading = true;
     private bool _saving;
     private string? _error;
-
-    private bool _loaded;
-
     private string SiteDisplay =>
         _sites.FirstOrDefault(x => x.Id == SiteId) is { } site
             ? $"{site.SiteCode} - {site.Name}"
             : "Unknown Site";
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
             _expense = await FinanceService.GetExpenseAsync(ExpenseId);
 
@@ -322,11 +314,15 @@ else
                 return;
             }
 
-            _sites = await ProjectService.GetSitesAsync();
+            var sitesTask = ProjectService.GetSitesAsync();
+            var costCodesTask = FinanceService.GetActiveCostCodesAsync();
+            var vendorsTask = VendorService.GetVendorsAsync();
 
-            _costCodes = await FinanceService.GetActiveCostCodesAsync();
+            await Task.WhenAll(sitesTask, costCodesTask, vendorsTask);
 
-            _vendors = (await VendorService.GetVendorsAsync())
+            _sites = await sitesTask;
+            _costCodes = await costCodesTask;
+            _vendors = (await vendorsTask)
                 .Where(v => v.IsActive)
                 .ToList();
 
@@ -360,8 +356,6 @@ else
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
 

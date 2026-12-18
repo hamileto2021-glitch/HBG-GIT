@@ -1,6 +1,6 @@
 @page "/finance/sites"
 @implements IDisposable
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using System.Net
 @using CSM.Web.Models.Sites
@@ -304,7 +304,6 @@
     private bool _hasActiveSiteAssignment;
     private bool _isSiteManager;
     private bool _loading = true;
-    private bool _loaded;
     private string? _error;
     private string _search = string.Empty;
     private string _statusFilter = string.Empty;
@@ -339,9 +338,10 @@
                  string.Equals(site.Status, _statusFilter, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(site => site.Name, StringComparer.OrdinalIgnoreCase);
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         SiteContext.Changed += HandleSiteChanged;
+        await LoadAsync();
     }
 
     private void HandleSiteChanged()
@@ -352,17 +352,6 @@
     public void Dispose()
     {
         SiteContext.Changed -= HandleSiteChanged;
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender || _loaded)
-        {
-            return;
-        }
-
-        _loaded = true;
-        await LoadAsync();
     }
 
     private async Task LoadAsync()

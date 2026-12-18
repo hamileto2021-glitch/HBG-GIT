@@ -192,11 +192,13 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _account = await FinanceService
-            .GetPettyCashAccountAsync(AccountId);
+        var accountTask = FinanceService.GetPettyCashAccountAsync(AccountId);
+        var costCodesTask = FinanceService.GetCostCodesAsync();
 
-        _costCodes = await FinanceService
-            .GetCostCodesAsync();
+        await Task.WhenAll(accountTask, costCodesTask);
+
+        _account = await accountTask;
+        _costCodes = await costCodesTask;
 
         _form.PettyCashAccountId = AccountId;
 

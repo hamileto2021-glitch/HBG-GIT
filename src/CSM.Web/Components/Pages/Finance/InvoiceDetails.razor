@@ -334,24 +334,22 @@ else
         private List<InvoiceLineResponse> _lines = new();
 
         private bool _loading = true;
-        private bool _loaded;
         private string? _error;
         private string _vendorName = "";
 
         private decimal Outstanding =>
             _invoice is null ? 0 : _invoice.TotalAmount - _invoice.PaidAmount;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
-            _invoice = await FinanceService.GetInvoiceAsync(Id);
-            _lines = await FinanceService.GetInvoiceLinesAsync(Id);
+            var invoiceTask = FinanceService.GetInvoiceAsync(Id);
+            var linesTask = FinanceService.GetInvoiceLinesAsync(Id);
+            await Task.WhenAll(invoiceTask, linesTask);
+
+            _invoice = await invoiceTask;
+            _lines = await linesTask;
 
             if (_invoice?.VendorId != null)
             {
@@ -370,8 +368,6 @@ else
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private string InvoiceBase =>

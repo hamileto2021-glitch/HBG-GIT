@@ -1,5 +1,5 @@
 @page "/purchase-orders/{Id:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Procurement
 @using CSM.Web.Services
@@ -220,15 +220,16 @@ private async Task ApprovePurchaseOrder()
     order = await ProcurementService.GetPurchaseOrderAsync(order.Id);
 }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
-
-        order = await ProcurementService.GetPurchaseOrderAsync(Id);
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
+        try
+        {
+            order = await ProcurementService.GetPurchaseOrderAsync(Id);
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void GoBackToPurchaseOrders()

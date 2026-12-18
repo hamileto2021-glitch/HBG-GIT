@@ -1,5 +1,5 @@
 @page "/equipment/rental/site/{SiteId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Services
 @inject IEquipmentService EquipmentService
@@ -108,17 +108,16 @@
     private bool _canManage;
     private string? errorMessage;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
             _canView = permissions.Contains("Equipment_View");
             _canManage = permissions.Contains("Equipment_Manage");
 
-            if (!_canView) return;
+            if (!_canView)
+                return;
 
             var sites = await ProjectService.GetSitesAsync();
             siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name ?? "";
@@ -135,7 +134,6 @@
         finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 }

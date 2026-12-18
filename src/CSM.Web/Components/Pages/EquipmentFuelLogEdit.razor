@@ -1,5 +1,5 @@
 @page "/equipment/fuel/edit/{SiteId:guid}/{FuelLogId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Models.Sites
@@ -174,25 +174,17 @@
 
     private UpdateEquipmentFuelLogRequest request = new();
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
-        var permissions = await AuthService.GetPermissionsAsync();
-        _canManage = permissions.Contains("Equipment_Manage");
-
-        if (!_canManage)
-        {
-            loading = false;
-            await InvokeAsync(StateHasChanged);
-            return;
-        }
-
         try
         {
-            var sites = await ProjectService.GetSitesAsync();
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canManage = permissions.Contains("Equipment_Manage");
 
+            if (!_canManage)
+                return;
+
+            var sites = await ProjectService.GetSitesAsync();
             var site = sites.FirstOrDefault(x => x.Id == SiteId);
 
             if (site != null)
@@ -218,20 +210,19 @@
             if (log is not null)
             {
                 fuelDate = log.RefueledAtUtc;
+                selectedEquipmentId = log.EquipmentId;
 
-               selectedEquipmentId = log.EquipmentId;
-
-               request = new UpdateEquipmentFuelLogRequest
-               {
-                   RefueledAtUtc = log.RefueledAtUtc,
-                   Liters = log.Liters,
-                   UnitPrice = log.UnitPrice,
-                   MeterReading = log.MeterReading,
-                   FuelType = log.FuelType,
-                   SupplierName = log.SupplierName,
-                   InvoiceNumber = log.InvoiceNumber,
-                   Remarks = log.Remarks
-               };
+                request = new UpdateEquipmentFuelLogRequest
+                {
+                    RefueledAtUtc = log.RefueledAtUtc,
+                    Liters = log.Liters,
+                    UnitPrice = log.UnitPrice,
+                    MeterReading = log.MeterReading,
+                    FuelType = log.FuelType,
+                    SupplierName = log.SupplierName,
+                    InvoiceNumber = log.InvoiceNumber,
+                    Remarks = log.Remarks
+                };
             }
 
             _loadedSuccessfully = log is not null;
@@ -245,7 +236,6 @@
         finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

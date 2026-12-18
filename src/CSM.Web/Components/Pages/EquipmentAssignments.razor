@@ -270,23 +270,23 @@
         ReleasedAtUtc = DateTime.Now
     };
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
+        try
+        {
+            var allAssignments =
+                await EquipmentService.GetAssignmentsAsync();
 
-        var allAssignments =
-            await EquipmentService.GetAssignmentsAsync();
-
-        assignments = allAssignments
-            .Where(x => SiteId == Guid.Empty ||
-                        x.ConstructionSiteId == SiteId)
-            .OrderByDescending(x => x.AssignedAtUtc)
-            .ToList();
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
+            assignments = allAssignments
+                .Where(x => SiteId == Guid.Empty ||
+                            x.ConstructionSiteId == SiteId)
+                .OrderByDescending(x => x.AssignedAtUtc)
+                .ToList();
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void ReleaseAssignment(

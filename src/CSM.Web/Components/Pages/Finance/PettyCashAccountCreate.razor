@@ -148,8 +148,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        var sitesTask = ProjectService.GetSitesAsync();
 
+        var scope = await scopeTask;
         _isSuperAdmin = scope.Roles.Contains(
             "SuperAdmin",
             StringComparer.OrdinalIgnoreCase);
@@ -159,12 +161,10 @@
             _companies = (await CompanyWebService.GetCompaniesAsync()).ToList();
 
             if (_companies.Count == 1)
-            {
                 _form.CompanyId = _companies[0].Id;
-            }
         }
 
-        _sites = await ProjectService.GetSitesAsync();
+        _sites = await sitesTask;
 
         if (SiteId.HasValue)
         {

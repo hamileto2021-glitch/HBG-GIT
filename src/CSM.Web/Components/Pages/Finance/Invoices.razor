@@ -1,6 +1,6 @@
 @page "/finance/sites/{SiteId:guid}/invoices"
 @namespace CSM.Web.Components.Pages.Finance
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Finance
 @using CSM.Web.Services
@@ -165,20 +165,11 @@
     private List<InvoiceResponse> _invoices = new();
 
     private bool _loading = true;
-    private bool _loaded;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        _invoices = await FinanceService.GetInvoicesAsync(SiteId);
+_invoices = await FinanceService.GetInvoicesAsync(SiteId);
 
         _loading = false;
-
-        StateHasChanged();
     }
 
     private void Back()

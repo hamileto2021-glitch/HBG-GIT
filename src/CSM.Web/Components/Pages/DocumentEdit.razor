@@ -529,7 +529,6 @@
 
     private bool _loading = true;
     private bool _saving;
-    private bool _loaded;
     private string? _errorMessage;
     private IBrowserFile? _selectedFile;
     private string? _revisionNotes;
@@ -565,13 +564,8 @@
         }
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
         try
         {
             var document =
@@ -638,7 +632,6 @@
             _versionsLoading = false;
         }
 
-        StateHasChanged();
     }
 
     private void OnFileSelected(InputFileChangeEventArgs e)

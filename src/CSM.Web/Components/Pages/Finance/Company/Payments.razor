@@ -125,8 +125,7 @@ else
                 return;
             }
 
-            _canManagePayments =
-                permissions.Contains("Finance_Payment_Manage");
+            _canManagePayments = permissions.Contains("Finance_Payment_Manage");
             _items = await FinanceService.GetCompanyPaymentsAsync();
         }
         catch (HttpRequestException ex) when (

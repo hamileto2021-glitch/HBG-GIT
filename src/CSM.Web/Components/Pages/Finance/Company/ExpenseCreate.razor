@@ -209,19 +209,21 @@
     {
         try
         {
-            var scope = await AuthService.GetCurrentUserScopeAsync();
+            var scopeTask = AuthService.GetCurrentUserScopeAsync();
+            var costCodesTask = FinanceService.GetActiveCostCodesAsync();
+            var vendorsTask = VendorService.GetVendorsAsync();
 
+            var scope = await scopeTask;
             _isSuperAdmin = scope.Roles.Contains(
                 "SuperAdmin",
                 StringComparer.OrdinalIgnoreCase);
 
             if (_isSuperAdmin)
-            {
                 _companies = (await CompanyWebService.GetCompaniesAsync()).ToList();
-            }
 
-            _costCodes = (await FinanceService.GetActiveCostCodesAsync()).ToList();
-            _vendors = await VendorService.GetVendorsAsync();
+            await Task.WhenAll(costCodesTask, vendorsTask);
+            _costCodes = (await costCodesTask).ToList();
+            _vendors = await vendorsTask;
         }
         catch (Exception ex)
         {

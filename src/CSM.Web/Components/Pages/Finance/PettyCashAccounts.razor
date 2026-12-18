@@ -109,11 +109,16 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        var accountsTask = SiteId.HasValue
+            ? FinanceService.GetSitePettyCashAccountsAsync(SiteId.Value)
+            : FinanceService.GetPettyCashAccountsAsync();
+
+        await Task.WhenAll(scopeTask, accountsTask);
+
+        var (roles, _) = await scopeTask;
         _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
-        _items = (SiteId.HasValue
-            ? (await FinanceService.GetSitePettyCashAccountsAsync(SiteId.Value)).ToList()
-            : (await FinanceService.GetPettyCashAccountsAsync()).ToList())
+        _items = (await accountsTask)
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToList();
 

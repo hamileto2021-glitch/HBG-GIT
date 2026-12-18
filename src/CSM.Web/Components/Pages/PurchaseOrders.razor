@@ -1,6 +1,6 @@
 @page "/purchase-orders"
 @implements IDisposable
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Sites
 @using CSM.Web.Services
@@ -63,9 +63,17 @@ else
             !SiteContext.SelectedSiteId.HasValue ||
             site.Id == SiteContext.SelectedSiteId.Value);
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         SiteContext.Changed += HandleSiteChanged;
+        try
+        {
+            sites = await ProjectService.GetSitesAsync();
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void HandleSiteChanged()
@@ -78,16 +86,6 @@ else
         SiteContext.Changed -= HandleSiteChanged;
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-
-        sites = await ProjectService.GetSitesAsync();
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
-    }
 
     void OpenSite(Guid siteId)
         => Navigation.NavigateTo($"/purchase-orders/site/{siteId}");

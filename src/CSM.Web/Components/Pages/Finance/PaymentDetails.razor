@@ -233,22 +233,17 @@ else
     private PaymentResponse? _payment;
 
     private bool _loading = true;
-    private bool _loaded;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
+var scopeTask = AuthService.GetCurrentUserScopeAsync();
+        var paymentTask = FinanceService.GetPaymentAsync(Id);
+        await Task.WhenAll(scopeTask, paymentTask);
 
-        _loaded = true;
-
-        var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+        var (roles, _) = await scopeTask;
         _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
-_payment = await FinanceService.GetPaymentAsync(Id);
+        _payment = await paymentTask;
 
         _loading = false;
-
-        StateHasChanged();
     }
 
     private async Task CompletePayment()

@@ -1,6 +1,6 @@
 @page "/stock-issues"
 @implements IDisposable
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Sites
 @using CSM.Web.Services
@@ -62,16 +62,23 @@ else
 @code{
     private List<SiteResponse> sites = [];
     private bool loading = true;
-    private bool loaded;
 
     private IEnumerable<SiteResponse> FilteredSites =>
         sites.Where(site =>
             !SiteContext.SelectedSiteId.HasValue ||
             site.Id == SiteContext.SelectedSiteId.Value);
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
         SiteContext.Changed += HandleSiteChanged;
+        try
+        {
+            sites = await ProjectService.GetSitesAsync();
+        }
+        finally
+        {
+            loading = false;
+        }
     }
 
     private void HandleSiteChanged()
@@ -84,19 +91,6 @@ else
         SiteContext.Changed -= HandleSiteChanged;
     }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender || loaded)
-            return;
-
-        loaded = true;
-
-        sites = await ProjectService.GetSitesAsync();
-
-        loading = false;
-
-        StateHasChanged();
-    }
 
     void OpenSite(Guid siteId)
         => Navigation.NavigateTo($"/stock-issues/site/{siteId}");

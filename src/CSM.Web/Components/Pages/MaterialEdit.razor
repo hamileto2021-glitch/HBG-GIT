@@ -1,6 +1,6 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/materials/{Id:guid}/edit"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Procurement
 @using CSM.Web.Services
@@ -145,38 +145,47 @@ else
     private List<MaterialLookupDto> _types = [];
 
     private bool _loading = true;
-    private bool _loaded;
     private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        _types = await ProcurementService.GetMaterialTypesAsync();
-
-        var material = await ProcurementService.GetMaterialAsync(Id);
-
-        if (material != null)
+        try
         {
-            _materialCompanyId = material.CompanyId;
-            _categories = await ProcurementService.GetCategoriesAsync(material.CompanyId);
-            _units = await ProcurementService.GetUnitsAsync(material.CompanyId);
-            _model.MaterialCode = material.MaterialCode;
-            _model.Name = material.Name;
-            _model.Description = material.Description;
-            _model.Category = material.Category;
-            _model.UnitOfMeasure = material.UnitOfMeasure;
-            _model.StandardUnitCost = material.StandardUnitCost;
-            _model.IsActive = material.IsActive;
+            var typesTask = ProcurementService.GetMaterialTypesAsync();
+            var materialTask = ProcurementService.GetMaterialAsync(Id);
 
-            _selectedMaterialType = material.MaterialType.ToString();
+            await Task.WhenAll(typesTask, materialTask);
+
+            _types = await typesTask;
+            var material = await materialTask;
+
+            if (material != null)
+            {
+                _materialCompanyId = material.CompanyId;
+
+                var categoriesTask = ProcurementService.GetCategoriesAsync(material.CompanyId);
+                var unitsTask = ProcurementService.GetUnitsAsync(material.CompanyId);
+
+                await Task.WhenAll(categoriesTask, unitsTask);
+
+                _categories = await categoriesTask;
+                _units = await unitsTask;
+
+                _model.MaterialCode = material.MaterialCode;
+                _model.Name = material.Name;
+                _model.Description = material.Description;
+                _model.Category = material.Category;
+                _model.UnitOfMeasure = material.UnitOfMeasure;
+                _model.StandardUnitCost = material.StandardUnitCost;
+                _model.IsActive = material.IsActive;
+
+                _selectedMaterialType = material.MaterialType.ToString();
+            }
         }
-
-        _loading = false;
-        StateHasChanged();
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private async Task AddCustomCategoryAsync()

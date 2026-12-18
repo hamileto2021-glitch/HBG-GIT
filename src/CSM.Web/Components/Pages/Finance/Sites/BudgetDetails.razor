@@ -323,7 +323,6 @@ else
     private BudgetResponse? _budget;
     private List<BudgetLineResponse> _budgetLines = new();
     private bool _loading = true;
-    private bool _loaded;
     private bool _canManage;
     private string? _error;
 
@@ -339,23 +338,23 @@ else
     private decimal RevisedVariance =>
         (_budget?.TotalAmount ?? 0m) - RevisedLinesTotal;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
-            var (roles, _) = await AuthService.GetCurrentUserScopeAsync();
+            var scopeTask = AuthService.GetCurrentUserScopeAsync();
+            var permissionsTask = AuthService.GetPermissionsAsync();
+            var budgetTask = FinanceService.GetBudgetAsync(Id);
+            var budgetLinesTask = FinanceService.GetBudgetLinesAsync(Id);
+
+            await Task.WhenAll(scopeTask, permissionsTask, budgetTask, budgetLinesTask);
+
+            var (roles, _) = await scopeTask;
             _isSiteManager = roles.Contains("SiteManager", StringComparer.OrdinalIgnoreCase);
-var permissions = await AuthService.GetPermissionsAsync();
+            var permissions = await permissionsTask;
             _canManage = permissions.Contains("Finance_Budget_Manage");
-
-            _budget = await FinanceService.GetBudgetAsync(Id);
-
-            _budgetLines = await FinanceService.GetBudgetLinesAsync(Id);
+            _budget = await budgetTask;
+            _budgetLines = await budgetLinesTask;
         }
         catch (Exception ex)
         {
@@ -365,8 +364,6 @@ var permissions = await AuthService.GetPermissionsAsync();
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private async Task ChangeStatus(int status)

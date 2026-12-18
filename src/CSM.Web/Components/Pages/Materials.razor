@@ -100,11 +100,8 @@ else
     private bool _loading = true;
     private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         try
         {
             _materials = await ProcurementService.GetMaterialsAsync();
@@ -116,7 +113,6 @@ else
         finally
         {
             _loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

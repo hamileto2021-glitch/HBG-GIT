@@ -181,11 +181,8 @@
 
     private string? errorMessage;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
@@ -198,14 +195,12 @@
                 return;
 
             var sites = await ProjectService.GetSitesAsync();
-
             var site = sites.FirstOrDefault(x => x.Id == SiteId);
 
             if (site != null)
                 siteName = site.Name;
 
             var all = await EquipmentService.GetTimesheetsAsync();
-
             timesheets = all
                 .Where(x => x.SiteId == SiteId)
                 .OrderByDescending(x => x.WorkDate)
@@ -218,7 +213,6 @@
         finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
         }
     }
 

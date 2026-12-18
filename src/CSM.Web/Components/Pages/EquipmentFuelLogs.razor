@@ -1,5 +1,5 @@
 @page "/equipment/fuel/site/{SiteId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Models.Sites
@@ -200,11 +200,8 @@
 
     private string? errorMessage;
 
-   protected override async Task OnAfterRenderAsync(bool firstRender)
-   {
-       if (!firstRender)
-           return;
-
+    protected override async Task OnInitializedAsync()
+    {
        try
        {
            var permissions = await AuthService.GetPermissionsAsync();
@@ -235,9 +232,8 @@
        finally
        {
            loading = false;
-           await InvokeAsync(StateHasChanged);
        }
-   }
+    }
 
     private void NewFuelLog()
     {

@@ -252,18 +252,19 @@
                 return;
             }
 
-            _projects =
-                await ProjectService.GetProjectsBySiteAsync(SiteId);
+            var projectsTask = ProjectService.GetProjectsBySiteAsync(SiteId);
+            var costCodesTask = FinanceService.GetActiveCostCodesAsync();
+            var vendorsTask = VendorService.GetVendorsAsync();
 
-            _costCodes =
-                (await FinanceService.GetActiveCostCodesAsync())
+            await Task.WhenAll(projectsTask, costCodesTask, vendorsTask);
+
+            _projects = await projectsTask;
+            _costCodes = (await costCodesTask)
                 .Where(x =>
                     x.ConstructionSiteId == null ||
                     x.ConstructionSiteId == SiteId)
                 .ToList();
-
-            _vendors =
-                await VendorService.GetVendorsAsync();
+            _vendors = await vendorsTask;
         }
         catch (Exception ex)
         {

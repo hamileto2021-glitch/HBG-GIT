@@ -257,12 +257,9 @@
     private bool _loading = true;
     private string? _error;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
-        try
+try
         {
             _summary =
                 await FinanceService.GetCompanyFinancialSummaryAsync();
@@ -275,8 +272,6 @@
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private void OpenSite(Guid siteId)

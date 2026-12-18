@@ -110,30 +110,20 @@ else
     private bool _loading = true;
 
     private string? _error;
-
-    private bool _loaded;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
-        _loaded = true;
-
-        try
+try
         {
-            var line =
-                await FinanceService.GetBudgetLineAsync(
-                    BudgetLineId);
+            var lineTask = FinanceService.GetBudgetLineAsync(BudgetLineId);
+            var costCodesTask = FinanceService.GetActiveCostCodesAsync();
+            await Task.WhenAll(lineTask, costCodesTask);
 
+            var line = await lineTask;
             _model.CostCodeId = line.CostCodeId;
             _model.Description = line.Description;
             _model.BudgetedAmount = line.BudgetedAmount;
             _model.RevisedAmount = line.RevisedAmount;
-
-            _costCodes =
-                (await FinanceService.GetActiveCostCodesAsync())
-                .ToList();
+            _costCodes = (await costCodesTask).ToList();
         }
         catch (Exception ex)
         {
@@ -143,8 +133,6 @@ else
         {
             _loading = false;
         }
-
-        StateHasChanged();
     }
 
     private async Task Save()

@@ -201,48 +201,44 @@
     private bool saving;
     private string equipmentCode = "";
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender) return;
+        try
+        {
+            var permissions = await AuthService.GetPermissionsAsync();
+            _canManage = permissions.Contains("Equipment_Manage");
 
-        var permissions = await AuthService.GetPermissionsAsync();
-        _canManage = permissions.Contains("Equipment_Manage");
+            if (!_canManage)
+                return;
 
-        if (!_canManage)
+            var equipment = await EquipmentService.GetEquipmentByIdAsync(Id);
+
+            if (equipment is not null)
+            {
+                equipmentCode = equipment.EquipmentCode;
+                model.EquipmentCode = equipment.EquipmentCode;
+                model.Name = equipment.Name;
+                model.Category = equipment.Category ?? "";
+                model.Make = equipment.Make;
+                model.Model = equipment.Model;
+                model.SerialNumber = equipment.SerialNumber;
+                model.RegistrationNumber = equipment.RegistrationNumber;
+                model.OwnershipType = equipment.OwnershipType;
+                model.VendorId = equipment.VendorId;
+                model.PurchaseCost = equipment.PurchaseCost;
+                model.RentalRate = equipment.RentalRate;
+                model.RentalRateUnit = equipment.RentalRateUnit;
+                model.RentalStartDate = equipment.RentalStartDate;
+                model.RentalEndDate = equipment.RentalEndDate;
+                model.CurrentMeterReading = equipment.CurrentMeterReading;
+                model.MeterUnit = equipment.MeterUnit;
+                model.IsActive = equipment.IsActive;
+            }
+        }
+        finally
         {
             loading = false;
-            await InvokeAsync(StateHasChanged);
-            return;
         }
-
-        var equipment = await EquipmentService.GetEquipmentByIdAsync(Id);
-
-        if (equipment is not null)
-        {
-            equipmentCode = equipment.EquipmentCode;
-            model.EquipmentCode = equipment.EquipmentCode;
-
-            model.Name = equipment.Name;
-            model.Category = equipment.Category ?? "";
-            model.Make = equipment.Make;
-            model.Model = equipment.Model;
-            model.SerialNumber = equipment.SerialNumber;
-            model.RegistrationNumber = equipment.RegistrationNumber;
-            model.OwnershipType = equipment.OwnershipType;
-            model.VendorId = equipment.VendorId;
-            model.PurchaseCost = equipment.PurchaseCost;
-            model.RentalRate = equipment.RentalRate;
-            model.RentalRateUnit = equipment.RentalRateUnit;
-            model.RentalStartDate = equipment.RentalStartDate;
-            model.RentalEndDate = equipment.RentalEndDate;
-            model.CurrentMeterReading = equipment.CurrentMeterReading;
-            model.MeterUnit = equipment.MeterUnit;
-            model.IsActive = equipment.IsActive;
-        }
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
     }
 
     private async Task Save()

@@ -1,7 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/material-requests/create"
 @page "/material-requests/create/{SiteId:guid}"
-@rendermode InteractiveServer
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Procurement
 @using CSM.Web.Models.Sites
@@ -247,17 +247,19 @@ private async Task LoadSelectedStockAsync()
 }
 
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender || _loaded)
-            return;
-
         _loaded = true;
 
         try
         {
-            sites = await ProjectService.GetSitesAsync();
-            materials = await ProcurementService.GetMaterialsAsync();
+            var sitesTask = ProjectService.GetSitesAsync();
+            var materialsTask = ProcurementService.GetMaterialsAsync();
+
+            await Task.WhenAll(sitesTask, materialsTask);
+
+            sites = await sitesTask;
+            materials = await materialsTask;
 
             var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
 
@@ -275,10 +277,6 @@ private async Task LoadSelectedStockAsync()
         catch (Exception ex)
         {
             errorMessage = ex.Message;
-        }
-        finally
-        {
-            await InvokeAsync(StateHasChanged);
         }
     }
 

@@ -1,4 +1,5 @@
 @page "/equipment/downtime/create/{SiteId:guid}"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Equipment
 @using CSM.Web.Services
@@ -208,53 +209,38 @@
 
     private string? errorMessage;
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    protected override async Task OnInitializedAsync()
     {
-        if (!firstRender)
-            return;
-
         try
         {
             var permissions = await AuthService.GetPermissionsAsync();
             _canManage = permissions.Contains("Equipment_Manage");
 
             if (!_canManage)
-            {
-                loading = false;
-                await InvokeAsync(StateHasChanged);
                 return;
-            }
 
-            var sites =
-                await ProjectService.GetSitesAsync();
-
-            var site =
-                sites.FirstOrDefault(x => x.Id == SiteId);
+            var sites = await ProjectService.GetSitesAsync();
+            var site = sites.FirstOrDefault(x => x.Id == SiteId);
 
             if (site is null)
             {
                 errorMessage = "Construction site was not found.";
+                return;
             }
-            else
-            {
-                siteName = site.Name;
 
-                model.ConstructionSiteId = SiteId;
-
-                equipmentList =
-                    await EquipmentService.GetEquipmentAsync();
-
-                _loadedSuccessfully = true;
-            }
+            siteName = site.Name;
+            model.ConstructionSiteId = SiteId;
+            equipmentList = await EquipmentService.GetEquipmentAsync();
+            _loadedSuccessfully = true;
         }
         catch (Exception ex)
         {
             errorMessage = ex.Message;
         }
-
-        loading = false;
-
-        await InvokeAsync(StateHasChanged);
+        finally
+        {
+            loading = false;
+        }
     }
 
     private async Task CreateDowntime()
