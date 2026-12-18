@@ -150,3 +150,27 @@ th, td {
         margin-inline: -.2rem;
     }
 }
+
+
+/* Site invoice list: preserve readable column widths */
+.site-invoices-table-wrapper {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.site-invoices-table {
+    min-width: 1050px;
+    table-layout: auto;
+}
+
+.site-invoices-table th,
+.site-invoices-table td {
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+.site-invoices-table th:nth-child(5),
+.site-invoices-table td:nth-child(5) {
+    min-width: 190px;
+}

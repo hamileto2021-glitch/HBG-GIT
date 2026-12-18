@@ -75,6 +75,7 @@ public sealed class InvoiceService : IInvoiceService
         IQueryable<Invoice> query = _dbContext.Invoices
             .AsNoTracking()
             .Include(x => x.Project)
+            .Include(x => x.Payments)
             .Where(x =>
                 x.ConstructionSiteId == siteId ||
                 (x.ConstructionSiteId == null &&
@@ -112,6 +113,7 @@ public sealed class InvoiceService : IInvoiceService
             .AsNoTracking()
             .Include(i => i.Vendor)
             .Include(i => i.Project)
+            .Include(i => i.Payments)
             .Where(i =>
                 i.ConstructionSiteId == null &&
                 !i.IsDeleted);
@@ -1173,7 +1175,9 @@ public sealed class InvoiceService : IInvoiceService
     private static InvoiceResponse Map(Invoice invoice)
     {
         var paidAmount = invoice.Payments?
-            .Where(p => p.Status == PaymentStatus.Completed)
+            .Where(p =>
+                p.Status == PaymentStatus.Completed &&
+                !p.IsDeleted)
             .Sum(p => p.Amount) ?? 0m;
 
         return Map(invoice, paidAmount);
@@ -1215,6 +1219,26 @@ public sealed class InvoiceService : IInvoiceService
         Invoice invoice,
         decimal paidAmount)
     {
+        var displayStatus = invoice.Status;
+
+        if (displayStatus != InvoiceStatus.Draft &&
+            displayStatus != InvoiceStatus.Cancelled)
+        {
+            if (invoice.TotalAmount > 0m &&
+                paidAmount >= invoice.TotalAmount)
+            {
+                displayStatus = InvoiceStatus.Paid;
+            }
+            else if (paidAmount > 0m)
+            {
+                displayStatus = InvoiceStatus.PartiallyPaid;
+            }
+            else if (displayStatus != InvoiceStatus.Overdue)
+            {
+                displayStatus = InvoiceStatus.Issued;
+            }
+        }
+
         return new InvoiceResponse(
             invoice.Id,
             invoice.CompanyId,
@@ -1233,7 +1257,7 @@ public sealed class InvoiceService : IInvoiceService
             invoice.TotalAmount - paidAmount,
             invoice.CurrencyCode,
             invoice.ExchangeRate,
-            invoice.Status,
+            displayStatus,
             invoice.Description,
             invoice.ExternalReference,
             invoice.CreatedAtUtc,

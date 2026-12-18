@@ -135,7 +135,14 @@ public class AuthService : IAuthService
         {
             var client = _factory.CreateClient("CSM.Api");
             await ApplyAuthenticationAsync(client);
-            await client.PostAsync("auth/logout", content: null);
+            var refreshToken = await GetRefreshTokenAsync();
+
+            if (!string.IsNullOrWhiteSpace(refreshToken))
+            {
+                await client.PostAsJsonAsync(
+                    "auth/logout",
+                    new { RefreshToken = refreshToken });
+            }
         }
         catch
         {
