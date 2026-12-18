@@ -41,6 +41,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
             actor,
             invoice.CompanyId);
 
+        await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
+
         var lines = await _dbContext.InvoiceLines
             .AsNoTracking()
             .Where(x => x.InvoiceId == invoiceId)
@@ -71,6 +73,10 @@ public sealed class InvoiceLineService : IInvoiceLineService
             actor,
             line.CompanyId);
 
+        var invoice = await GetInvoiceAsync(line.InvoiceId, cancellationToken);
+        EnsureCompanyAccess(actor, invoice.CompanyId);
+        await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
+
         return Map(line);
     }
 
@@ -93,6 +99,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
         EnsureCompanyAccess(
             actor,
             invoice.CompanyId);
+
+        await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
         EnsureInvoiceEditable(invoice);
 
@@ -169,6 +177,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
         var invoice = await GetInvoiceAsync(
             line.InvoiceId,
             cancellationToken);
+        EnsureCompanyAccess(actor, invoice.CompanyId);
+        await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
         EnsureInvoiceEditable(invoice);
 
@@ -233,6 +243,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
         var invoice = await GetInvoiceAsync(
             line.InvoiceId,
             cancellationToken);
+        EnsureCompanyAccess(actor, invoice.CompanyId);
+        await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
         EnsureInvoiceEditable(invoice);
 
@@ -352,6 +364,36 @@ public sealed class InvoiceLineService : IInvoiceLineService
                 cancellationToken)
             ?? throw new InvoiceLineManagementException(
                 "Invoice line was not found.");
+    }
+
+    private async Task EnsureInvoiceSiteAccessAsync(
+        User actor,
+        Invoice invoice,
+        CancellationToken cancellationToken)
+    {
+        Guid? effectiveSiteId = invoice.ConstructionSiteId;
+
+        if (!effectiveSiteId.HasValue && invoice.ProjectId.HasValue)
+        {
+            effectiveSiteId = await _dbContext.Projects
+                .Where(project =>
+                    project.Id == invoice.ProjectId.Value &&
+                    project.CompanyId == invoice.CompanyId &&
+                    !project.IsDeleted)
+                .Select(project => (Guid?)project.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                invoice.CompanyId,
+                effectiveSiteId,
+                cancellationToken))
+        {
+            throw new InvoiceLineManagementException(
+                "The invoice is outside your assigned site scope.");
+        }
     }
 
     private static void EnsureInvoiceEditable(

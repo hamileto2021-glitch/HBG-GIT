@@ -4,6 +4,7 @@ public class InvoiceResponse
 {
     public Guid Id { get; set; }
     public Guid CompanyId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid? ProjectId { get; set; }
 
@@ -22,7 +23,10 @@ public class InvoiceResponse
 
     public string CurrencyCode { get; set; } = "ETB";
 
+    public decimal Subtotal { get; set; }
+    public decimal TaxAmount { get; set; }
     public decimal TotalAmount { get; set; }
+    public decimal ExchangeRate { get; set; } = 1m;
 
     public decimal PaidAmount { get; set; }
 

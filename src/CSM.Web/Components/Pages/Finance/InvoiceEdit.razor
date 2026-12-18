@@ -65,17 +65,18 @@ else
                         <div class="col-md-6">
                             <label class="form-label">Invoice Number</label>
 
-                            <InputText class="form-control"
-                                       @bind-Value="_invoice.InvoiceNumber" />
+                            <input class="form-control"
+                                   value="@_invoice.InvoiceNumber"
+                                   readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Project</label>
 
-                            <InputSelect class="form-select"
+                            <InputSelect TValue="Guid?" class="form-select"
                                          @bind-Value="_invoice.ProjectId">
 
-                                <option value="@Guid.Empty">-- Select Project --</option>
+                                <option value="">-- No Project --</option>
 
                                 @foreach (var project in _projects)
                                 {
@@ -256,7 +257,7 @@ else
             }
 
             _invoice.InvoiceNumber = data.InvoiceNumber;
-            _invoice.ConstructionSiteId = SiteId;
+            _invoice.ConstructionSiteId = SiteId ?? data.ConstructionSiteId;
             _invoice.ProjectId = data.ProjectId;
             _invoice.VendorId = data.VendorId;
             _invoice.PurchaseOrderId = data.PurchaseOrderId;
@@ -267,11 +268,11 @@ else
                 : DateOnly.FromDateTime(data.DueDate.Value);
 
             _invoice.CurrencyCode = data.CurrencyCode;
-            _invoice.ExchangeRate = 1;
+            _invoice.ExchangeRate = data.ExchangeRate;
             _invoice.Type = data.InvoiceType == "ClientInvoice" ? 1 : 2;
 
-            _invoice.Subtotal = data.TotalAmount;
-            _invoice.TaxAmount = 0;
+            _invoice.Subtotal = data.Subtotal;
+            _invoice.TaxAmount = data.TaxAmount;
             _invoice.TotalAmount = data.TotalAmount;
 
             if (SiteId.HasValue)
@@ -344,20 +345,13 @@ else
             }
             else
             {
-                _invoice.ConstructionSiteId = SiteId;
+                _invoice.ConstructionSiteId = SiteId ?? _invoice.ConstructionSiteId;
 
-                if (SiteId.HasValue)
-                {
-                    if (_invoice.ProjectId == null)
-                    {
-                        _error = "Please select a project.";
-                        return;
-                    }
-                }
-                else
-                {
+                if (_invoice.ProjectId == Guid.Empty)
                     _invoice.ProjectId = null;
-                }
+
+                if (!SiteId.HasValue)
+                    _invoice.ProjectId = null;
             }
 
             if (_invoice.ExchangeRate <= 0)

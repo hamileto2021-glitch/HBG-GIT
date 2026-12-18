@@ -19,6 +19,9 @@ public sealed class FinancialSummaryResponse
 
     // Invoices
     public decimal TotalInvoiced { get; set; }
+    public decimal TotalVendorBills { get; set; }
+    public decimal PaidInvoices { get; set; }
+    public decimal TotalFinancialActivity { get; set; }
     public decimal OutstandingReceivables { get; set; }
     public decimal OutstandingPayables { get; set; }
     public decimal PurchaseOrderPayments { get; set; }

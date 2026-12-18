@@ -75,8 +75,11 @@ public sealed class InvoiceService : IInvoiceService
         IQueryable<Invoice> query = _dbContext.Invoices
             .AsNoTracking()
             .Include(x => x.Project)
-            .Where(x => x.Project != null &&
-                        x.Project.ConstructionSiteId == siteId);
+            .Where(x =>
+                x.ConstructionSiteId == siteId ||
+                (x.ConstructionSiteId == null &&
+                 x.Project != null &&
+                 x.Project.ConstructionSiteId == siteId));
 
         if (!IsSuperAdmin(actor))
         {
@@ -584,6 +587,29 @@ public sealed class InvoiceService : IInvoiceService
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
+
+        if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
+        {
+            effectiveInvoiceSiteId = await _dbContext.Projects
+                .Where(project =>
+                    project.Id == invoice.ProjectId.Value &&
+                    project.CompanyId == invoice.CompanyId &&
+                    !project.IsDeleted)
+                .Select(project => (Guid?)project.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                invoice.CompanyId,
+                effectiveInvoiceSiteId,
+                cancellationToken))
+        {
+            throw new InvoiceManagementException(
+                "The invoice is outside your assigned site scope.");
+        }
 
         var previousStatus = invoice.Status;
         EnsureValidTransition(previousStatus, request.Status);
@@ -854,6 +880,29 @@ public sealed class InvoiceService : IInvoiceService
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
+
+        if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
+        {
+            effectiveInvoiceSiteId = await _dbContext.Projects
+                .Where(project =>
+                    project.Id == invoice.ProjectId.Value &&
+                    project.CompanyId == invoice.CompanyId &&
+                    !project.IsDeleted)
+                .Select(project => (Guid?)project.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                invoice.CompanyId,
+                effectiveInvoiceSiteId,
+                cancellationToken))
+        {
+            throw new InvoiceManagementException(
+                "The invoice is outside your assigned site scope.");
+        }
 
         if (invoice.Status != InvoiceStatus.Draft)
             throw new InvoiceManagementException(
@@ -894,6 +943,29 @@ public sealed class InvoiceService : IInvoiceService
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
+
+        if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
+        {
+            effectiveInvoiceSiteId = await _dbContext.Projects
+                .Where(project =>
+                    project.Id == invoice.ProjectId.Value &&
+                    project.CompanyId == invoice.CompanyId &&
+                    !project.IsDeleted)
+                .Select(project => (Guid?)project.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                invoice.CompanyId,
+                effectiveInvoiceSiteId,
+                cancellationToken))
+        {
+            throw new InvoiceManagementException(
+                "The invoice is outside your assigned site scope.");
+        }
 
         var paid = await GetPaidAmountAsync(invoice.Id, cancellationToken);
 

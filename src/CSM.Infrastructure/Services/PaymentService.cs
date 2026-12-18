@@ -115,7 +115,7 @@ public sealed class PaymentService : IPaymentService
 
         await EnsureSiteAccess(
             actor,
-            EffectiveSiteId(payment),
+            await GetEffectiveSiteIdAsync(payment, cancellationToken),
             cancellationToken);
 
         return Map(payment);
@@ -316,6 +316,8 @@ public sealed class PaymentService : IPaymentService
 
         EnsureCompanyAccess(actor, payment.CompanyId);
 
+        await EnsureSiteAccess(actor, await GetEffectiveSiteIdAsync(payment, cancellationToken), cancellationToken);
+
         EnsureEditable(payment);
 
         ValidatePayment(
@@ -382,6 +384,8 @@ public sealed class PaymentService : IPaymentService
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
         EnsureCompanyAccess(actor, payment.CompanyId);
+
+        await EnsureSiteAccess(actor, await GetEffectiveSiteIdAsync(payment, cancellationToken), cancellationToken);
 
         if (payment.Status != PaymentStatus.Pending)
         {
@@ -469,6 +473,8 @@ public sealed class PaymentService : IPaymentService
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
         EnsureCompanyAccess(actor, payment.CompanyId);
+
+        await EnsureSiteAccess(actor, await GetEffectiveSiteIdAsync(payment, cancellationToken), cancellationToken);
 
         return (payment, actor);
     }
@@ -953,12 +959,30 @@ public sealed class PaymentService : IPaymentService
         }
     }
 
-    // A payment on an invoice belongs to the invoice's site. Otherwise it
-    // belongs to its own site. Reports use the same rule.
-    private static Guid? EffectiveSiteId(Payment payment)
+    // Resolve the effective site for authorization. Invoice site takes
+    // precedence, followed by its project's site when the direct site is null.
+    private async Task<Guid?> GetEffectiveSiteIdAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
     {
         if (payment.Invoice is not null)
-            return payment.Invoice.ConstructionSiteId;
+        {
+            if (payment.Invoice.ConstructionSiteId.HasValue)
+                return payment.Invoice.ConstructionSiteId;
+
+            if (payment.Invoice.ProjectId.HasValue)
+            {
+                return await _dbContext.Projects
+                    .Where(p =>
+                        p.Id == payment.Invoice.ProjectId.Value &&
+                        p.CompanyId == payment.CompanyId &&
+                        !p.IsDeleted)
+                    .Select(p => (Guid?)p.ConstructionSiteId)
+                    .SingleOrDefaultAsync(cancellationToken);
+            }
+
+            return null;
+        }
 
         if (payment.PurchaseOrder is not null)
             return payment.PurchaseOrder.ConstructionSiteId;

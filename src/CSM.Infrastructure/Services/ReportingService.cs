@@ -1345,6 +1345,9 @@ public sealed class ReportingService : IReportingService
                 ? 0m
                 : Math.Round(r.Spent / r.Budget * 100m, 2),
             TotalInvoiced: r.ClientInvoiced,
+            TotalVendorBills: r.TotalVendorBills,
+            PaidInvoices: r.PaidInvoices,
+            TotalFinancialActivity: r.TotalFinancialActivity,
             OutstandingReceivables: r.ClientOutstanding,
             OutstandingPayables: r.VendorOutstanding,
             PurchaseOrderPayments: r.PurchaseOrderPayments,
@@ -1373,6 +1376,9 @@ public sealed class ReportingService : IReportingService
 
         // Invoices
         public decimal ClientInvoiced;
+        public decimal TotalVendorBills;
+        public decimal PaidInvoices;
+        public decimal NonPoInvoicePayments;
         public decimal ClientOutstanding;
         public decimal VendorOutstanding;
         public decimal PurchaseOrderPayments;
@@ -1388,6 +1394,7 @@ public sealed class ReportingService : IReportingService
 
         // All spending.
         public decimal Spent => Expenses + PayrollPaid + PettyOut;
+        public decimal TotalFinancialActivity => Spent + FuelCosts + EquipmentMaintenanceCosts + RentalCosts + PurchaseOrderPayments + NonPoInvoicePayments;
 
         public void Add(Raw o)
         {
@@ -1399,6 +1406,9 @@ public sealed class ReportingService : IReportingService
             PayrollPaid += o.PayrollPaid;
             PettyOut += o.PettyOut;
             ClientInvoiced += o.ClientInvoiced;
+            TotalVendorBills += o.TotalVendorBills;
+            PaidInvoices += o.PaidInvoices;
+            NonPoInvoicePayments += o.NonPoInvoicePayments;
             ClientOutstanding += o.ClientOutstanding;
             VendorOutstanding += o.VendorOutstanding;
             PurchaseOrderPayments += o.PurchaseOrderPayments;
@@ -1710,7 +1720,10 @@ public sealed class ReportingService : IReportingService
             .Select(i => new
             {
                 i.Id,
-                i.ConstructionSiteId,
+                Site = i.ConstructionSiteId
+                    ?? (i.Project != null
+                        ? (Guid?)i.Project.ConstructionSiteId
+                        : null),
                 i.Type,
                 i.TotalAmount
             })
@@ -1739,7 +1752,10 @@ public sealed class ReportingService : IReportingService
                     ? (InvoiceType?)p.Invoice.Type
                     : null,
                 Site = p.Invoice != null
-                    ? p.Invoice.ConstructionSiteId
+                    ? (p.Invoice.ConstructionSiteId
+                        ?? (p.Invoice.Project != null
+                            ? (Guid?)p.Invoice.Project.ConstructionSiteId
+                            : null))
                     : p.ConstructionSiteId
             })
             .ToListAsync(cancellationToken);
@@ -1757,7 +1773,8 @@ public sealed class ReportingService : IReportingService
             paidByInvoice.TryGetValue(invoice.Id, out var paid);
 
             var outstanding = Math.Max(0m, invoice.TotalAmount - paid);
-            var raw = For(invoice.ConstructionSiteId);
+            var raw = For(invoice.Site);
+            raw.PaidInvoices += paid;
 
             if (invoice.Type == InvoiceType.ClientInvoice)
             {
@@ -1766,6 +1783,7 @@ public sealed class ReportingService : IReportingService
             }
             else if (invoice.Type == InvoiceType.VendorBill)
             {
+                raw.TotalVendorBills += invoice.TotalAmount;
                 raw.VendorOutstanding += outstanding;
             }
         }
@@ -1787,6 +1805,17 @@ public sealed class ReportingService : IReportingService
                  payment.InvoicePurchaseOrderId.HasValue))
             {
                 raw.PurchaseOrderPayments += payment.Amount;
+            }
+
+            // Completed ClientInvoice/VendorBill payments not already counted
+            // as outgoing Purchase Order Payments.
+            if ((payment.InvoiceType == InvoiceType.ClientInvoice ||
+                 payment.InvoiceType == InvoiceType.VendorBill) &&
+                !(payment.Direction == PaymentDirection.Outgoing &&
+                  (payment.PurchaseOrderId.HasValue ||
+                   payment.InvoicePurchaseOrderId.HasValue)))
+            {
+                raw.NonPoInvoicePayments += payment.Amount;
             }
 
             // Money in: a client invoice payment, or an incoming payment that

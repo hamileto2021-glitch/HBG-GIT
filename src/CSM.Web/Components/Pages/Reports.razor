@@ -403,6 +403,17 @@
                             hint: "Issued client invoices",
                             col: "col-md-6 col-xl-4")
 
+                        @Tile("Total Vendor Bills",
+                            Money(Summary.TotalVendorBills),
+                            hint: "Issued vendor bills",
+                            col: "col-md-6 col-xl-4")
+
+                        @Tile("Paid Invoices",
+                            Money(Summary.PaidInvoices),
+                            css: "text-success",
+                            hint: "Completed payments against client invoices and vendor bills",
+                            col: "col-md-6 col-xl-4")
+
                         @Tile("Clients Owe Us",
                             Money(Summary.OutstandingReceivables),
                             css: "text-warning",
@@ -435,7 +446,13 @@
                             hint: "Equipment rental records (ETB)",
                             col: "col-md-6 col-xl-4")
 
-                    </div>
+                    
+                        @Tile("Total Financial Activity",
+                            Money(Summary.TotalFinancialActivity),
+                            css: "text-primary",
+                            hint: "Total expenses + fuel + maintenance + rental + purchase order payments + non-PO completed invoice payments",
+                            col: "col-md-6 col-xl-4")
+</div>
 
                     <h6 class="fw-bold mb-1">3. Petty Cash</h6>
                     <div class="text-muted small mb-3">

@@ -73,12 +73,12 @@
                         </div>
 
                         <div class="col-md-6">
-                            <label class="form-label">Project *</label>
+                            <label class="form-label">Project (optional)</label>
 
                             <InputSelect class="form-select"
                                          @bind-Value="_invoice.ProjectId">
 
-                                <option value="@Guid.Empty">-- Select Project --</option>
+                                <option value="@Guid.Empty">-- No Project --</option>
 
                                 @foreach (var project in _projects)
                                 {
@@ -253,11 +253,6 @@ _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
     {
         try
         {
-            if (_invoice.ProjectId == Guid.Empty)
-            {
-                _error = "Please select a project.";
-                return;
-            }
             if (_invoice.Type == 2 && _invoice.VendorId is null)
             {
                 _error = "Vendor is required for a Vendor Bill.";
@@ -265,6 +260,8 @@ _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
             }
 
             _invoice.ConstructionSiteId = SiteId;
+            if (_invoice.ProjectId == Guid.Empty)
+                _invoice.ProjectId = null;
 
             RecalculateTotal();
 
