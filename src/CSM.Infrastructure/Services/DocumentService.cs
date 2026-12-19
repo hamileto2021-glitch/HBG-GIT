@@ -7,6 +7,7 @@ using CSM.Domain.Entities.Compliance;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using System.IO.Compression;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
@@ -402,87 +403,214 @@ public async Task<DocumentVersionResponse> UploadVersionAsync(
     string? revisionNotes,
     CancellationToken cancellationToken = default)
 {
-    var actor = await GetActorAsync(currentUserId, cancellationToken);
+    const long maxFileSizeBytes = 100_000_000;
 
+    var actor = await GetActorAsync(currentUserId, cancellationToken);
     EnsureCanManage(actor);
 
-    var documentQuery = _dbContext.Documents
-        .AsQueryable();
-
+    var documentQuery = _dbContext.Documents.AsQueryable();
     if (IsSuperAdmin(actor))
-    {
         documentQuery = documentQuery.IgnoreQueryFilters();
-    }
 
-    var document = await documentQuery
-        .SingleOrDefaultAsync(
-            x => x.Id == documentId && !x.IsDeleted,
-            cancellationToken)
-        ?? throw new DocumentManagementException("Document not found.", ManagementErrorType.NotFound);
+    var document = await documentQuery.SingleOrDefaultAsync(
+        x => x.Id == documentId && !x.IsDeleted,
+        cancellationToken)
+        ?? throw new DocumentManagementException(
+            "Document not found.", ManagementErrorType.NotFound);
 
     EnsureCompanyAccess(actor, document.CompanyId);
     await EnsureDocumentSiteScopeAsync(
         actor, document.ConstructionSiteId, document.ProjectId, cancellationToken);
 
-    var uploads = Path.Combine(
-        Directory.GetCurrentDirectory(),
-        "wwwroot",
-        "uploads",
-        "documents");
+    if (fileStream is null || !fileStream.CanRead)
+        throw new DocumentManagementException("A readable document file is required.");
 
+    var safeFileName = Path.GetFileName((fileName ?? string.Empty).Replace('\\', '/')).Trim();
+    if (string.IsNullOrWhiteSpace(safeFileName) ||
+        safeFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        throw new DocumentManagementException("The document file name is invalid.");
+
+    var extension = Path.GetExtension(safeFileName).ToLowerInvariant();
+    var allowedExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".jpg", ".jpeg", ".png", ".webp"
+    };
+    if (!allowedExtensions.Contains(extension))
+        throw new DocumentManagementException(
+            "Supported formats are PDF, Word, Excel, PowerPoint, JPEG, PNG, and WebP.");
+
+    if (fileSizeBytes <= 0 || fileSizeBytes > maxFileSizeBytes)
+        throw new DocumentManagementException("Document file must be between 1 byte and 100 MB.");
+
+    var uploads = Path.Combine(
+        Directory.GetCurrentDirectory(), "wwwroot", "uploads", "documents");
     Directory.CreateDirectory(uploads);
 
-    var storedName =
-        $"{Guid.NewGuid()}{Path.GetExtension(fileName)}";
-
+    var storedName = $"{Guid.NewGuid():N}{extension}";
+    var temporaryPath = Path.Combine(uploads, $".{Guid.NewGuid():N}.upload");
     var fullPath = Path.Combine(uploads, storedName);
+    var saved = false;
 
-    await using var stream = File.Create(fullPath);
-    await fileStream.CopyToAsync(stream, cancellationToken);
-
-    var nextVersion = await _dbContext.DocumentVersions
-        .Where(x => x.DocumentId == documentId)
-        .CountAsync(cancellationToken) + 1;
-
-    var currentVersions = await _dbContext.DocumentVersions
-        .Where(x => x.DocumentId == documentId && x.IsCurrent)
-        .ToListAsync(cancellationToken);
-
-    foreach (var v in currentVersions)
-        v.IsCurrent = false;
-
-    var version = new DocumentVersion
+    try
     {
-        DocumentId = documentId,
-        VersionNumber = nextVersion,
-        FileName = fileName,
-        StoragePath = $"/uploads/documents/{storedName}",
-        ContentType = contentType,
-        FileSizeBytes = fileSizeBytes,
-        RevisionNotes = revisionNotes,
-        IsCurrent = true,
-        CreatedAtUtc = DateTime.UtcNow
+        long actualSize = 0;
+        await using (var output = new FileStream(
+            temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+            64 * 1024, useAsync: true))
+        {
+            var buffer = new byte[64 * 1024];
+            int read;
+            while ((read = await fileStream.ReadAsync(
+                buffer.AsMemory(0, buffer.Length), cancellationToken)) > 0)
+            {
+                actualSize += read;
+                if (actualSize > maxFileSizeBytes)
+                    throw new DocumentManagementException("Document file cannot exceed 100 MB.");
+
+                await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+
+        if (actualSize != fileSizeBytes)
+            throw new DocumentManagementException(
+                "Uploaded file size does not match the supplied file size.");
+
+        var validatedContentType = await ValidateDocumentFileAsync(
+            temporaryPath, extension, cancellationToken);
+
+        var nextVersion = await _dbContext.DocumentVersions
+            .Where(x => x.DocumentId == documentId)
+            .CountAsync(cancellationToken) + 1;
+        var currentVersions = await _dbContext.DocumentVersions
+            .Where(x => x.DocumentId == documentId && x.IsCurrent)
+            .ToListAsync(cancellationToken);
+
+        File.Move(temporaryPath, fullPath);
+
+        foreach (var currentVersion in currentVersions)
+            currentVersion.IsCurrent = false;
+
+        var version = new DocumentVersion
+        {
+            DocumentId = documentId,
+            VersionNumber = nextVersion,
+            FileName = safeFileName,
+            StoragePath = $"/uploads/documents/{storedName}",
+            ContentType = validatedContentType,
+            FileSizeBytes = actualSize,
+            RevisionNotes = revisionNotes,
+            IsCurrent = true,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+
+        _dbContext.DocumentVersions.Add(version);
+        document.CurrentRevision = version.VersionNumber.ToString();
+        document.UpdatedAtUtc = DateTime.UtcNow;
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        saved = true;
+
+        return new DocumentVersionResponse
+        {
+            Id = version.Id,
+            VersionNumber = version.VersionNumber,
+            FileName = version.FileName,
+            StoragePath = version.StoragePath,
+            ContentType = version.ContentType,
+            FileSizeBytes = version.FileSizeBytes,
+            RevisionNotes = version.RevisionNotes,
+            IsCurrent = version.IsCurrent,
+            CreatedAtUtc = version.CreatedAtUtc
+        };
+    }
+    finally
+    {
+        if (File.Exists(temporaryPath))
+            File.Delete(temporaryPath);
+        if (!saved && File.Exists(fullPath))
+            File.Delete(fullPath);
+    }
+}
+
+private static async Task<string> ValidateDocumentFileAsync(
+    string path,
+    string extension,
+    CancellationToken cancellationToken)
+{
+    var header = new byte[12];
+    await using (var stream = new FileStream(
+        path, FileMode.Open, FileAccess.Read, FileShare.Read,
+        4096, useAsync: true))
+    {
+        var bytesRead = await stream.ReadAsync(header.AsMemory(), cancellationToken);
+        if (bytesRead < 4)
+            throw new DocumentManagementException("The uploaded document is empty or invalid.");
+    }
+
+    var isPdf = extension == ".pdf" && header.AsSpan(0, 5).SequenceEqual("%PDF-"u8);
+    var isJpeg = extension is ".jpg" or ".jpeg" &&
+        header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF;
+    var isPng = extension == ".png" &&
+        header.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A });
+    var isWebp = extension == ".webp" &&
+        header.AsSpan(0, 4).SequenceEqual("RIFF"u8) &&
+        header.AsSpan(8, 4).SequenceEqual("WEBP"u8);
+    var isLegacyOffice = extension is ".doc" or ".xls" or ".ppt" &&
+        header.AsSpan(0, 8).SequenceEqual(
+            new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 });
+
+    if (isPdf) return "application/pdf";
+    if (isJpeg) return "image/jpeg";
+    if (isPng) return "image/png";
+    if (isWebp) return "image/webp";
+    if (isLegacyOffice)
+    {
+        return extension switch
+        {
+            ".doc" => "application/msword",
+            ".xls" => "application/vnd.ms-excel",
+            ".ppt" => "application/vnd.ms-powerpoint",
+            _ => throw new DocumentManagementException("Unsupported legacy Office document.")
+        };
+    }
+
+    var expectedEntry = extension switch
+    {
+        ".docx" => "word/document.xml",
+        ".xlsx" => "xl/workbook.xml",
+        ".pptx" => "ppt/presentation.xml",
+        _ => null
     };
 
-    _dbContext.DocumentVersions.Add(version);
-
-    document.CurrentRevision = version.VersionNumber.ToString();
-    document.UpdatedAtUtc = DateTime.UtcNow;
-
-    await _dbContext.SaveChangesAsync(cancellationToken);
-
-    return new DocumentVersionResponse
+    if (expectedEntry is not null)
     {
-        Id = version.Id,
-        VersionNumber = version.VersionNumber,
-        FileName = version.FileName,
-        StoragePath = version.StoragePath,
-        ContentType = version.ContentType,
-        FileSizeBytes = version.FileSizeBytes,
-        RevisionNotes = version.RevisionNotes,
-        IsCurrent = version.IsCurrent,
-        CreatedAtUtc = version.CreatedAtUtc
-    };
+        try
+        {
+            await using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                4096, useAsync: true);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+            if (archive.GetEntry("[Content_Types].xml") is not null &&
+                archive.GetEntry(expectedEntry) is not null)
+            {
+                return extension switch
+                {
+                    ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    _ => throw new DocumentManagementException("Unsupported Office document.")
+                };
+            }
+        }
+        catch (InvalidDataException)
+        {
+            // The extension is Office Open XML, but the file is not a valid ZIP package.
+        }
+    }
+
+    throw new DocumentManagementException(
+        "The file contents do not match a supported document format.");
 }
 
     private async Task<User> GetActorAsync(

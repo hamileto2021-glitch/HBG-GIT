@@ -25,10 +25,10 @@ var basePath = Directory.GetCurrentDirectory();
         configuration.GetConnectionString("DefaultConnection");
 
     if (string.IsNullOrWhiteSpace(connectionString))
-    {
-        connectionString =
-            "Host=localhost;Port=5432;Database=CSM_DesignTime;Username=postgres;Password=design_time_only";
-    }
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings:DefaultConnection is required for EF Core design-time operations. Set ConnectionStrings__DefaultConnection before running migrations.");
+        }
 
     var optionsBuilder =
         new DbContextOptionsBuilder<ApplicationDbContext>();

@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Domain.Enums;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Constants;
@@ -132,7 +133,8 @@ decimal quantityAfter = 0m;
         {
             await using var transaction =
                 await _dbContext.Database.BeginTransactionAsync(
-                    cancellationToken);
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
             try
             {

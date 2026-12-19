@@ -130,12 +130,7 @@
                     <div class="col-md-6">
                         <label class="form-label">Currency</label>
 
-                        <InputSelect class="form-select"
-                                     @bind-Value="_invoice.CurrencyCode">
-                            <option>ETB</option>
-                            <option>USD</option>
-                            <option>EUR</option>
-                        </InputSelect>
+                        <input class="form-control" value="ETB" readonly />
                     </div>
 
                     <div class="col-md-4">
@@ -259,6 +254,8 @@ _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
                 return;
             }
 
+            _invoice.CurrencyCode = "ETB";
+            _invoice.ExchangeRate = 1m;
             _invoice.ConstructionSiteId = SiteId;
             if (_invoice.ProjectId == Guid.Empty)
                 _invoice.ProjectId = null;

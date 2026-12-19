@@ -241,8 +241,7 @@ else
 
                         <div class="col-md-6">
                             <label class="form-label">Exchange Rate</label>
-                            <InputNumber class="form-control"
-                                         @bind-Value="_payment.ExchangeRate" />
+                            <input class="form-control" value="1" readonly />
                         </div>
 
                         <div class="col-12">
@@ -533,6 +532,7 @@ else
         try
         {
             _error = null;
+            _payment.ExchangeRate = 1m;
 
             if (_paymentSource == "PurchaseOrder")
             {
@@ -596,6 +596,12 @@ else
                       _payment.CompanyId.Value == Guid.Empty))
             {
                 _error = "The invoice payment has no valid company.";
+                return;
+            }
+
+            if (!string.Equals(_payment.CurrencyCode, "ETB", StringComparison.OrdinalIgnoreCase))
+            {
+                _error = "Payments can only be recorded in ETB. The linked source document must use ETB.";
                 return;
             }
 

@@ -168,8 +168,7 @@
 
                     <div class="col-md-4">
                         <label class="form-label">Currency</label>
-                        <InputText class="form-control"
-                                   @bind-Value="_model.CurrencyCode" />
+                        <input class="form-control" value="ETB" readonly />
                     </div>
 
                     <div class="col-12">
@@ -299,6 +298,8 @@
 
         try
         {
+            _model.CurrencyCode = "ETB";
+
             if (_isSuperAdmin &&
                 (!_model.CompanyId.HasValue ||
                  _model.CompanyId.Value == Guid.Empty))

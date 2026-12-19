@@ -41,6 +41,7 @@ public sealed class EmployeeService : IEmployeeService
         await EnsureCanReadAsync(currentUserId, cancellationToken);
 
         var employeeId = actor.EmployeeId;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
 
         if (HasRole(actor, AppRoles.Employee))
         {
@@ -81,8 +82,8 @@ if (!IsSuperAdmin(actor))
         query = query.Where(employee =>
             employee.EmployeeScope == EmployeeScope.Site &&
             _dbContext.SiteAssignments.Any(assignment =>
-                assignment.EmployeeId == employee.Id &&
-                assignment.EndDate == null &&
+                assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
+                (assignment.EndDate == null || assignment.EndDate >= today) &&
                 authorizedSiteIds.Contains(assignment.ConstructionSiteId)));
 
         if (siteId.HasValue && !authorizedSiteIds.Contains(siteId.Value))
@@ -99,9 +100,9 @@ if (siteId.HasValue)
         employee =>
             _dbContext.SiteAssignments.Any(
                 assignment =>
-                    assignment.EmployeeId == employee.Id &&
+                    assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
                     assignment.ConstructionSiteId == siteId.Value &&
-                    assignment.EndDate == null));
+                    (assignment.EndDate == null || assignment.EndDate >= today)));
 }
 
 
@@ -636,6 +637,8 @@ if (siteId.HasValue)
             actor,
             cancellationToken);
 
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
         if (authorizedSiteIds.Count == 0)
         {
             return;
@@ -643,8 +646,8 @@ if (siteId.HasValue)
 
         var isAssignedSiteEmployee = employee.EmployeeScope == EmployeeScope.Site &&
             await _dbContext.SiteAssignments.AnyAsync(assignment =>
-                assignment.EmployeeId == employee.Id &&
-                assignment.EndDate == null &&
+                assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
+                (assignment.EndDate == null || assignment.EndDate >= today) &&
                 authorizedSiteIds.Contains(assignment.ConstructionSiteId),
                 cancellationToken);
 
@@ -896,14 +899,13 @@ if (siteId.HasValue)
             "Currency code")
             .ToUpperInvariant();
 
-        if (currencyCode.Length != 3 ||
-            !currencyCode.All(char.IsLetter))
+        if (currencyCode != "ETB")
         {
             throw new EmployeeManagementException(
-                "Currency code must be a three-letter code.");
+                "Only ETB is supported for employee wages.");
         }
 
-        return currencyCode;
+        return "ETB";
     }
 
     private static string? NormalizeEmail(

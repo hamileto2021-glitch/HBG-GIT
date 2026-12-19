@@ -68,22 +68,7 @@ internal static class ComplianceScopeResolver
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        var isCompanyAdmin =
-            activeRoles.Contains(AppRoles.CompanyAdmin);
-
-        if (isCompanyAdmin)
-        {
-            return null;
-        }
-
-        var isSiteManager =
-            activeRoles.Contains(AppRoles.SiteManager);
-
-        var isAccountant =
-            activeRoles.Contains(AppRoles.Accountant);
-
-        if (assignedSiteIds.Count == 0 &&
-            (isSiteManager || isAccountant))
+        if (assignedSiteIds.Count == 0 && hasCompanyWideSiteAccess)
         {
             return null;
         }

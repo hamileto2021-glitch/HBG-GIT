@@ -37,6 +37,19 @@ public class StockMovementConfiguration :
             x.MovementDateUtc
         });
 
+
+        builder.HasIndex(
+                x => new { x.CompanyId, x.ReferenceType, x.ReferenceNumber })
+            .IsUnique()
+            .HasFilter(
+                "\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" IN ('StockIssue', 'StockReturn', 'StockAdjustment')");
+
+        builder.HasIndex(
+                x => new { x.CompanyId, x.ReferenceType, x.MovementType, x.ReferenceNumber })
+            .IsUnique()
+            .HasFilter(
+                "\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" = 'StockTransfer'");
+
         builder.HasOne(x => x.StockItem)
             .WithMany(x => x.Movements)
             .HasForeignKey(x => x.StockItemId)

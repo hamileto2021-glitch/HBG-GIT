@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Common.Audit;
 using CSM.Application.Notifications;
@@ -415,57 +416,44 @@ public sealed class PaymentService : IPaymentService
     // Status changes: ONE path for all three entry points
     // ------------------------------------------------------------------
 
-    public async Task<PaymentResponse> ChangeStatusAsync(
-        Guid currentUserId,
-        Guid paymentId,
-        ChangePaymentStatusRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        var (payment, actor) = await LoadForStatusChangeAsync(
-            currentUserId,
-            paymentId,
-            cancellationToken);
+    public Task<PaymentResponse> ChangeStatusAsync(
+    Guid currentUserId,
+    Guid paymentId,
+    ChangePaymentStatusRequest request,
+    CancellationToken cancellationToken = default)
+{
+    return ChangeStatusInTransactionAsync(
+        currentUserId,
+        paymentId,
+        request.Status,
+        cancellationToken);
+}
 
-        await ApplyStatusAsync(payment, actor, request.Status, cancellationToken);
+public async Task CompletePaymentAsync(
+    Guid currentUserId,
+    Guid paymentId,
+    CancellationToken cancellationToken = default)
+{
+    await ChangeStatusInTransactionAsync(
+        currentUserId,
+        paymentId,
+        PaymentStatus.Completed,
+        cancellationToken);
+}
 
-        return Map(payment);
-    }
+public async Task ReversePaymentAsync(
+    Guid currentUserId,
+    Guid paymentId,
+    CancellationToken cancellationToken = default)
+{
+    await ChangeStatusInTransactionAsync(
+        currentUserId,
+        paymentId,
+        PaymentStatus.Reversed,
+        cancellationToken);
+}
 
-    public async Task CompletePaymentAsync(
-        Guid currentUserId,
-        Guid paymentId,
-        CancellationToken cancellationToken = default)
-    {
-        var (payment, actor) = await LoadForStatusChangeAsync(
-            currentUserId,
-            paymentId,
-            cancellationToken);
-
-        await ApplyStatusAsync(
-            payment,
-            actor,
-            PaymentStatus.Completed,
-            cancellationToken);
-    }
-
-    public async Task ReversePaymentAsync(
-        Guid currentUserId,
-        Guid paymentId,
-        CancellationToken cancellationToken = default)
-    {
-        var (payment, actor) = await LoadForStatusChangeAsync(
-            currentUserId,
-            paymentId,
-            cancellationToken);
-
-        await ApplyStatusAsync(
-            payment,
-            actor,
-            PaymentStatus.Reversed,
-            cancellationToken);
-    }
-
-    private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
+private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
         Guid currentUserId,
         Guid paymentId,
         CancellationToken cancellationToken)
@@ -483,61 +471,75 @@ public sealed class PaymentService : IPaymentService
         return (payment, actor);
     }
 
-    private async Task ApplyStatusAsync(
-        Payment payment,
-        User actor,
-        PaymentStatus newStatus,
-        CancellationToken cancellationToken)
+    private async Task<PaymentResponse> ChangeStatusInTransactionAsync(
+    Guid currentUserId,
+    Guid paymentId,
+    PaymentStatus newStatus,
+    CancellationToken cancellationToken)
+{
+    await using var transaction =
+        await _dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable,
+            cancellationToken);
+
+    var (payment, actor) = await LoadForStatusChangeAsync(
+        currentUserId,
+        paymentId,
+        cancellationToken);
+
+    EnsureValidTransition(payment.Status, newStatus);
+
+    if (newStatus == PaymentStatus.Completed)
     {
-        EnsureValidTransition(payment.Status, newStatus);
-
-        if (newStatus == PaymentStatus.Completed)
-        {
-            await EnsureCanCompleteAsync(payment, cancellationToken);
-        }
-
-        var previousStatus = payment.Status;
-        payment.Status = newStatus;
-        payment.UpdatedAtUtc = DateTime.UtcNow;
-
-        // Payroll follows the payment: paid when completed, back to
-        // Approved when the payment that paid it is reversed.
-        if (payment.PayrollRecordId.HasValue)
-        {
-            if (newStatus == PaymentStatus.Completed)
-            {
-                await MarkPayrollPaidAsync(payment, cancellationToken);
-            }
-            else if (newStatus == PaymentStatus.Reversed)
-            {
-                await RevertPayrollAsync(payment, cancellationToken);
-            }
-        }
-
-        // The invoice is recalculated from its completed payments, counting
-        // this payment at its NEW status, so one save keeps everything
-        // consistent.
-        if (payment.InvoiceId.HasValue)
-        {
-            await RecalculateInvoiceAsync(
-                payment.InvoiceId.Value,
-                payment,
-                cancellationToken);
-        }
-
-        await UpdatePurchaseOrderPaymentReminderAsync(
-            payment, cancellationToken);
-
-        _auditService.AddEvent(
-            actor.Id, payment.CompanyId, actor.Email,
-            "Finance", "Change Status", "Payment", payment.Id.ToString(),
-            $"Changed payment {payment.PaymentNumber} status from {previousStatus} to {newStatus}.",
-            null);
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await EnsureCanCompleteAsync(payment, cancellationToken);
     }
 
-    private Task UpdatePurchaseOrderPaymentReminderAsync(
+    var previousStatus = payment.Status;
+    payment.Status = newStatus;
+    payment.UpdatedAtUtc = DateTime.UtcNow;
+
+    if (payment.PayrollRecordId.HasValue)
+    {
+        if (newStatus == PaymentStatus.Completed)
+        {
+            await MarkPayrollPaidAsync(payment, cancellationToken);
+        }
+        else if (newStatus == PaymentStatus.Reversed)
+        {
+            await RevertPayrollAsync(payment, cancellationToken);
+        }
+    }
+
+    if (payment.InvoiceId.HasValue)
+    {
+        await RecalculateInvoiceAsync(
+            payment.InvoiceId.Value,
+            payment,
+            cancellationToken);
+    }
+
+    await UpdatePurchaseOrderPaymentReminderAsync(
+        payment,
+        cancellationToken);
+
+    _auditService.AddEvent(
+        actor.Id,
+        payment.CompanyId,
+        actor.Email,
+        "Finance",
+        "Change Status",
+        "Payment",
+        payment.Id.ToString(),
+        $"Changed payment {payment.PaymentNumber} status from {previousStatus} to {newStatus}.",
+        null);
+
+    await _dbContext.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+
+    return Map(payment);
+}
+
+private Task UpdatePurchaseOrderPaymentReminderAsync(
         Payment payment,
         CancellationToken cancellationToken)
     {
@@ -1354,10 +1356,10 @@ public sealed class PaymentService : IPaymentService
                 "Payment amount must be greater than zero.", ManagementErrorType.Validation);
         }
 
-        if (exchangeRate <= 0)
+        if (exchangeRate != 1m)
         {
             throw new PaymentManagementException(
-                "Exchange rate must be greater than zero.", ManagementErrorType.Validation);
+                "ETB is the only supported currency. Exchange rate must be 1.", ManagementErrorType.Validation);
         }
 
         if (paymentDate > DateOnly.FromDateTime(DateTime.UtcNow.Date))
@@ -1434,13 +1436,13 @@ public sealed class PaymentService : IPaymentService
         var currency = CleanRequired(value, "Currency code")
             .ToUpperInvariant();
 
-        if (currency.Length != 3)
+        if (currency != "ETB")
         {
             throw new PaymentManagementException(
-                "Currency code must contain exactly 3 characters.", ManagementErrorType.Validation);
+                "Only ETB is supported. Currency code must be ETB.", ManagementErrorType.Validation);
         }
 
-        return currency;
+        return "ETB";
     }
 
     private static bool IsSuperAdmin(User actor)

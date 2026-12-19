@@ -1994,9 +1994,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CompanyId");
-
                     b.HasIndex("ConstructionSiteId");
+
+                    b.HasIndex("CompanyId", "AccountCode")
+                        .IsUnique();
 
                     b.ToTable("PettyCashAccounts");
                 });
@@ -5392,6 +5393,14 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("StockItemId", "MovementDateUtc");
+
+                    b.HasIndex("CompanyId", "ReferenceType", "ReferenceNumber")
+                        .IsUnique()
+                        .HasFilter("\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" IN ('StockIssue', 'StockReturn', 'StockAdjustment')");
+
+                    b.HasIndex("CompanyId", "ReferenceType", "MovementType", "ReferenceNumber")
+                        .IsUnique()
+                        .HasFilter("\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" = 'StockTransfer'");
 
                     b.ToTable("StockMovements", (string)null);
                 });

@@ -419,13 +419,9 @@ services.AddScoped<IBudgetAlertService, BudgetAlertService>();
                         var userClaim = context.Principal?.FindFirst(
                             ClaimTypes.NameIdentifier);
 
-                        // Allow legacy access tokens without a session claim
-                        // to expire naturally during the transition.
-                        if (sessionClaim is null)
-                            return;
-
-                        if (!Guid.TryParse(sessionClaim.Value, out var sessionId) ||
+                        if (sessionClaim is null ||
                             userClaim is null ||
+                            !Guid.TryParse(sessionClaim.Value, out var sessionId) ||
                             !Guid.TryParse(userClaim.Value, out var userId))
                         {
                             context.Fail("Invalid authentication session.");
@@ -442,19 +438,26 @@ services.AddScoped<IBudgetAlertService, BudgetAlertService>();
                             var isSessionActive = await dbContext.RefreshTokens
                                 .AsNoTracking()
                                 .AnyAsync(x =>
+                                    !x.IsDeleted &&
                                     x.SessionId == sessionId &&
                                     x.UserId == userId &&
                                     x.RevokedAtUtc == null &&
                                     x.ExpiresAtUtc > utcNow &&
+                                    x.User != null &&
+                                    !x.User.IsDeleted &&
                                     x.User.IsActive,
                                     context.HttpContext.RequestAborted);
 
                             if (!isSessionActive)
-                                context.Fail("Authentication session is no longer active.");
+                            {
+                                context.Fail(
+                                    "Authentication session is no longer active.");
+                            }
                         }
                         catch
                         {
-                            context.Fail("Unable to validate authentication session.");
+                            context.Fail(
+                                "Unable to validate authentication session.");
                         }
                     }
                 };

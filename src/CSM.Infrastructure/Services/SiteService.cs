@@ -616,25 +616,8 @@ private void EnsureCanModify(
     User actor,
     ConstructionSite site)
 {
-    if (IsSuperAdmin(actor))
-    {
-        return;
-    }
-
-    EnsureSiteRole(actor);
-
-    if (!actor.CompanyId.HasValue ||
-        actor.CompanyId.Value != site.CompanyId)
-    {
-        throw new SiteManagementException(
-            "You cannot modify a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
-
-    if (HasRole(actor, AppRoles.CompanyAdmin))
-    {
-        return;
-    }
-
+    // Apply the same company and active-site-assignment checks used by
+    // site reads. Company Admins are not exempt from assigned-site limits.
     EnsureSiteAccess(actor, site);
 }
 

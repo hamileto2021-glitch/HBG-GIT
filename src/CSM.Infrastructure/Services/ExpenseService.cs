@@ -841,10 +841,10 @@ public sealed class ExpenseService : IExpenseService
                 "Tax amount cannot be negative.");
         }
 
-        if (exchangeRate <= 0)
+        if (exchangeRate != 1m)
         {
             throw new ExpenseManagementException(
-                "Exchange rate must be greater than zero.");
+                "ETB is the only supported currency. Exchange rate must be 1.");
         }
     }
 
@@ -877,13 +877,13 @@ public sealed class ExpenseService : IExpenseService
             "Currency code")
             .ToUpperInvariant();
 
-        if (currency.Length != 3)
+        if (currency != "ETB")
         {
             throw new ExpenseManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Only ETB is supported. Currency code must be ETB.");
         }
 
-        return currency;
+        return "ETB";
     }
 
     private static bool IsSuperAdmin(

@@ -48,7 +48,10 @@ public sealed class PermissionEvaluator : IPermissionEvaluator
     {
         var rolePermissions = await _db.UserRoles
             .AsNoTracking()
-            .Where(userRole => userRole.UserId == userId)
+            .Where(userRole =>
+                userRole.UserId == userId &&
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted)
             .Select(userRole => new
             {
                 RoleName = userRole.Role.Name,

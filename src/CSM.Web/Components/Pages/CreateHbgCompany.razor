@@ -66,11 +66,7 @@
 
                     <div class="col-md-6">
                         <label class="form-label">Base Currency Code *</label>
-                        <InputText class="form-control text-uppercase"
-                                   @bind-Value="_model.BaseCurrencyCode"
-                                   maxlength="3"
-                                   placeholder="ETB" />
-                        <ValidationMessage For="@(() => _model.BaseCurrencyCode)" />
+                        <input class="form-control" value="ETB" readonly />
                     </div>
                 </div>
             </div>
@@ -162,6 +158,7 @@
 
         try
         {
+            _model.BaseCurrencyCode = "ETB";
             var request = new CreateCompanyApiRequest(
                 _model.Code.Trim().ToUpperInvariant(),
                 _model.Name.Trim(),

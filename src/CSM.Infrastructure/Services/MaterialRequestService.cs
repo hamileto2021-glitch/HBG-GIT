@@ -222,13 +222,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             request.Lines,
             cancellationToken);
 
-        await ValidateAvailableStockAsync(
-            site.CompanyId,
-            site.Id,
-            request.Lines,
-            cancellationToken);
-
-        var record = new MaterialRequest
+var record = new MaterialRequest
         {
             CompanyId = site.CompanyId,
             ConstructionSiteId = site.Id,
@@ -431,13 +425,7 @@ public sealed class MaterialRequestService : IMaterialRequestService
             request.Lines,
             cancellationToken);
 
-        await ValidateAvailableStockAsync(
-            record.CompanyId,
-            site.Id,
-            request.Lines,
-            cancellationToken);
-
-        var strategy =
+var strategy =
             _dbContext.Database.CreateExecutionStrategy();
 
         await strategy.ExecuteAsync(
@@ -998,49 +986,6 @@ public sealed class MaterialRequestService : IMaterialRequestService
         {
             throw new MaterialRequestManagementException(
                 "The selected project does not belong to the selected construction site and company.");
-        }
-    }
-
-    private async Task ValidateAvailableStockAsync(
-        Guid companyId,
-        Guid constructionSiteId,
-        IReadOnlyCollection<MaterialRequestLineInput> lines,
-        CancellationToken cancellationToken)
-    {
-        var materialIds = lines.Select(x => x.MaterialId).Distinct().ToList();
-
-        var stockItems = await _dbContext.StockItems
-            .AsNoTracking()
-            .Where(x =>
-                x.CompanyId == companyId &&
-                x.ConstructionSiteId == constructionSiteId &&
-                materialIds.Contains(x.MaterialId))
-            .Select(x => new
-            {
-                x.MaterialId,
-                x.QuantityOnHand,
-                x.QuantityReserved,
-                MaterialName = x.Material.Name
-            })
-            .ToListAsync(cancellationToken);
-
-        foreach (var line in lines)
-        {
-            var stock = stockItems.FirstOrDefault(
-                x => x.MaterialId == line.MaterialId);
-
-            var availableQuantity = stock is null
-                ? 0m
-                : stock.QuantityOnHand - stock.QuantityReserved;
-
-            if (line.RequestedQuantity > availableQuantity)
-            {
-                var materialName = stock?.MaterialName ?? line.MaterialId.ToString();
-
-                throw new MaterialRequestManagementException(
-                    $"Requested quantity for {materialName} exceeds available stock. " +
-                    $"Available: {availableQuantity}.");
-            }
         }
     }
 

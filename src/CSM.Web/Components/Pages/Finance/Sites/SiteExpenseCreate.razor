@@ -146,18 +146,12 @@
 
                     <div class="col-md-4">
                         <label class="form-label">Currency</label>
-                        <input class="form-control"
-                               maxlength="3"
-                               @bind="_currencyCode" />
+                        <input class="form-control" value="ETB" readonly />
                     </div>
 
                     <div class="col-md-6">
                         <label class="form-label">Exchange Rate</label>
-                        <input type="number"
-                               step="0.000001"
-                               min="0.000001"
-                               class="form-control"
-                               @bind="_exchangeRate" />
+                        <input class="form-control" value="1" readonly />
                     </div>
 
                     <div class="col-md-6">
@@ -282,6 +276,8 @@
             return;
 
         _error = null;
+        _currencyCode = "ETB";
+        _exchangeRate = 1m;
 
         if (!_costCodeId.HasValue)
         {
@@ -307,18 +303,6 @@
             return;
         }
 
-        if (_exchangeRate <= 0)
-        {
-            _error = "Exchange rate must be greater than zero.";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(_currencyCode) ||
-            _currencyCode.Trim().Length != 3)
-        {
-            _error = "Currency code must contain exactly 3 characters.";
-            return;
-        }
 
         _saving = true;
 

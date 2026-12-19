@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockTransfers;
 using CSM.Application.Inventory.StockTransfers.Dtos;
@@ -181,7 +182,8 @@ public sealed partial class StockTransferService
                 await using var transaction =
                     await _dbContext.Database
                         .BeginTransactionAsync(
-                            cancellationToken);
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
                 try
                 {

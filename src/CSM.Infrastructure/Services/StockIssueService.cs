@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockIssues;
 using CSM.Application.Inventory.StockIssues.Dtos;
@@ -245,7 +246,8 @@ public sealed class StockIssueService : IStockIssueService
                 await using var transaction =
                     await _dbContext.Database
                         .BeginTransactionAsync(
-                            cancellationToken);
+                                IsolationLevel.Serializable,
+                                cancellationToken);
 
                 try
                 {

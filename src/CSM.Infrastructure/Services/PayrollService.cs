@@ -398,6 +398,12 @@ public sealed class PayrollService : IPayrollService
                "Payroll can only be created for an active employee.");
        }
 
+       if (!string.Equals(employee.CurrencyCode, "ETB", StringComparison.OrdinalIgnoreCase))
+       {
+           throw new PayrollManagementException(
+               "Payroll can only be created for employees paid in ETB. Correct the employee currency before generating payroll.");
+       }
+
        var duplicateExists = await _dbContext.PayrollRecords.AnyAsync(
            x =>
                x.EmployeeId == request.EmployeeId &&

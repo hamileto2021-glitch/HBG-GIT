@@ -242,7 +242,9 @@ if (!app.Environment.IsDevelopment() &&
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments(
-            "/uploads/daily-progress"))
+            "/uploads/daily-progress") ||
+        context.Request.Path.StartsWithSegments(
+            "/uploads/documents"))
     {
         context.Response.StatusCode = StatusCodes.Status404NotFound;
         return;
@@ -320,7 +322,28 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
+app.MapGet("/health", async (
+    ApplicationDbContext dbContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var canConnect = await dbContext.Database
+            .CanConnectAsync(cancellationToken);
+
+        return canConnect
+            ? Results.Ok(new { status = "healthy", database = "connected" })
+            : Results.Json(
+                new { status = "unhealthy", database = "unavailable" },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch
+    {
+        return Results.Json(
+            new { status = "unhealthy", database = "unavailable" },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+});
 
 if (app.Configuration.GetValue<bool>(
         "Database:ApplyMigrationsOnStartup"))

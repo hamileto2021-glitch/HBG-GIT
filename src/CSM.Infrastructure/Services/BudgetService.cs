@@ -265,10 +265,10 @@ public sealed class BudgetService : IBudgetService
             request.EffectiveFrom,
             request.EffectiveTo);
 
-        if (currencyCode.Length != 3)
+        if (currencyCode != "ETB")
         {
             throw new BudgetManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Only ETB is supported. Currency code must be ETB.");
         }
 
         if (request.ConstructionSiteId.HasValue)
@@ -370,10 +370,10 @@ public sealed class BudgetService : IBudgetService
             request.EffectiveFrom,
             request.EffectiveTo);
 
-        if (currencyCode.Length != 3)
+        if (currencyCode != "ETB")
         {
             throw new BudgetManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Only ETB is supported. Currency code must be ETB.");
         }
 
         budget.Name = name;

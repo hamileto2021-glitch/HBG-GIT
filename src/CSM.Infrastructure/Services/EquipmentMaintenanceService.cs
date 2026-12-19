@@ -532,11 +532,10 @@ public sealed class EquipmentMaintenanceService :
     private static void ValidateCurrency(
         string? value)
     {
-        if (string.IsNullOrWhiteSpace(value) ||
-            value.Trim().Length != 3)
+        if (!string.Equals(value?.Trim(), "ETB", StringComparison.OrdinalIgnoreCase))
         {
             throw new EquipmentMaintenanceManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Only ETB is supported for equipment maintenance costs.");
         }
     }
 

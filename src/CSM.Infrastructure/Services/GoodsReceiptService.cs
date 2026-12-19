@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Notifications;
 using CSM.Application.Procurement.GoodsReceipts;
@@ -185,6 +186,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             {
                 await using var transaction =
                     await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
                         cancellationToken);
 
                 try

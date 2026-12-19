@@ -198,11 +198,7 @@ else
                                 Currency <span class="text-danger">*</span>
                             </label>
 
-                            <InputText @bind-Value="_model.CurrencyCode"
-                                       class="form-control"
-                                       maxlength="3" />
-
-                            <ValidationMessage For="@(() => _model.CurrencyCode)" />
+                            <input class="form-control" value="@_model.CurrencyCode" readonly />
                         </div>
 
                         <!-- Exchange Rate -->
@@ -211,10 +207,7 @@ else
                                 Exchange Rate <span class="text-danger">*</span>
                             </label>
 
-                            <InputNumber @bind-Value="_model.ExchangeRate"
-                                         class="form-control" />
-
-                            <ValidationMessage For="@(() => _model.ExchangeRate)" />
+                            <input class="form-control" value="@_model.ExchangeRate" readonly />
                         </div>
 
                         <!-- Reference -->
@@ -397,18 +390,6 @@ try
             return;
         }
 
-        if (_model.ExchangeRate <= 0)
-        {
-            _error = "Exchange Rate must be greater than zero.";
-            return;
-        }
-
-        if (string.IsNullOrWhiteSpace(_model.CurrencyCode) ||
-            _model.CurrencyCode.Trim().Length != 3)
-        {
-            _error = "Currency must contain exactly 3 characters.";
-            return;
-        }
 
         _saving = true;
 

@@ -179,15 +179,4 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 
-app.MapGet("/_diagnostics/endpoints", (IEnumerable<EndpointDataSource> sources) =>
-{
-    return sources.SelectMany(source => source.Endpoints)
-        .Select(endpoint => new
-        {
-            endpoint.DisplayName,
-            Metadata = endpoint.Metadata.Select(metadata =>
-                metadata.GetType().FullName).ToArray()
-        });
-});
-
 app.Run();

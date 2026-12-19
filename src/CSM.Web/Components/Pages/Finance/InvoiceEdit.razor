@@ -151,19 +151,13 @@ else
                         <div class="col-md-6">
                             <label class="form-label">Currency</label>
 
-                            <InputSelect class="form-select"
-                                         @bind-Value="_invoice.CurrencyCode">
-                                <option value="ETB">ETB</option>
-                                <option value="USD">USD</option>
-                            </InputSelect>
+                            <input class="form-control" value="@_invoice.CurrencyCode" readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Exchange Rate</label>
 
-                            <InputNumber TValue="decimal"
-                                         class="form-control"
-                                         @bind-Value="_invoice.ExchangeRate" />
+                            <input class="form-control" value="@_invoice.ExchangeRate" readonly />
                         </div>
 
                         <div class="col-md-6">
@@ -354,8 +348,6 @@ else
                     _invoice.ProjectId = null;
             }
 
-            if (_invoice.ExchangeRate <= 0)
-                _invoice.ExchangeRate = 1;
 
             if (_invoice.Type == 2 && _invoice.VendorId == null)
             {

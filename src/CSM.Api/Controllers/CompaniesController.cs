@@ -6,12 +6,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using CSM.Application.CompanySettings;
 using CSM.Application.CompanySettings.Dtos;
+using CSM.Domain.Constants;
+using System.Security.Claims;
 
 namespace CSM.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
 [Authorize(Policy = AppPolicies.CompanyManagement)]
+[Authorize(Roles = AppRoles.SuperAdmin)]
 public sealed class CompaniesController : ControllerBase
 {
     private readonly ICompanyService _companyService;
@@ -32,6 +35,7 @@ public sealed class CompaniesController : ControllerBase
         {
             var companies =
                 await _companyService.GetAllAsync(
+                    GetCurrentUserId(),
                     cancellationToken);
 
             return Ok(companies);
@@ -61,6 +65,7 @@ public sealed class CompaniesController : ControllerBase
         {
             var company =
                 await _companyService.GetByIdAsync(
+                    GetCurrentUserId(),
                     companyId,
                     cancellationToken);
 
@@ -81,6 +86,7 @@ public sealed class CompaniesController : ControllerBase
         {
             var company =
                 await _companyService.CreateAsync(
+                    GetCurrentUserId(),
                     request,
                     cancellationToken);
 
@@ -105,6 +111,7 @@ public sealed class CompaniesController : ControllerBase
         {
             var company =
                 await _companyService.UpdateAsync(
+                    GetCurrentUserId(),
                     companyId,
                     request,
                     cancellationToken);
@@ -125,6 +132,7 @@ public sealed class CompaniesController : ControllerBase
         try
         {
             await _companyService.SetActiveStatusAsync(
+                GetCurrentUserId(),
                 companyId,
                 true,
                 cancellationToken);
@@ -145,6 +153,7 @@ public sealed class CompaniesController : ControllerBase
         try
         {
             await _companyService.SetActiveStatusAsync(
+                GetCurrentUserId(),
                 companyId,
                 false,
                 cancellationToken);
@@ -156,4 +165,19 @@ public sealed class CompaniesController : ControllerBase
             return ManagementExceptionHttp.ToActionResult(this, ex);
         }
     }
+
+    private Guid GetCurrentUserId()
+    {
+        var value = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        if (!Guid.TryParse(value, out var userId))
+        {
+            throw new CompanyManagementException(
+                "Invalid authenticated user.",
+                ManagementErrorType.Forbidden);
+        }
+
+        return userId;
+    }
+
 }

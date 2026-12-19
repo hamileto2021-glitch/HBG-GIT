@@ -336,9 +336,9 @@ public sealed class EquipmentRentalCostService
             throw new EquipmentManagementException(
                 "A valid rental rate unit is required.");
 
-        if (string.IsNullOrWhiteSpace(currency) || currency.Trim().Length != 3)
+        if (!string.Equals(currency?.Trim(), "ETB", StringComparison.OrdinalIgnoreCase))
             throw new EquipmentManagementException(
-                "Currency code must contain exactly three characters.");
+                "Only ETB is supported for equipment rental costs.");
     }
 
     private static DateTime NormalizeUtc(DateTime value) =>

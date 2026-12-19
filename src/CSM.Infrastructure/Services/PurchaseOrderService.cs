@@ -1047,17 +1047,16 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
                 "Expected delivery date cannot be before the order date.");
         }
 
-        if (string.IsNullOrWhiteSpace(currencyCode) ||
-            currencyCode.Trim().Length != 3)
+        if (!string.Equals(currencyCode?.Trim(), "ETB", StringComparison.OrdinalIgnoreCase))
         {
             throw new PurchaseOrderManagementException(
-                "Currency code must contain exactly 3 characters.");
+                "Only ETB is supported. Currency code must be ETB.");
         }
 
-        if (exchangeRate <= 0m)
+        if (exchangeRate != 1m)
         {
             throw new PurchaseOrderManagementException(
-                "Exchange rate must be greater than zero.");
+                "ETB is the only supported currency. Exchange rate must be 1.");
         }
 
         if (discountAmount < 0m)

@@ -1,6 +1,8 @@
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Companies;
 using CSM.Application.Companies.Dtos;
+using CSM.Domain.Constants;
+using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Organization;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -17,8 +19,11 @@ public sealed class CompanyService : ICompanyService
     }
 
     public async Task<IReadOnlyCollection<CompanyResponse>> GetAllAsync(
+        Guid currentUserId,
         CancellationToken cancellationToken = default)
     {
+        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
+
         var companies = await _dbContext.Companies
             .AsNoTracking()
             .OrderBy(x => x.Name)
@@ -30,9 +35,12 @@ public sealed class CompanyService : ICompanyService
     }
 
     public async Task<CompanyResponse> GetByIdAsync(
+        Guid currentUserId,
         Guid companyId,
         CancellationToken cancellationToken = default)
     {
+        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
+
         var company = await GetCompanyAsync(
             companyId,
             cancellationToken);
@@ -41,9 +49,12 @@ public sealed class CompanyService : ICompanyService
     }
 
     public async Task<CompanyResponse> CreateAsync(
+        Guid currentUserId,
         CreateCompanyRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
+
         Validate(
             request.Code,
             request.Name,
@@ -96,10 +107,13 @@ public sealed class CompanyService : ICompanyService
     }
 
     public async Task<CompanyResponse> UpdateAsync(
+        Guid currentUserId,
         Guid companyId,
         UpdateCompanyRequest request,
         CancellationToken cancellationToken = default)
     {
+        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
+
         Validate(
             "UNCHANGED",
             request.Name,
@@ -133,10 +147,13 @@ public sealed class CompanyService : ICompanyService
     }
 
     public async Task SetActiveStatusAsync(
+        Guid currentUserId,
         Guid companyId,
         bool isActive,
         CancellationToken cancellationToken = default)
     {
+        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
+
         var company = await GetCompanyAsync(
             companyId,
             cancellationToken);
@@ -145,6 +162,38 @@ public sealed class CompanyService : ICompanyService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+    }
+
+    private async Task EnsureSuperAdminAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var actor = await _dbContext.Users
+            .IgnoreQueryFilters()
+            .Include(user => user.UserRoles.Where(userRole =>
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted))
+                .ThenInclude(userRole => userRole.Role)
+            .SingleOrDefaultAsync(
+                user => user.Id == currentUserId &&
+                        user.IsActive &&
+                        !user.IsDeleted,
+                cancellationToken);
+
+        var isSuperAdmin = actor?.UserRoles.Any(userRole =>
+            !userRole.IsDeleted &&
+            !userRole.Role.IsDeleted &&
+            string.Equals(
+                userRole.Role.Name,
+                AppRoles.SuperAdmin,
+                StringComparison.OrdinalIgnoreCase)) == true;
+
+        if (!isSuperAdmin)
+        {
+            throw new CompanyManagementException(
+                "Only Super Admins can manage the global company directory.",
+                ManagementErrorType.Forbidden);
+        }
     }
 
     private async Task<Company> GetCompanyAsync(
@@ -182,10 +231,10 @@ public sealed class CompanyService : ICompanyService
                 "Base currency code is required.");
         }
 
-        if (currencyCode.Trim().Length != 3)
+        if (!string.Equals(currencyCode.Trim(), "ETB", StringComparison.OrdinalIgnoreCase))
         {
             throw new CompanyManagementException(
-                "Base currency code must contain exactly 3 characters.");
+                "Only ETB is supported as the company base currency.");
         }
     }
 

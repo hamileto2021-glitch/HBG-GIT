@@ -98,18 +98,13 @@
                         <div class="col-md-6">
                             <label class="form-label">Currency</label>
 
-                            <InputSelect class="form-select"
-                                         @bind-Value="_model.CurrencyCode">
-                                <option value="ETB">ETB</option>
-                                <option value="USD">USD</option>
-                            </InputSelect>
+                            <input class="form-control" value="ETB" readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Exchange Rate</label>
 
-                            <InputNumber class="form-control"
-                                         @bind-Value="_model.ExchangeRate" />
+                            <input class="form-control" value="1" readonly />
                         </div>
 
                         <div class="col-md-4">
@@ -224,6 +219,8 @@
     private async Task Save()
     {
         _errorMessage = null;
+        _model.CurrencyCode = "ETB";
+        _model.ExchangeRate = 1m;
 
         if (_isSuperAdmin &&
             (!_model.CompanyId.HasValue || _model.CompanyId.Value == Guid.Empty))

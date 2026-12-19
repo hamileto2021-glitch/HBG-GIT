@@ -176,6 +176,10 @@ public DbSet<RoleGranularPermission> RoleGranularPermissions { get; set; }
             .HasQueryFilter(x => !x.IsDeleted && !x.Equipment.IsDeleted);
 
         modelBuilder.Entity<PettyCashAccount>()
+            .HasIndex(x => new { x.CompanyId, x.AccountCode })
+            .IsUnique();
+
+        modelBuilder.Entity<PettyCashAccount>()
             .HasQueryFilter(x => !x.IsDeleted && !x.Company.IsDeleted);
         modelBuilder.Entity<PettyCashTransaction>()
             .HasQueryFilter(x =>
