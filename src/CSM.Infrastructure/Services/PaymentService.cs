@@ -9,6 +9,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -31,17 +32,20 @@ public sealed class PaymentService : IPaymentService
     private readonly IAuditService _auditService;
     private readonly PurchaseOrderPaymentReminderService _purchaseOrderPaymentReminderService;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public PaymentService(
         ApplicationDbContext dbContext,
         PurchaseOrderPaymentReminderService purchaseOrderPaymentReminderService,
         DocumentNumberGenerator numberGenerator,
-        IAuditService auditService)
+        IAuditService auditService,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _auditService = auditService;
         _purchaseOrderPaymentReminderService = purchaseOrderPaymentReminderService;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     // ------------------------------------------------------------------
@@ -54,7 +58,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         IQueryable<Payment> query = _dbContext.Payments
             .AsNoTracking()
@@ -107,7 +111,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
@@ -129,7 +133,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         // Same rule as EnsureSiteAccess: site managers cannot see
         // company-level payments.
@@ -177,7 +181,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsureCanManageAsync(actor, cancellationToken);
 
         Guid companyId;
         if (IsSuperAdmin(actor))
@@ -310,7 +314,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsureCanManageAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
@@ -379,7 +383,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsureCanManageAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
@@ -468,7 +472,7 @@ public sealed class PaymentService : IPaymentService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsureCanManageAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
 
@@ -848,31 +852,38 @@ public sealed class PaymentService : IPaymentService
                 "Authenticated user was not found.", ManagementErrorType.NotFound);
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        User actor,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+            actor.Id,
+            GranularPermission.Finance_Payment_View.ToString(),
+            cancellationToken))
         {
             return;
         }
 
         throw new PaymentManagementException(
-            "You are not authorized to view payments.", ManagementErrorType.Forbidden);
+            "You are not authorized to view payments.",
+            ManagementErrorType.Forbidden);
     }
 
-    private static void EnsureCanModify(User actor)
+    private async Task EnsureCanManageAsync(
+        User actor,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (await _permissionEvaluator.HasPermissionAsync(
+            actor.Id,
+            GranularPermission.Finance_Payment_Manage.ToString(),
+            cancellationToken))
         {
             return;
         }
 
         throw new PaymentManagementException(
-            "You are not authorized to manage payments.", ManagementErrorType.Forbidden);
+            "You are not authorized to manage payments.",
+            ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCompanyAccess(

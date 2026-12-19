@@ -9,6 +9,7 @@ using CSM.Domain.Entities.Finance;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -20,19 +21,22 @@ public sealed class ExpenseService : IExpenseService
     private readonly INotificationPublisher _notifications;
     private readonly IBudgetAlertService _budgetAlerts;
     private readonly DocumentNumberGenerator _numberGenerator;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
     public ExpenseService(
         ApplicationDbContext dbContext,
         IAuditService auditService,
         INotificationPublisher notifications,
         IBudgetAlertService budgetAlerts,
-        DocumentNumberGenerator numberGenerator)
+        DocumentNumberGenerator numberGenerator,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
         _auditService = auditService;
         _notifications = notifications;
         _budgetAlerts = budgetAlerts;
         _numberGenerator = numberGenerator;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<IReadOnlyCollection<ExpenseResponse>> GetAllAsync(
@@ -43,7 +47,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         await EnsureSiteAccess(
             actor,
@@ -83,7 +87,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         await EnsureSiteAccess(
             actor,
@@ -127,7 +131,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(actor, cancellationToken);
 
         var expense = await GetExpenseAsync(
             expenseId,
@@ -161,7 +165,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanSubmit(actor);
+        await EnsureCanSubmitAsync(actor, cancellationToken);
 
         Guid companyId;
 
@@ -313,7 +317,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanSubmit(actor);
+        await EnsureCanSubmitAsync(actor, cancellationToken);
 
         var expense = await GetExpenseAsync(
             expenseId,
@@ -411,7 +415,7 @@ public sealed class ExpenseService : IExpenseService
             currentUserId,
             cancellationToken);
 
-        EnsureCanModify(actor);
+        await EnsureCanChangeStatusAsync(actor, request.Status, cancellationToken);
 
         var expense = await GetExpenseAsync(
             expenseId,
@@ -531,12 +535,14 @@ public sealed class ExpenseService : IExpenseService
                 "Authenticated user was not found.", ManagementErrorType.NotFound);
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        User actor,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager))
+        if (await _permissionEvaluator.HasPermissionAsync(
+            actor.Id,
+            GranularPermission.Finance_Expense_View.ToString(),
+            cancellationToken))
         {
             return;
         }
@@ -545,24 +551,45 @@ public sealed class ExpenseService : IExpenseService
             "You are not authorized to view expenses.", ManagementErrorType.Forbidden);
     }
 
-    private static void EnsureCanModify(User actor)
+    private async Task EnsureCanChangeStatusAsync(
+        User actor,
+        ExpenseStatus status,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant))
+        var submitterAction =
+            status is ExpenseStatus.Submitted or ExpenseStatus.Cancelled;
+
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            actor.Id,
+            GranularPermission.Finance_Expense_Approve.ToString(),
+            cancellationToken);
+
+        if (!allowed && submitterAction)
+        {
+            allowed = await _permissionEvaluator.HasPermissionAsync(
+                actor.Id,
+                GranularPermission.Finance_Expense_Submit.ToString(),
+                cancellationToken);
+        }
+
+        if (allowed)
         {
             return;
         }
 
         throw new ExpenseManagementException(
-            "You are not authorized to manage expenses.", ManagementErrorType.Forbidden);
+            "You are not authorized to change this expense status.",
+            ManagementErrorType.Forbidden);
     }
 
-    private static void EnsureCanSubmit(User actor)
+    private async Task EnsureCanSubmitAsync(
+        User actor,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (await _permissionEvaluator.HasPermissionAsync(
+            actor.Id,
+            GranularPermission.Finance_Expense_Submit.ToString(),
+            cancellationToken))
         {
             return;
         }
