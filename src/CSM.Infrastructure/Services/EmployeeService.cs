@@ -371,6 +371,74 @@ if (siteId.HasValue)
                 "A terminated employee cannot be modified.");
         }
 
+
+        if (request.EmployeeScope != EmployeeScope.Company &&
+            request.EmployeeScope != EmployeeScope.Site)
+        {
+            throw new EmployeeManagementException(
+                "Employee scope is invalid.");
+        }
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        if (request.EmployeeScope == EmployeeScope.Company)
+        {
+            if (request.SiteId.HasValue)
+                throw new EmployeeManagementException(
+                    "A company-scope employee cannot have a site specified.");
+
+            if (employee.EmployeeScope == EmployeeScope.Site)
+            {
+                var hasActiveOrFutureAssignment =
+                    await _dbContext.SiteAssignments.AnyAsync(
+                        x => x.EmployeeId == employee.Id &&
+                             x.CompanyId == employee.CompanyId &&
+                             (x.EndDate == null || x.EndDate >= today),
+                        cancellationToken);
+
+                if (hasActiveOrFutureAssignment)
+                    throw new EmployeeManagementException(
+                        "An employee with active or future site assignments cannot be moved to company scope.");
+            }
+        }
+        else if (employee.EmployeeScope == EmployeeScope.Company)
+        {
+            if (!request.SiteId.HasValue || request.SiteId.Value == Guid.Empty)
+                throw new EmployeeManagementException(
+                    "A construction site is required when moving an employee to site scope.");
+
+            await EnsureCanAccessSiteAsync(
+                actor, request.SiteId.Value, employee.CompanyId, cancellationToken);
+
+            var hasActiveOrFutureAssignment =
+                await _dbContext.SiteAssignments.AnyAsync(
+                    x => x.EmployeeId == employee.Id &&
+                         x.CompanyId == employee.CompanyId &&
+                         (x.EndDate == null || x.EndDate >= today),
+                    cancellationToken);
+
+            if (hasActiveOrFutureAssignment)
+                throw new EmployeeManagementException(
+                    "An employee with existing active or future site assignments cannot be moved to site scope.");
+
+            _dbContext.SiteAssignments.Add(new SiteAssignment
+            {
+                CompanyId = employee.CompanyId,
+                EmployeeId = employee.Id,
+                ConstructionSiteId = request.SiteId.Value,
+                StartDate = request.HireDate > today ? request.HireDate : today,
+                EndDate = null,
+                IsPrimaryAssignment = true,
+                RoleAtSite = Clean(request.JobTitle),
+                Remarks = "Created with employee scope change"
+            });
+        }
+        else if (request.SiteId.HasValue)
+        {
+            throw new EmployeeManagementException(
+                "Site assignments for existing site-scope employees must be changed through Site Assignments.");
+        }
+
         var firstName = CleanRequired(
             request.FirstName,
             "First name");
@@ -413,12 +481,6 @@ if (siteId.HasValue)
         employee.EmployeeScope =
             request.EmployeeScope;
 
-        if (request.EmployeeScope == EmployeeScope.Company &&
-            (await GetAuthorizedSiteIdsAsync(actor, cancellationToken)).Count > 0)
-        {
-            throw new EmployeeManagementException(
-                "Users with active site assignments cannot move an employee to company scope.");
-        }
         employee.WageType =
             request.WageType;
         employee.BaseWage =

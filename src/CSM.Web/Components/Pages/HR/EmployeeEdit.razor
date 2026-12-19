@@ -2,9 +2,11 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.HRM
+@using CSM.Web.Models.Sites
 @using CSM.Web.Services
 
 @inject IEmployeeService EmployeeService
+@inject IProjectService ProjectService
 @inject NavigationManager Navigation
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 
@@ -155,6 +157,20 @@
                             </InputSelect>
                         </div>
 
+                        @if (_originalEmployeeScope == "Company" && _model.EmployeeScope == "Site")
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label">Construction Site *</label>
+                                <InputSelect class="form-select" @bind-Value="_model.SiteId">
+                                    <option value="">Select construction site</option>
+                                    @foreach (var site in _sites)
+                                    {
+                                        <option value="@site.Id">@site.SiteCode - @site.Name</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        }
+
                         <div class="col-md-4">
                             <label class="form-label">Wage Type *</label>
                             <InputSelect class="form-select"
@@ -263,6 +279,8 @@
 
     private string _employeeNumber = string.Empty;
     private string _currentStatus = string.Empty;
+    private List<SiteResponse> _sites = [];
+    private string _originalEmployeeScope = string.Empty;
 
     private bool _loading = true;
     private bool _saving;
@@ -311,6 +329,14 @@
 
             _model.EmployeeType = employee.EmployeeType;
             _model.EmployeeScope = employee.EmployeeScope;
+            _originalEmployeeScope = employee.EmployeeScope;
+            _model.SiteId = null;
+            if (_originalEmployeeScope == "Company")
+            {
+                _sites = (await ProjectService.GetSitesAsync())
+                    .Where(x => x.CompanyId == employee.CompanyId && x.IsActive)
+                    .ToList();
+            }
             _model.WageType = employee.WageType;
 
             _model.BaseWage = employee.BaseWage;

@@ -9,7 +9,7 @@ namespace CSM.Api.Controllers;
 
 [ApiController]
 [Route("api/payroll/calculations")]
-[Authorize(Policy = AppPolicies.HRManagement)]
+[Authorize]
 public sealed class PayrollCalculationsController : ControllerBase
 {
     private readonly IPayrollCalculationService _service;
@@ -21,6 +21,7 @@ public sealed class PayrollCalculationsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<PayrollCalculationResponse>> Calculate(
         CalculatePayrollRequest request,
         CancellationToken cancellationToken)

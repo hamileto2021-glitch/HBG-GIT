@@ -35,7 +35,9 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         IQueryable<Shift> query =
             _dbContext.Shifts.AsNoTracking();
@@ -70,7 +72,9 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         var shift = await GetShiftAsync(
             shiftId,
@@ -295,24 +299,20 @@ public sealed class ShiftService : IShiftService
                 "Shift was not found.");
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Shift_View.ToString(),
+            cancellationToken);
 
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
+        if (!allowed)
         {
-            return;
+            throw new ShiftManagementException(
+                "You are not authorized to access shifts.");
         }
-
-        throw new ShiftManagementException(
-            "You are not authorized to access shifts.");
     }
 
     private async Task EnsureCanSubmitAsync(

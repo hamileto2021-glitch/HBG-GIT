@@ -34,7 +34,9 @@ public sealed class SiteAssignmentService : ISiteAssignmentService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         IQueryable<SiteAssignment> query =
             _dbContext.SiteAssignments
@@ -123,7 +125,9 @@ if (!IsSuperAdmin(actor))
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         var assignment = await GetAssignmentAsync(
             assignmentId,
@@ -430,6 +434,12 @@ if (!IsSuperAdmin(actor))
     private static void EnsureEmployeeCanBeAssigned(
         Employee employee)
     {
+        if (employee.EmployeeScope != EmployeeScope.Site)
+        {
+            throw new SiteAssignmentManagementException(
+                "Only site-scope employees can be assigned to a construction site.");
+        }
+
         if (employee.Status ==
             EmployeeStatus.Terminated)
         {
@@ -464,24 +474,20 @@ if (!IsSuperAdmin(actor))
             : value.Trim();
     }
 
-    private static void EnsureCanRead(User actor)
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_SiteAssignment_View.ToString(),
+            cancellationToken);
 
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
+        if (!allowed)
         {
-            return;
+            throw new SiteAssignmentManagementException(
+                "You are not authorized to access site assignments.");
         }
-
-        throw new SiteAssignmentManagementException(
-            "You are not authorized to access site assignments.");
     }
 
     private async Task EnsureCanManageAsync(

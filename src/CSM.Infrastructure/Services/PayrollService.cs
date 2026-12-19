@@ -1263,6 +1263,12 @@ case WageType.Daily:
 
         if (authorizedSiteIds.Count == 0)
         {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new PayrollManagementException(
+                    "You are not authorized to access company-wide payroll.");
+            }
+
             return;
         }
 

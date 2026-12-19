@@ -156,6 +156,7 @@ public sealed class EmployeeService : IEmployeeService
             request.Department,
             EmployeeType = ParseEmployeeType(request.EmployeeType),
             EmployeeScope = request.EmployeeScope,
+            request.SiteId,
             WageType = ParseWageType(request.WageType),
             request.BaseWage,
             request.CurrencyCode,

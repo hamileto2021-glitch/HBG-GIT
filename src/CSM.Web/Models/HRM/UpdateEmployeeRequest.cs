@@ -19,6 +19,7 @@ public sealed class UpdateEmployeeRequest
 
     public string EmployeeType { get; set; } = string.Empty;
     public string EmployeeScope { get; set; } = "Site";
+    public Guid? SiteId { get; set; }
     public string WageType { get; set; } = string.Empty;
 
     public decimal BaseWage { get; set; }

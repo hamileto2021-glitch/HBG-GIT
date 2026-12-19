@@ -35,49 +35,63 @@ public sealed class TimesheetService : ITimesheetService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         var query = _dbContext.Timesheets
             .AsNoTracking()
             .Include(x => x.Employee)
             .AsQueryable();
 
+        if (HasRole(actor, AppRoles.Employee))
+        {
+            if (!actor.EmployeeId.HasValue)
+            {
+                throw new TimesheetManagementException(
+                    "No employee record is linked to this user.");
+            }
+
+            query = query.Where(
+                x => x.EmployeeId == actor.EmployeeId.Value);
+        }
+
         if (!IsSuperAdmin(actor))
         {
             var companyId = GetActorCompanyId(actor);
 
-            query = query.Where(
-                x => x.CompanyId == companyId);
-        }
+            query = query.Where(x => x.CompanyId == companyId);
 
+            if (HasRole(actor, AppRoles.Employee))
+            {
+                // Employee ownership is enforced by the EmployeeId filter above.
+            }
+            else
+            {
 
+            var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
 
-        var actorRoles = string.Join(
-            ",",
-            actor.UserRoles
-                .Where(x => !x.IsDeleted && !x.Role.IsDeleted)
-                .Select(x => x.Role.Name));
-
-        var authorizedSiteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == currentUserId &&
-                x.IsActive)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        if (authorizedSiteIds.Count > 0)
-        {
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
-            query = query.Where(x =>
-                _dbContext.SiteAssignments.Any(a =>
-                    a.EmployeeId == x.EmployeeId &&
-                    authorizedSiteIds.Contains(a.ConstructionSiteId) &&
-                    a.StartDate <= today &&
-                    (!a.EndDate.HasValue ||
-                     a.EndDate.Value >= today)));
+            if (authorizedSiteIds.Count > 0)
+            {
+                query = query.Where(x =>
+                    x.Employee.EmployeeScope == EmployeeScope.Site &&
+                    _dbContext.SiteAssignments.Any(a =>
+                        a.EmployeeId == x.EmployeeId &&
+                        !a.IsDeleted &&
+                        authorizedSiteIds.Contains(a.ConstructionSiteId) &&
+                        a.StartDate <= x.PeriodEndDate &&
+                        (!a.EndDate.HasValue ||
+                         a.EndDate.Value >= x.PeriodStartDate)));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(_ => false);
+            }
+            }
         }
 
         if (employeeId.HasValue)
@@ -114,7 +128,9 @@ public sealed class TimesheetService : ITimesheetService
             currentUserId,
             cancellationToken);
 
-        EnsureCanRead(actor);
+        await EnsureCanReadAsync(
+            currentUserId,
+            cancellationToken);
 
         var timesheet = await GetTimesheetAsync(
             timesheetId,
@@ -123,6 +139,14 @@ public sealed class TimesheetService : ITimesheetService
         EnsureCompanyAccess(
             actor,
             timesheet.CompanyId);
+
+        await EnsureEmployeeSiteScopeAsync(
+            actor,
+            timesheet.Employee,
+            timesheet.CompanyId,
+            timesheet.PeriodStartDate,
+            timesheet.PeriodEndDate,
+            cancellationToken);
 
         return Map(timesheet);
     }
@@ -136,7 +160,6 @@ public sealed class TimesheetService : ITimesheetService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
         await EnsureCanSubmitAsync(
             currentUserId,
             cancellationToken);
@@ -155,6 +178,14 @@ public sealed class TimesheetService : ITimesheetService
         EnsureCompanyAccess(
             actor,
             employee.CompanyId);
+
+        await EnsureEmployeeSiteScopeAsync(
+            actor,
+            employee,
+            employee.CompanyId,
+            request.PeriodStartDate,
+            request.PeriodEndDate,
+            cancellationToken);
 
         var duplicateExists =
             await _dbContext.Timesheets.AnyAsync(
@@ -249,7 +280,6 @@ public sealed class TimesheetService : ITimesheetService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
         await EnsureCanSubmitAsync(
             currentUserId,
             cancellationToken);
@@ -261,6 +291,14 @@ public sealed class TimesheetService : ITimesheetService
         EnsureCompanyAccess(
             actor,
             timesheet.CompanyId);
+
+        await EnsureEmployeeSiteScopeAsync(
+            actor,
+            timesheet.Employee,
+            timesheet.CompanyId,
+            timesheet.PeriodStartDate,
+            timesheet.PeriodEndDate,
+            cancellationToken);
 
         if (timesheet.Status != TimesheetStatus.Draft &&
             timesheet.Status != TimesheetStatus.Rejected)
@@ -338,6 +376,14 @@ public sealed class TimesheetService : ITimesheetService
             actor,
             timesheet.CompanyId);
 
+        await EnsureEmployeeSiteScopeAsync(
+            actor,
+            timesheet.Employee,
+            timesheet.CompanyId,
+            timesheet.PeriodStartDate,
+            timesheet.PeriodEndDate,
+            cancellationToken);
+
         if (timesheet.Status !=
             TimesheetStatus.Submitted)
         {
@@ -377,7 +423,6 @@ public sealed class TimesheetService : ITimesheetService
             currentUserId,
             cancellationToken);
 
-        EnsureCanManage(actor);
         await EnsureCanSubmitAsync(
             currentUserId,
             cancellationToken);
@@ -389,6 +434,14 @@ public sealed class TimesheetService : ITimesheetService
         EnsureCompanyAccess(
             actor,
             timesheet.CompanyId);
+
+        await EnsureEmployeeSiteScopeAsync(
+            actor,
+            timesheet.Employee,
+            timesheet.CompanyId,
+            timesheet.PeriodStartDate,
+            timesheet.PeriodEndDate,
+            cancellationToken);
 
         if (timesheet.Status ==
             TimesheetStatus.Cancelled)
@@ -419,7 +472,6 @@ public sealed class TimesheetService : ITimesheetService
         CancellationToken cancellationToken = default)
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
-        EnsureCanManage(actor);
 
         var start = new DateOnly(request.Year, request.Month, 1);
         var end = start.AddMonths(1).AddDays(-1);
@@ -528,21 +580,75 @@ public sealed class TimesheetService : ITimesheetService
         }
     }
 
-    private static void EnsureCanRead(
-        User actor)
+    private async Task EnsureEmployeeSiteScopeAsync(
+        User actor,
+        Employee employee,
+        Guid companyId,
+        DateOnly periodStart,
+        DateOnly periodEnd,
+        CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
+        if (IsSuperAdmin(actor))
         {
             return;
         }
 
-        throw new TimesheetManagementException(
-            "You are not authorized to access timesheets.");
+        if (HasRole(actor, AppRoles.Employee))
+        {
+            EnsureEmployeeAccess(actor, employee.Id);
+            return;
+        }
+
+        var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
+
+        if (authorizedSiteIds.Count == 0)
+        {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new TimesheetManagementException(
+                    "You are not authorized to access this employee's timesheet.");
+            }
+
+            return;
+        }
+
+        var hasMatchingAssignment =
+            employee.EmployeeScope == EmployeeScope.Site &&
+            await _dbContext.SiteAssignments.AnyAsync(
+                a =>
+                    a.EmployeeId == employee.Id &&
+                    !a.IsDeleted &&
+                    authorizedSiteIds.Contains(a.ConstructionSiteId) &&
+                    a.StartDate <= periodEnd &&
+                    (!a.EndDate.HasValue ||
+                     a.EndDate.Value >= periodStart),
+                cancellationToken);
+
+        if (!hasMatchingAssignment)
+        {
+            throw new TimesheetManagementException(
+                "You are not assigned to this employee's site scope.");
+        }
+    }
+
+    private async Task EnsureCanReadAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        var allowed = await _permissionEvaluator.HasPermissionAsync(
+            currentUserId,
+            GranularPermission.HRM_Timesheet_View.ToString(),
+            cancellationToken);
+
+        if (!allowed)
+        {
+            throw new TimesheetManagementException(
+                "You are not authorized to access timesheets.");
+        }
     }
 
     private async Task EnsureCanSubmitAsync(
@@ -559,36 +665,6 @@ public sealed class TimesheetService : ITimesheetService
             throw new TimesheetManagementException(
                 "You are not authorized to submit or manage timesheets.");
         }
-    }
-
-    private static void EnsureCanManage(
-        User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
-        {
-            return;
-        }
-
-        throw new TimesheetManagementException(
-            "You are not authorized to manage timesheets.");
-    }
-
-    private static void EnsureCanApprove(
-        User actor)
-    {
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.SiteManager))
-        {
-            return;
-        }
-
-        throw new TimesheetManagementException(
-            "You are not authorized to approve timesheets.");
     }
 
     private static Guid GetActorCompanyId(
@@ -617,6 +693,28 @@ public sealed class TimesheetService : ITimesheetService
         {
             throw new TimesheetManagementException(
                 "You cannot access timesheets outside your company.");
+        }
+    }
+
+    private static void EnsureEmployeeAccess(
+        User actor,
+        Guid employeeId)
+    {
+        if (!HasRole(actor, AppRoles.Employee))
+        {
+            return;
+        }
+
+        if (!actor.EmployeeId.HasValue)
+        {
+            throw new TimesheetManagementException(
+                "No employee record is linked to this user.");
+        }
+
+        if (actor.EmployeeId.Value != employeeId)
+        {
+            throw new TimesheetManagementException(
+                "You are only authorized to access your own timesheets.");
         }
     }
 

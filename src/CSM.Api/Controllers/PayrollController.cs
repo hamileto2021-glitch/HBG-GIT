@@ -101,6 +101,7 @@ public sealed class PayrollController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<PayrollResponse>> Create(
         CreatePayrollRequest request,
         CancellationToken cancellationToken)
@@ -125,6 +126,7 @@ public sealed class PayrollController : ControllerBase
     }
 
     [HttpPut("{payrollRecordId:guid}/calculate")]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<PayrollResponse>> Calculate(
         Guid payrollRecordId,
         CalculatePayrollRequest request,
@@ -220,6 +222,7 @@ public sealed class PayrollController : ControllerBase
     }
 
     [HttpPut("{payrollRecordId:guid}/cancel")]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<PayrollResponse>> Cancel(
         Guid payrollRecordId,
         CancelPayrollRequest request,
@@ -255,6 +258,7 @@ public sealed class PayrollController : ControllerBase
     }
 
     [HttpPost("{payrollRecordId:guid}/adjustments")]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<PayrollResponse>> AddAdjustment(
         Guid payrollRecordId,
         CreatePayrollAdjustmentRequest request,

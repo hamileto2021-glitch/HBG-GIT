@@ -10,7 +10,7 @@ namespace CSM.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Policy = AppPolicies.HRManagement)]
+[Authorize]
 public sealed class SalaryStructuresController : ControllerBase
 {
     private readonly ISalaryStructureService _service;
@@ -22,6 +22,7 @@ public sealed class SalaryStructuresController : ControllerBase
     }
 
     [HttpGet("{employeeId:guid}")]
+    [Authorize(Policy = "HRM.Payroll.View")]
     public async Task<ActionResult<SalaryStructureDto>> Get(
         Guid employeeId,
         CancellationToken cancellationToken)
@@ -38,6 +39,7 @@ public sealed class SalaryStructuresController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "HRM.Payroll.Approve")]
     public async Task<ActionResult<SalaryStructureDto>> CreateOrUpdate(
         UpdateSalaryStructureRequest request,
         CancellationToken cancellationToken)

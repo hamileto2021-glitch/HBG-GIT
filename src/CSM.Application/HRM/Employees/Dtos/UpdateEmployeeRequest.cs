@@ -16,6 +16,7 @@ public sealed record UpdateEmployeeRequest(
     string? Department,
     EmployeeType EmployeeType,
     EmployeeScope EmployeeScope,
+    Guid? SiteId,
     WageType WageType,
     decimal BaseWage,
     string CurrencyCode,

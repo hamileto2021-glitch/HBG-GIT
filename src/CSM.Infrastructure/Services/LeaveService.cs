@@ -73,28 +73,30 @@ public sealed class LeaveService : ILeaveService
             query = query.Where(
                 x => x.EmployeeId == actor.EmployeeId.Value);
         }
-        else
+        else if (!IsSuperAdmin(actor))
         {
-            var authorizedSiteIds = await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .Where(x =>
-                    x.UserId == currentUserId &&
-                    x.IsActive)
-                .Select(x => x.SiteId)
-                .Distinct()
-                .ToListAsync(cancellationToken);
+            var companyId = GetActorCompanyId(actor);
+            var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
 
             if (authorizedSiteIds.Count > 0)
             {
-                var today = DateOnly.FromDateTime(DateTime.UtcNow);
-
                 query = query.Where(x =>
+                    x.Employee.EmployeeScope == EmployeeScope.Site &&
                     _dbContext.SiteAssignments.Any(a =>
                         a.EmployeeId == x.EmployeeId &&
+                        !a.IsDeleted &&
                         authorizedSiteIds.Contains(a.ConstructionSiteId) &&
-                        a.StartDate <= today &&
+                        a.StartDate <= x.EndDate &&
                         (!a.EndDate.HasValue ||
-                         a.EndDate.Value >= today)));
+                         a.EndDate.Value >= x.StartDate)));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(_ => false);
             }
         }
 
@@ -150,6 +152,8 @@ public sealed class LeaveService : ILeaveService
         await EnsureEmployeeSiteScopeAccessAsync(
             actor,
             leaveRequest.EmployeeId,
+            leaveRequest.StartDate,
+            leaveRequest.EndDate,
             cancellationToken);
 
         return Map(leaveRequest);
@@ -209,6 +213,8 @@ public sealed class LeaveService : ILeaveService
         await EnsureEmployeeSiteScopeAccessAsync(
             actor,
             employee.Id,
+            request.StartDate,
+            request.EndDate,
             cancellationToken);
 
         EnsureEmployeeCanRequestLeave(employee);
@@ -303,6 +309,8 @@ public sealed class LeaveService : ILeaveService
         await EnsureEmployeeSiteScopeAccessAsync(
             actor,
             leaveRequest.EmployeeId,
+            leaveRequest.StartDate,
+            leaveRequest.EndDate,
             cancellationToken);
 
         if (leaveRequest.Status != LeaveStatus.Pending)
@@ -361,6 +369,8 @@ public sealed class LeaveService : ILeaveService
         await EnsureEmployeeSiteScopeAccessAsync(
             actor,
             leaveRequest.EmployeeId,
+            leaveRequest.StartDate,
+            leaveRequest.EndDate,
             cancellationToken);
 
         if (leaveRequest.Status == LeaveStatus.Cancelled)
@@ -507,6 +517,8 @@ public sealed class LeaveService : ILeaveService
     private async Task EnsureEmployeeSiteScopeAccessAsync(
         User actor,
         Guid employeeId,
+        DateOnly startDate,
+        DateOnly endDate,
         CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(actor) ||
@@ -516,30 +528,31 @@ public sealed class LeaveService : ILeaveService
         }
 
         var companyId = GetActorCompanyId(actor);
-        var authorizedSiteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == actor.Id &&
-                x.CompanyId == companyId &&
-                x.IsActive &&
-                !x.IsDeleted)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
 
         if (authorizedSiteIds.Count == 0)
         {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new LeaveManagementException(
+                    "You are not authorized to access company-wide leave requests.");
+            }
+
             return;
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var isAssignedToAuthorizedSite = await _dbContext.SiteAssignments
             .AnyAsync(x =>
                 x.EmployeeId == employeeId &&
+                !x.IsDeleted &&
                 authorizedSiteIds.Contains(x.ConstructionSiteId) &&
-                x.StartDate <= today &&
+                x.StartDate <= endDate &&
                 (!x.EndDate.HasValue ||
-                 x.EndDate.Value >= today),
+                 x.EndDate.Value >= startDate),
                 cancellationToken);
 
         if (!isAssignedToAuthorizedSite)
