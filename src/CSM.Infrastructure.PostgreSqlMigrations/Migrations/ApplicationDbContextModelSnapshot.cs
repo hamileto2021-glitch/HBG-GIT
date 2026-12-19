@@ -3253,6 +3253,9 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -3273,6 +3276,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .IsUnique();
 
                     b.HasIndex("UserId", "ExpiresAtUtc");
+
+                    b.HasIndex("SessionId", "RevokedAtUtc", "ExpiresAtUtc");
 
                     b.ToTable("RefreshTokens", (string)null);
                 });

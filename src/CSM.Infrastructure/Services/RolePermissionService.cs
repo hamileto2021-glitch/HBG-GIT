@@ -1,3 +1,4 @@
+using CSM.Application.Common.Exceptions;
 using CSM.Application.Roles;
 using CSM.Application.Roles.Dtos;
 using CSM.Domain.Entities.Identity;
@@ -31,6 +32,14 @@ public sealed class RolePermissionService : IRolePermissionService
         Guid roleId,
         CancellationToken cancellationToken = default)
     {
+        var roleExists = await _db.Roles
+            .AnyAsync(x => x.Id == roleId, cancellationToken);
+
+        if (!roleExists)
+        {
+            throw new UserManagementException("Role was not found.");
+        }
+
         var granted = await _db.RoleGranularPermissions
             .Where(x => x.RoleId == roleId)
             .Select(x => x.Permission)
@@ -48,6 +57,30 @@ public sealed class RolePermissionService : IRolePermissionService
         UpdateRolePermissionsRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (request.Permissions is null)
+        {
+            throw new UserManagementException(
+                "A permission collection is required.");
+        }
+
+        if (request.Permissions.Any(permission =>
+                !Enum.IsDefined(permission)))
+        {
+            throw new UserManagementException(
+                "The permission collection contains an invalid permission.");
+        }
+
+        var roleExists = await _db.Roles
+            .AnyAsync(x => x.Id == roleId, cancellationToken);
+
+        if (!roleExists)
+        {
+            throw new UserManagementException("Role was not found.");
+        }
+
+        await using var transaction =
+            await _db.Database.BeginTransactionAsync(cancellationToken);
+
         await _db.RoleGranularPermissions
             .Where(x => x.RoleId == roleId)
             .ExecuteDeleteAsync(cancellationToken);
@@ -63,5 +96,6 @@ public sealed class RolePermissionService : IRolePermissionService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 }

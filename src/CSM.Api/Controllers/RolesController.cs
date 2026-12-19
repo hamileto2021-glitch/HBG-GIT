@@ -7,7 +7,7 @@ namespace CSM.Api.Controllers;
 
 [ApiController]
 [Route("api/roles")]
-[Authorize(Policy = "Users.View")]
+[Authorize]
 public class RolesController : ControllerBase
 {
     private readonly IRolePermissionService _service;
@@ -18,6 +18,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet]
+    [Authorize(Policy = "Users.View")]
     public async Task<ActionResult<IReadOnlyCollection<RoleSummaryDto>>> GetRoles(
         CancellationToken cancellationToken)
     {
@@ -25,6 +26,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpGet("{roleId:guid}/permissions")]
+    [Authorize(Policy = "Users.View")]
     public async Task<ActionResult<IReadOnlyCollection<RolePermissionDto>>> GetPermissions(
         Guid roleId,
         CancellationToken cancellationToken)
@@ -35,6 +37,7 @@ public class RolesController : ControllerBase
     }
 
     [HttpPut("{roleId:guid}/permissions")]
+    [Authorize(Policy = "Users.Edit")]
     public async Task<IActionResult> UpdatePermissions(
         Guid roleId,
         UpdateRolePermissionsRequest request,

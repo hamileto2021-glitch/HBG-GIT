@@ -326,6 +326,11 @@ public sealed class UserService : IUserService
                         !requestedRoleIds.Contains(x.RoleId))
                     .ToList();
 
+                var rolesChanged =
+                    linksToRemove.Count > 0 ||
+                    requestedRoleIds.Any(roleId =>
+                        !existingRoleIds.Contains(roleId));
+
                 _dbContext.UserRoles.RemoveRange(linksToRemove);
 
                 foreach (var roleId in requestedRoleIds)
@@ -350,7 +355,26 @@ public sealed class UserService : IUserService
                     }
                 }
 
-                _dbContext.UserAudits.Add(new UserAudit
+                                if (rolesChanged)
+                {
+                    var utcNow = DateTime.UtcNow;
+
+                    var activeRefreshTokens = await _dbContext.RefreshTokens
+                        .Where(x =>
+                            x.UserId == userId &&
+                            x.RevokedAtUtc == null &&
+                            x.ExpiresAtUtc > utcNow)
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var refreshToken in activeRefreshTokens)
+                    {
+                        refreshToken.RevokedAtUtc = utcNow;
+                        refreshToken.RevokedByIp = null;
+                        refreshToken.RevocationReason = "User roles changed.";
+                    }
+                }
+
+_dbContext.UserAudits.Add(new UserAudit
             {
                 ActorUserId = currentUserId,
                 TargetUserId = userId,
@@ -385,6 +409,25 @@ public sealed class UserService : IUserService
         }
 
         target.IsActive = isActive;
+
+        if (!isActive)
+        {
+            var utcNow = DateTime.UtcNow;
+
+            var activeRefreshTokens = await _dbContext.RefreshTokens
+                .Where(x =>
+                    x.UserId == target.Id &&
+                    x.RevokedAtUtc == null &&
+                    x.ExpiresAtUtc > utcNow)
+                .ToListAsync(cancellationToken);
+
+            foreach (var refreshToken in activeRefreshTokens)
+            {
+                refreshToken.RevokedAtUtc = utcNow;
+                refreshToken.RevokedByIp = null;
+                refreshToken.RevocationReason = "User account deactivated.";
+            }
+        }
 
         _dbContext.UserAudits.Add(new UserAudit
         {
@@ -501,6 +544,22 @@ public sealed class UserService : IUserService
 
         target.IsDeleted = true;
         target.IsActive = false;
+
+        var utcNow = DateTime.UtcNow;
+
+        var activeRefreshTokens = await _dbContext.RefreshTokens
+            .Where(x =>
+                x.UserId == target.Id &&
+                x.RevokedAtUtc == null &&
+                x.ExpiresAtUtc > utcNow)
+            .ToListAsync(cancellationToken);
+
+        foreach (var refreshToken in activeRefreshTokens)
+        {
+            refreshToken.RevokedAtUtc = utcNow;
+            refreshToken.RevokedByIp = null;
+            refreshToken.RevocationReason = "User account deleted.";
+        }
 
         _dbContext.UserAudits.Add(new UserAudit
         {

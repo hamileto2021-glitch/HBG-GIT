@@ -5,6 +5,7 @@ namespace CSM.Domain.Entities.Identity;
 public class RefreshToken : AuditableEntity
 {
     public Guid UserId { get; set; }
+    public Guid SessionId { get; set; }
 
     public Guid ConcurrencyToken { get; set; } = Guid.NewGuid();
 

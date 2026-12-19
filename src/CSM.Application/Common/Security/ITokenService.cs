@@ -6,7 +6,8 @@ public interface ITokenService
 {
     string GenerateAccessToken(
         User user,
-        IReadOnlyCollection<string> roles);
+        IReadOnlyCollection<string> roles,
+        Guid sessionId);
 
     string GenerateRefreshToken();
 

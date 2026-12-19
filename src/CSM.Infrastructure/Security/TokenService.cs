@@ -20,7 +20,8 @@ public sealed class TokenService : ITokenService
 
     public string GenerateAccessToken(
         User user,
-        IReadOnlyCollection<string> roles)
+        IReadOnlyCollection<string> roles,
+        Guid sessionId)
     {
         var claims = new List<Claim>
         {
@@ -35,6 +36,10 @@ public sealed class TokenService : ITokenService
             new(
                 JwtRegisteredClaimNames.Jti,
                 Guid.NewGuid().ToString()),
+
+            new(
+                "sid",
+                sessionId.ToString()),
 
             new(
                 ClaimTypes.NameIdentifier,

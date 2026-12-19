@@ -410,6 +410,54 @@ services.AddScoped<IBudgetAlertService, BudgetAlertService>();
                         NameClaimType = ClaimTypes.Name,
                         RoleClaimType = ClaimTypes.Role
                     };
+
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var sessionClaim = context.Principal?.FindFirst("sid");
+                        var userClaim = context.Principal?.FindFirst(
+                            ClaimTypes.NameIdentifier);
+
+                        // Allow legacy access tokens without a session claim
+                        // to expire naturally during the transition.
+                        if (sessionClaim is null)
+                            return;
+
+                        if (!Guid.TryParse(sessionClaim.Value, out var sessionId) ||
+                            userClaim is null ||
+                            !Guid.TryParse(userClaim.Value, out var userId))
+                        {
+                            context.Fail("Invalid authentication session.");
+                            return;
+                        }
+
+                        try
+                        {
+                            var dbContext = context.HttpContext.RequestServices
+                                .GetRequiredService<ApplicationDbContext>();
+
+                            var utcNow = DateTime.UtcNow;
+
+                            var isSessionActive = await dbContext.RefreshTokens
+                                .AsNoTracking()
+                                .AnyAsync(x =>
+                                    x.SessionId == sessionId &&
+                                    x.UserId == userId &&
+                                    x.RevokedAtUtc == null &&
+                                    x.ExpiresAtUtc > utcNow &&
+                                    x.User.IsActive,
+                                    context.HttpContext.RequestAborted);
+
+                            if (!isSessionActive)
+                                context.Fail("Authentication session is no longer active.");
+                        }
+                        catch
+                        {
+                            context.Fail("Unable to validate authentication session.");
+                        }
+                    }
+                };
             });
 
         services.AddAuthorization(options =>

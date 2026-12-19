@@ -44,6 +44,13 @@ public class RefreshTokenConfiguration :
             x.ExpiresAtUtc
         });
 
+        builder.HasIndex(x => new
+        {
+            x.SessionId,
+            x.RevokedAtUtc,
+            x.ExpiresAtUtc
+        });
+
         builder.HasOne(x => x.User)
             .WithMany(x => x.RefreshTokens)
             .HasForeignKey(x => x.UserId)

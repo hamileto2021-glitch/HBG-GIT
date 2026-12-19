@@ -208,6 +208,7 @@ public sealed class AuthService : IAuthService
         var newRefreshToken = new RefreshToken
         {
             UserId = user.Id,
+            SessionId = storedToken.SessionId,
             TokenHash = newTokenHash,
             ExpiresAtUtc =
                 utcNow.AddDays(
@@ -221,7 +222,8 @@ public sealed class AuthService : IAuthService
         var accessToken =
             _tokenService.GenerateAccessToken(
                 user,
-                roles);
+                roles,
+                storedToken.SessionId);
 
         try
         {
@@ -427,10 +429,13 @@ public async Task<int> RevokeOtherSessionsAsync(
         string? deviceName,
         DateTime utcNow)
     {
+        var sessionId = Guid.NewGuid();
+
         var accessToken =
             _tokenService.GenerateAccessToken(
                 user,
-                roles);
+                roles,
+                sessionId);
 
         var rawRefreshToken =
             _tokenService.GenerateRefreshToken();
@@ -438,6 +443,7 @@ public async Task<int> RevokeOtherSessionsAsync(
         var refreshToken = new RefreshToken
         {
             UserId = user.Id,
+            SessionId = sessionId,
             TokenHash =
                 _tokenService.HashRefreshToken(
                     rawRefreshToken),

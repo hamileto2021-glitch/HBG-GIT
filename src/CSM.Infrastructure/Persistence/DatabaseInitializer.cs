@@ -294,7 +294,6 @@ public static class DatabaseInitializer
             GranularPermission.Finance_CostCode_View,
             GranularPermission.Finance_Expense_View,
             GranularPermission.Finance_Expense_Submit,
-            GranularPermission.Finance_Expense_Approve,
             GranularPermission.Procurement_Vendor_View,
             GranularPermission.Finance_Invoice_View,
             GranularPermission.Finance_Payment_View,
@@ -372,37 +371,19 @@ public static class DatabaseInitializer
         Grant(
             AppRoles.ProcurementOfficer,
             GranularPermission.Procurement_Vendor_View,
+            GranularPermission.Procurement_Vendor_Manage,
             GranularPermission.Procurement_MaterialRequest_View,
             GranularPermission.Procurement_MaterialRequest_Submit,
             GranularPermission.Procurement_PurchaseOrder_View,
             GranularPermission.Procurement_PurchaseOrder_Manage,
+            GranularPermission.Procurement_PurchaseOrder_Approve,
             GranularPermission.Procurement_Inventory_View,
             GranularPermission.Procurement_Inventory_Adjust,
             GranularPermission.Notifications_View,
             GranularPermission.Sites_View,
             GranularPermission.Projects_View,
-            GranularPermission.HRM_Payroll_View,
-            GranularPermission.Finance_CostCode_View,
-            GranularPermission.Finance_Budget_View,
-            GranularPermission.Finance_Budget_Manage,
-            GranularPermission.Finance_Expense_View,
-            GranularPermission.Finance_Expense_Approve,
-            GranularPermission.Finance_Invoice_View,
-            GranularPermission.Finance_Invoice_Manage,
-            GranularPermission.Finance_Payment_View,
-            GranularPermission.Finance_PettyCash_View,
-            GranularPermission.Finance_PettyCash_Manage,
-            GranularPermission.Finance_Payment_Manage,
-            GranularPermission.Procurement_PurchaseOrder_View,
-            GranularPermission.Procurement_PurchaseOrder_Manage,
-            GranularPermission.Procurement_PurchaseOrder_Approve,
-            GranularPermission.Procurement_Inventory_View,
-            GranularPermission.Procurement_Vendor_View,
-            GranularPermission.Procurement_Vendor_Manage,
             GranularPermission.Compliance_View,
-            GranularPermission.Notifications_View,
-            GranularPermission.Reports_View,
-            GranularPermission.Reports_FinancialSummary_View);
+            GranularPermission.Reports_View);
 
         Grant(
             AppRoles.FinanceOfficer,
@@ -421,6 +402,11 @@ public static class DatabaseInitializer
             GranularPermission.Reports_View,
             GranularPermission.Reports_FinancialSummary_View,
             GranularPermission.Notifications_View);
+
+        Grant(
+            AppRoles.Accountant,
+            GranularPermission.Finance_Expense_View,
+            GranularPermission.Finance_Expense_Approve);
 
         var hrOfficerPermissions = new[]
         {
@@ -502,6 +488,48 @@ public static class DatabaseInitializer
                     x.RoleId == siteManagerRole.Id &&
                     (x.Permission == GranularPermission.Finance_Expense_Submit ||
                      x.Permission == GranularPermission.Finance_Expense_Approve))
+                .ToListAsync(cancellationToken);
+
+            dbContext.RoleGranularPermissions.RemoveRange(expenseApprovalGrants);
+        }
+
+        if (roles.TryGetValue(
+                AppRoles.ProcurementOfficer,
+                out var procurementOfficerRole))
+        {
+            var excessivePermissions = await dbContext.RoleGranularPermissions
+                .Where(x =>
+                    x.RoleId == procurementOfficerRole.Id &&
+                    (
+                        x.Permission == GranularPermission.HRM_Payroll_View ||
+                        x.Permission == GranularPermission.Finance_CostCode_View ||
+                        x.Permission == GranularPermission.Finance_CostCode_Manage ||
+                        x.Permission == GranularPermission.Finance_Budget_View ||
+                        x.Permission == GranularPermission.Finance_Budget_Manage ||
+                        x.Permission == GranularPermission.Finance_Expense_View ||
+                        x.Permission == GranularPermission.Finance_Expense_Submit ||
+                        x.Permission == GranularPermission.Finance_Expense_Approve ||
+                        x.Permission == GranularPermission.Finance_Invoice_View ||
+                        x.Permission == GranularPermission.Finance_Invoice_Manage ||
+                        x.Permission == GranularPermission.Finance_Payment_View ||
+                        x.Permission == GranularPermission.Finance_Payment_Manage ||
+                        x.Permission == GranularPermission.Finance_PettyCash_View ||
+                        x.Permission == GranularPermission.Finance_PettyCash_Manage ||
+                        x.Permission == GranularPermission.Reports_FinancialSummary_View
+                    ))
+                .ToListAsync(cancellationToken);
+
+            dbContext.RoleGranularPermissions.RemoveRange(excessivePermissions);
+        }
+
+        if (roles.TryGetValue(
+                AppRoles.ProjectManager,
+                out var projectManagerRole))
+        {
+            var expenseApprovalGrants = await dbContext.RoleGranularPermissions
+                .Where(x =>
+                    x.RoleId == projectManagerRole.Id &&
+                    x.Permission == GranularPermission.Finance_Expense_Approve)
                 .ToListAsync(cancellationToken);
 
             dbContext.RoleGranularPermissions.RemoveRange(expenseApprovalGrants);
