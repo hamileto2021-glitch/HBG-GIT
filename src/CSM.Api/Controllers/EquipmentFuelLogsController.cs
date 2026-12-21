@@ -85,6 +85,7 @@ public sealed class EquipmentFuelLogsController : ControllerBase
         }
     }
 
+    [Authorize(Policy = "Equipment.Manage")]
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<EquipmentFuelLogResponse>> Update(
         Guid id,

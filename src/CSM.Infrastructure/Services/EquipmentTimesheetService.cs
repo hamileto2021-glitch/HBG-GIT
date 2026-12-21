@@ -128,6 +128,21 @@ public sealed class EquipmentTimesheetService
                 "You are not assigned to this site's equipment scope.");
         }
 
+        var hasActiveAssignment = await _db.EquipmentAssignments
+            .AnyAsync(
+                x =>
+                    x.EquipmentId == equipment.Id &&
+                    x.CompanyId == companyId &&
+                    x.ConstructionSiteId == site.Id &&
+                    x.ReleasedAtUtc == null,
+                cancellationToken);
+
+        if (!hasActiveAssignment)
+        {
+            throw new EquipmentManagementException(
+                "Equipment is not actively assigned to the selected site.");
+        }
+
         var workedHours = CalculateWorkedHours(request);
 
         var entity = new EquipmentTimesheet
@@ -272,6 +287,21 @@ public sealed class EquipmentTimesheetService
                 cancellationToken)
             ?? throw new EquipmentManagementException(
                 "Active equipment was not found in the current company.");
+
+        var hasActiveAssignment = await _db.EquipmentAssignments
+            .AnyAsync(
+                x =>
+                    x.EquipmentId == equipment.Id &&
+                    x.CompanyId == item.CompanyId &&
+                    x.ConstructionSiteId == site.Id &&
+                    x.ReleasedAtUtc == null,
+                cancellationToken);
+
+        if (!hasActiveAssignment)
+        {
+            throw new EquipmentManagementException(
+                "Equipment is not actively assigned to the selected site.");
+        }
 
         item.EquipmentId = equipment.Id;
         item.Equipment = equipment;

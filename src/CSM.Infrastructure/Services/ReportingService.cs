@@ -329,28 +329,6 @@ public sealed class ReportingService : IReportingService
 
         var companyId = GetCompanyId(actor);
         var scope = await GetScopeAsync(actor, companyId, cancellationToken);
-        if (HasRole(actor, AppRoles.Accountant))
-        {
-            var assignedSiteIds = await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .Where(x =>
-                    x.UserId == actor.Id &&
-                    (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                    x.IsActive &&
-                    !x.IsDeleted)
-                .Select(x => x.SiteId)
-                .Distinct()
-                .ToArrayAsync(cancellationToken);
-
-            if (assignedSiteIds.Length > 0)
-            {
-                scope = new Scope
-                {
-                    SiteIds = assignedSiteIds.ToHashSet()
-                };
-            }
-        }
-
         if (constructionSiteId.HasValue)
         {
             await EnsureSiteExistsAsync(
@@ -2013,36 +1991,38 @@ public sealed class ReportingService : IReportingService
             All || (siteId.HasValue && SiteIds.Contains(siteId.Value));
     }
 
-    // Same rule as the budget and expense services: company admins and
-    // accountants see everything; a Site Manager with no site assignments
-    // sees everything; everyone else only their assigned sites.
+    // Company-wide access is granted only when the user has no active
+    // site assignments and holds an approved company-wide role.
     private async Task<Scope> GetScopeAsync(
         User actor,
         Guid? companyId,
         CancellationToken cancellationToken)
     {
-        if (HasRole(actor, AppRoles.SuperAdmin) ||
-            HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant))
+        if (HasRole(actor, AppRoles.SuperAdmin))
         {
             return new Scope { All = true };
         }
 
-        var siteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == actor.Id &&
-                (!companyId.HasValue || x.CompanyId == companyId.Value) &&
-                x.IsActive)
-            .Select(x => x.SiteId)
-            .ToListAsync(cancellationToken);
-
-        if (siteIds.Count == 0 && HasRole(actor, AppRoles.SiteManager))
+        if (!companyId.HasValue)
         {
-            return new Scope { All = true };
+            throw new ReportingManagementException(
+                "Current user is not assigned to a company.");
         }
 
-        return new Scope { SiteIds = siteIds.ToHashSet() };
+        var siteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId.Value,
+            cancellationToken);
+
+        if (siteIds.Count > 0)
+        {
+            return new Scope { SiteIds = siteIds.ToHashSet() };
+        }
+
+        return UserSiteScope.HasCompanyWideSiteAccess(actor)
+            ? new Scope { All = true }
+            : new Scope { SiteIds = new HashSet<Guid>() };
     }
 
     private static void EnsureSiteInScope(Scope scope, Guid siteId)

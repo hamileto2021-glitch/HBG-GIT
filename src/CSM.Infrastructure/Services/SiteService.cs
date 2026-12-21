@@ -6,6 +6,7 @@ using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Organization;
 using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
+using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace CSM.Infrastructure.Services;
@@ -13,10 +14,14 @@ namespace CSM.Infrastructure.Services;
 public sealed class SiteService : ISiteService
 {
     private readonly ApplicationDbContext _dbContext;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public SiteService(ApplicationDbContext dbContext)
+    public SiteService(
+        ApplicationDbContext dbContext,
+        IPermissionEvaluator permissionEvaluator)
     {
         _dbContext = dbContext;
+        _permissionEvaluator = permissionEvaluator;
     }
 
 
@@ -34,7 +39,12 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
 
     if (!IsSuperAdmin(actor))
     {
-        EnsureSiteRole(actor);
+        await EnsurePermissionAsync(
+                    currentUserId,
+                    actor,
+                    GranularPermission.Sites_View,
+                    "You do not have permission to view construction sites.",
+                    cancellationToken);
 
         if (!actor.CompanyId.HasValue)
         {
@@ -55,7 +65,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
                 .Where(access =>
                     access.UserId == currentUserId &&
                     access.CompanyId == companyId &&
-                    access.IsActive)
+                    access.IsActive && !access.IsDeleted)
                 .Select(access => access.SiteId);
 
             var hasSiteAssignments = await assignedSiteIds
@@ -82,7 +92,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
                             access.UserId == currentUserId &&
                             access.SiteId == site.Id &&
                             access.CompanyId == companyId &&
-                            access.IsActive));
+                            access.IsActive && !access.IsDeleted));
         }
     }
 
@@ -111,7 +121,12 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsyn
             cancellationToken);
     }
 
-    EnsureSiteRole(actor);
+    await EnsurePermissionAsync(
+                currentUserId,
+                actor,
+                GranularPermission.Sites_View,
+                "You do not have permission to view construction sites.",
+                cancellationToken);
 
     if (!actor.CompanyId.HasValue)
     {
@@ -127,7 +142,7 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsyn
         .Where(access =>
             access.UserId == currentUserId &&
             access.CompanyId == companyId &&
-            access.IsActive)
+            access.IsActive && !access.IsDeleted)
         .Select(access => access.SiteId);
 
     var hasSiteAssignments = await assignedSiteIds
@@ -199,14 +214,19 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
     }
     else
     {
-        EnsureSiteRole(actor);
+        await EnsurePermissionAsync(
+                    currentUserId,
+                    actor,
+                    GranularPermission.Sites_View,
+                    "You do not have permission to view construction sites.",
+                    cancellationToken);
 
         query = query.Where(site =>
             _dbContext.UserSiteAccesses.Any(access =>
                 access.UserId == currentUserId &&
                 access.CompanyId == companyId &&
                 access.SiteId == site.Id &&
-                access.IsActive));
+                access.IsActive && !access.IsDeleted));
     }
 
     var sites = await query
@@ -229,7 +249,14 @@ public async Task<SiteResponse> GetByIdAsync(
             siteId,
             cancellationToken);
 
-        EnsureSiteAccess(actor, site);
+        await EnsurePermissionAsync(
+            currentUserId,
+            actor,
+            GranularPermission.Sites_View,
+            "You do not have permission to view construction sites.",
+            cancellationToken);
+
+        await EnsureSiteScopeAsync(actor, site, cancellationToken);
 
         return Map(site);
     }
@@ -241,7 +268,30 @@ public async Task<SiteResponse> GetByIdAsync(
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        EnsureCanCreate(actor);
+        await EnsureCanCreateAsync(
+            currentUserId,
+            actor,
+            cancellationToken);
+
+        // Company Admins with active site assignments cannot create new sites.
+        if (!IsSuperAdmin(actor) &&
+            HasRole(actor, AppRoles.CompanyAdmin) &&
+            actor.CompanyId.HasValue)
+        {
+            var hasActiveSiteAssignments = await _dbContext.UserSiteAccesses
+                .AnyAsync(access =>
+                    access.UserId == actor.Id &&
+                    access.CompanyId == actor.CompanyId.Value &&
+                    access.IsActive && !access.IsDeleted,
+                    cancellationToken);
+
+            if (hasActiveSiteAssignments)
+            {
+                throw new SiteManagementException(
+                    "Company Admins with active site assignments cannot create new sites.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
 
         // Resolve company from the logged-in user
         Guid companyId;
@@ -336,7 +386,11 @@ public async Task<SiteResponse> GetByIdAsync(
             siteId,
             cancellationToken);
 
-        EnsureCanModify(actor, site);
+        await EnsureCanModifyAsync(
+            actor,
+            site,
+            currentUserId,
+            cancellationToken);
 
         ValidateSiteInput(
             site.SiteCode,
@@ -388,7 +442,11 @@ public async Task<SiteResponse> GetByIdAsync(
             siteId,
             cancellationToken);
 
-        EnsureCanModify(actor, site);
+        await EnsureCanModifyAsync(
+            actor,
+            site,
+            currentUserId,
+            cancellationToken);
 
         if (site.Status == request.Status)
         {
@@ -440,7 +498,11 @@ public async Task<SiteResponse> GetByIdAsync(
             siteId,
             cancellationToken);
 
-        EnsureCanModify(actor, site);
+        await EnsureCanModifyAsync(
+            actor,
+            site,
+            currentUserId,
+            cancellationToken);
 
         site.IsActive = isActive;
 
@@ -462,17 +524,15 @@ public async Task<SiteResponse> GetByIdAsync(
         {
             throw new SiteManagementException(
                 "Current user is not assigned to a company.",
-                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+                ManagementErrorType.Forbidden);
         }
 
-        if (!HasRole(actor, AppRoles.CompanyAdmin) &&
-            !HasRole(actor, AppRoles.HrOfficer) &&
-            !HasRole(actor, AppRoles.HROfficer))
-        {
-            throw new SiteManagementException(
-                "You are not authorized to access site assignment options.",
-                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-        }
+        await EnsurePermissionAsync(
+            currentUserId,
+            actor,
+            GranularPermission.HRM_SiteAssignment_View,
+            "You do not have permission to view site assignment options.",
+            cancellationToken);
     }
 
     var query = _dbContext.ConstructionSites
@@ -490,7 +550,7 @@ public async Task<SiteResponse> GetByIdAsync(
             .Where(access =>
                 access.UserId == currentUserId &&
                 access.CompanyId == companyId &&
-                access.IsActive)
+                access.IsActive && !access.IsDeleted)
             .Select(access => access.SiteId);
 
         if (await assignedSiteIds.AnyAsync(cancellationToken))
@@ -542,93 +602,58 @@ public async Task<SiteResponse> GetByIdAsync(
                 "Construction site was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
     }
 
-    private void EnsureSiteAccess(
+    private async Task EnsureSiteScopeAsync(
         User actor,
-        ConstructionSite site)
+        ConstructionSite site,
+        CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(actor))
         {
             return;
         }
 
-        EnsureSiteRole(actor);
-
         if (!actor.CompanyId.HasValue ||
             actor.CompanyId.Value != site.CompanyId)
         {
             throw new SiteManagementException(
-                "You cannot access a site outside your company.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+                "You cannot access a site outside your company.",
+                ManagementErrorType.Forbidden);
         }
 
         var activeAssignments = _dbContext.UserSiteAccesses
             .Where(access =>
                 access.UserId == actor.Id &&
                 access.CompanyId == site.CompanyId &&
-                access.IsActive);
+                access.IsActive &&
+                !access.IsDeleted);
 
-        // Any active assignment narrows access, even for roles that
-        // otherwise have company-wide site access.
-        if (activeAssignments.Any())
+        var hasActiveAssignments = await activeAssignments
+            .AnyAsync(cancellationToken);
+
+        // Any active assignment narrows access, including for
+        // Company Admins and Site Managers.
+        if (hasActiveAssignments)
         {
-            if (activeAssignments.Any(access => access.SiteId == site.Id))
+            var hasAccessToSite = await activeAssignments
+                .AnyAsync(
+                    access => access.SiteId == site.Id,
+                    cancellationToken);
+
+            if (!hasAccessToSite)
             {
-                return;
+                throw new SiteManagementException(
+                    "You are not assigned to this site.",
+                    ManagementErrorType.Forbidden);
             }
 
-            throw new SiteManagementException(
-                "You are not assigned to this site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-        }
-
-        if (HasRole(actor, AppRoles.CompanyAdmin) ||
-            HasRole(actor, AppRoles.Accountant) ||
-            HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.HrOfficer) ||
-            HasRole(actor, AppRoles.HROfficer))
-        {
             return;
         }
 
-        var hasSiteAccess = activeAssignments.Any(
-            access => access.SiteId == site.Id);
-
-        if (!hasSiteAccess)
-        {
-            throw new SiteManagementException(
-                "You are not assigned to this site.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-        }
-    }
-
-
-
-private static void EnsureCanCreate(User actor)
-{
-    if (IsSuperAdmin(actor) ||
-        HasRole(actor, AppRoles.CompanyAdmin))
-    {
-        return;
-    }
-
-    throw new SiteManagementException(
-        "Only Super Admins and Company Admins can create construction sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-}
-
-private void EnsureCanModify(
-    User actor,
-    ConstructionSite site)
-{
-    // Apply the same company and active-site-assignment checks used by
-    // site reads. Company Admins are not exempt from assigned-site limits.
-    EnsureSiteAccess(actor, site);
-}
-
-
-
-    private static void EnsureSiteRole(User actor)
-    {
+        // Without active assignments, these roles retain company scope.
         if (HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
             HasRole(actor, AppRoles.Accountant) ||
             HasRole(actor, AppRoles.SiteManager) ||
-            HasRole(actor, AppRoles.Supervisor) ||
             HasRole(actor, AppRoles.HrOfficer) ||
             HasRole(actor, AppRoles.HROfficer))
         {
@@ -636,7 +661,75 @@ private void EnsureCanModify(
         }
 
         throw new SiteManagementException(
-            "You are not authorized to access construction sites.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+            "You are not assigned to this site.",
+            ManagementErrorType.Forbidden);
+    }
+
+    private async Task EnsureCanCreateAsync(
+        Guid currentUserId,
+        User actor,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        await EnsurePermissionAsync(
+            currentUserId,
+            actor,
+            GranularPermission.Sites_Manage,
+            "You do not have permission to create construction sites.",
+            cancellationToken);
+
+        if (!HasRole(actor, AppRoles.CompanyAdmin))
+        {
+            throw new SiteManagementException(
+                "Only Super Admins and Company Admins can create construction sites.",
+                ManagementErrorType.Forbidden);
+        }
+    }
+
+    private async Task EnsureCanModifyAsync(
+        User actor,
+        ConstructionSite site,
+        Guid currentUserId,
+        CancellationToken cancellationToken)
+    {
+        await EnsurePermissionAsync(
+            currentUserId,
+            actor,
+            GranularPermission.Sites_Manage,
+            "You do not have permission to modify construction sites.",
+            cancellationToken);
+
+        await EnsureSiteScopeAsync(
+            actor,
+            site,
+            cancellationToken);
+    }
+
+    private async Task EnsurePermissionAsync(
+        Guid currentUserId,
+        User actor,
+        GranularPermission permission,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        if (!await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                permission.ToString(),
+                cancellationToken))
+        {
+            throw new SiteManagementException(
+                message,
+                ManagementErrorType.Forbidden);
+        }
     }
 
     private static bool IsSuperAdmin(User user)

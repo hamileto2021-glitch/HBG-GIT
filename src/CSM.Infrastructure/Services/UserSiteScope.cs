@@ -45,17 +45,29 @@ internal static class UserSiteScope
             !userRole.IsDeleted &&
             !userRole.Role.IsDeleted &&
             (string.Equals(
-                 userRole.Role.Name,
-                 CSM.Domain.Constants.AppRoles.CompanyAdmin,
-                 StringComparison.OrdinalIgnoreCase) ||
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.CompanyAdmin,
+                StringComparison.OrdinalIgnoreCase) ||
              string.Equals(
-                 userRole.Role.Name,
-                 CSM.Domain.Constants.AppRoles.Accountant,
-                 StringComparison.OrdinalIgnoreCase) ||
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.Administrator,
+                StringComparison.OrdinalIgnoreCase) ||
              string.Equals(
-                 userRole.Role.Name,
-                 CSM.Domain.Constants.AppRoles.SiteManager,
-                 StringComparison.OrdinalIgnoreCase)));
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.SiteManager,
+                StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.Accountant,
+                StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.HrOfficer,
+                StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(
+                userRole.Role.Name,
+                CSM.Domain.Constants.AppRoles.HROfficer,
+                StringComparison.OrdinalIgnoreCase)));
     }
 
     public static async Task<bool> HasAccessToSiteAsync(

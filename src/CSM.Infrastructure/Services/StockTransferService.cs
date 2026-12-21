@@ -279,10 +279,11 @@ public sealed partial class StockTransferService
                             if (assignedSiteIds.Count > 0 &&
                                 (!actor.DefaultSiteId.HasValue ||
                                  !assignedSiteIds.Contains(actor.DefaultSiteId.Value) ||
-                                 request.SourceConstructionSiteId != actor.DefaultSiteId.Value))
+                                 request.SourceConstructionSiteId != actor.DefaultSiteId.Value ||
+                                 !assignedSiteIds.Contains(request.DestinationConstructionSiteId)))
                             {
                                 throw new StockTransferManagementException(
-                                    "SiteManagers with site assignments can transfer stock only from their default site.");
+                                    "SiteManagers with site assignments can transfer stock only from their default site to another assigned site.");
                             }
                         }
                         else if ((assignedSiteIds.Count == 0 &&

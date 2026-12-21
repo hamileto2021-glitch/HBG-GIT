@@ -282,7 +282,8 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                             purchaseOrder.Lines.SingleOrDefault(
                                 x =>
                                     x.Id ==
-                                    input.PurchaseOrderLineId);
+                                    input.PurchaseOrderLineId &&
+                                    !x.IsDeleted);
 
                         if (poLine is null)
                         {
@@ -294,11 +295,11 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                             poLine.OrderedQuantity -
                             poLine.ReceivedQuantity;
 
-                        if (input.ReceivedQuantity >
+                        if (input.AcceptedQuantity >
                             remainingQuantity)
                         {
                             throw new GoodsReceiptManagementException(
-                                "Received quantity cannot exceed the remaining purchase order quantity.");
+                                "Accepted quantity cannot exceed the remaining purchase order quantity.");
                         }
 
                         receipt.Lines.Add(
@@ -325,7 +326,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                             });
 
                         poLine.ReceivedQuantity +=
-                            input.ReceivedQuantity;
+                            input.AcceptedQuantity;
 
                         poLine.UpdatedBy =
                             currentUserId;
@@ -558,7 +559,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             GranularPermission.Procurement_PurchaseOrder_View,
             $"Purchase order materials remaining: {purchaseOrder.PurchaseOrderNumber}",
             isResolved
-                ? "All purchase order materials have been received."
+                ? "All purchase order materials have been accepted."
                 : $"{remainingLineCount} material line(s) still have {totalRemaining:N2} total quantity remaining.",
             isResolved
                 ? NotificationSeverity.Info
@@ -573,12 +574,22 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         PurchaseOrder purchaseOrder,
         Guid currentUserId)
     {
+        var activeLines = purchaseOrder.Lines
+            .Where(x => !x.IsDeleted)
+            .ToList();
+
+        if (activeLines.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Cannot synchronize a purchase order with no active material lines.");
+        }
+
         var totalOrdered =
-            purchaseOrder.Lines.Sum(
+            activeLines.Sum(
                 x => x.OrderedQuantity);
 
         var totalReceived =
-            purchaseOrder.Lines.Sum(
+            activeLines.Sum(
                 x => x.ReceivedQuantity);
 
         purchaseOrder.Status =
@@ -604,12 +615,22 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             ?? throw new GoodsReceiptManagementException(
                 "Linked material request was not found.");
 
+        var activeLines = materialRequest.Lines
+            .Where(x => !x.IsDeleted)
+            .ToList();
+
+        if (activeLines.Count == 0)
+        {
+            throw new GoodsReceiptManagementException(
+                "Cannot synchronize a material request with no active lines.");
+        }
+
         var totalApproved =
-            materialRequest.Lines.Sum(
+            activeLines.Sum(
                 x => x.ApprovedQuantity);
 
         var totalDelivered =
-            materialRequest.Lines.Sum(
+            activeLines.Sum(
                 x => x.DeliveredQuantity);
 
         if (totalDelivered >= totalApproved &&

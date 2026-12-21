@@ -418,6 +418,7 @@ public sealed class EquipmentMaintenanceService :
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
             HasRole(actor, AppRoles.SiteManager))
         {
             return;

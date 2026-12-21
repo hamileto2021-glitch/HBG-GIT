@@ -68,8 +68,7 @@ public sealed class EquipmentAssignmentService :
                 GetActorCompanyId(actor),
                 cancellationToken);
 
-            if (assignedSiteIds.Count > 0 &&
-                !HasRole(actor, AppRoles.CompanyAdmin))
+            if (assignedSiteIds.Count > 0)
             {
                 query = query.Where(x => assignedSiteIds.Contains(x.ConstructionSiteId));
             }
@@ -603,7 +602,7 @@ public sealed class EquipmentAssignmentService :
         Guid? siteId,
         CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor) || HasRole(actor, AppRoles.CompanyAdmin))
+        if (IsSuperAdmin(actor))
         {
             return Task.FromResult(true);
         }
@@ -620,6 +619,7 @@ public sealed class EquipmentAssignmentService :
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
             HasRole(actor, AppRoles.SiteManager) ||
             HasRole(actor, AppRoles.Accountant))
         {
@@ -633,7 +633,16 @@ public sealed class EquipmentAssignmentService :
     private static void EnsureCanModify(
         User actor)
     {
-        EnsureCanAccess(actor);
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
+            HasRole(actor, AppRoles.SiteManager))
+        {
+            return;
+        }
+
+        throw new EquipmentAssignmentManagementException(
+            "You are not authorized to manage equipment assignments.");
     }
 
     private static Guid GetActorCompanyId(

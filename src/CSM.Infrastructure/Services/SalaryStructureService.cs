@@ -173,9 +173,10 @@ public sealed class SalaryStructureService : ISalaryStructureService
         CancellationToken cancellationToken)
     {
         if (HasRole(actor, AppRoles.SuperAdmin) ||
-            HasRole(actor, AppRoles.Employee) ||
-            employee.EmployeeScope == EmployeeScope.Company)
+            HasRole(actor, AppRoles.Employee))
+        {
             return;
+        }
 
         if (!actor.CompanyId.HasValue)
         {
@@ -184,29 +185,33 @@ public sealed class SalaryStructureService : ISalaryStructureService
         }
 
         var companyId = actor.CompanyId.Value;
-        var authorizedSiteIds = await _context.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == actor.Id &&
-                x.CompanyId == companyId &&
-                x.IsActive &&
-                !x.IsDeleted)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _context,
+            actor,
+            companyId,
+            cancellationToken);
 
         if (authorizedSiteIds.Count == 0)
+        {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new PayrollManagementException(
+                    "You are not authorized to access company-wide salary structures.");
+            }
+
             return;
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var hasActiveSiteAssignment = await _context.SiteAssignments
-            .AnyAsync(x =>
-                x.EmployeeId == employee.Id &&
-                authorizedSiteIds.Contains(x.ConstructionSiteId) &&
-                !x.IsDeleted &&
-                x.StartDate <= today &&
-                (!x.EndDate.HasValue || x.EndDate.Value >= today),
-                cancellationToken);
+        var hasActiveSiteAssignment = employee.EmployeeScope == EmployeeScope.Site &&
+            await _context.SiteAssignments
+                .AnyAsync(x =>
+                    x.EmployeeId == employee.Id &&
+                    authorizedSiteIds.Contains(x.ConstructionSiteId) &&
+                    !x.IsDeleted &&
+                    x.StartDate <= today &&
+                    (!x.EndDate.HasValue || x.EndDate.Value >= today),
+                    cancellationToken);
 
         if (!hasActiveSiteAssignment)
         {

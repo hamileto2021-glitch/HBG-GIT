@@ -50,8 +50,26 @@ public sealed class DailyMaterialUsageService :
         }
         else
         {
-            query = query.Where(x =>
-                x.CompanyId == actor.CompanyId);
+            var companyId = actor.CompanyId
+                ?? throw new DailyMaterialUsageManagementException(
+                    "Authenticated user has no company assignment.", ManagementErrorType.Forbidden);
+            query = query.Where(x => x.CompanyId == companyId);
+
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x =>
+                    assignedSiteIds.Contains(x.ConstructionSiteId));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(_ => false);
+            }
         }
 
         query = query.Where(x => !x.IsDeleted);

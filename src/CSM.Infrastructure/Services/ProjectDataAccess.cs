@@ -71,35 +71,25 @@ internal static class ProjectDataAccess
                 access.UserId == userId &&
                 access.CompanyId == companyId &&
                 access.IsActive &&
-                !access.IsDeleted)
+                !access.IsDeleted &&
+                access.Site.IsActive &&
+                !access.Site.IsDeleted)
             .Select(access => access.SiteId);
 
         var hasActiveSiteAssignments = await accessibleSiteIds
             .AnyAsync(cancellationToken);
 
-        var hasProjectViewPermission = await context.UserRoles
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == userId &&
-                !x.IsDeleted &&
-                !x.Role.IsDeleted)
-            .SelectMany(x => x.Role.GranularPermissions)
-            .AnyAsync(
-                x => x.Permission == GranularPermission.Projects_View,
-                cancellationToken);
-
         var canAccessAllSites =
             !hasActiveSiteAssignments &&
-            (hasProjectViewPermission ||
-             roles.Any(role =>
-                 string.Equals(
-                     role,
-                     AppRoles.CompanyAdmin,
-                     StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(
-                     role,
-                     AppRoles.Administrator,
-                     StringComparison.OrdinalIgnoreCase)));
+            user.UserRoles.Any(userRole =>
+                !userRole.IsDeleted &&
+                !userRole.Role.IsDeleted &&
+                (string.Equals(userRole.Role.Name, AppRoles.CompanyAdmin, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(userRole.Role.Name, AppRoles.Administrator, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(userRole.Role.Name, AppRoles.SiteManager, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(userRole.Role.Name, AppRoles.Accountant, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(userRole.Role.Name, AppRoles.HrOfficer, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(userRole.Role.Name, AppRoles.HROfficer, StringComparison.OrdinalIgnoreCase)));
 
         return new ProjectDataScope(
             companyId,

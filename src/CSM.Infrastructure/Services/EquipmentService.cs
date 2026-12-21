@@ -113,7 +113,7 @@ public sealed class EquipmentService : IEquipmentService
             currentUserId,
             cancellationToken);
 
-        EnsureCanAccess(actor);
+        EnsureCanModify(actor);
         await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage, "You are not authorized to manage equipment.", cancellationToken);
 
         Guid companyId;
@@ -267,7 +267,7 @@ public sealed class EquipmentService : IEquipmentService
             currentUserId,
             cancellationToken);
 
-        EnsureCanAccess(actor);
+        EnsureCanModify(actor);
         await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage, "You are not authorized to manage equipment.", cancellationToken);
 
         var equipment = await GetEquipmentAsync(
@@ -601,6 +601,7 @@ public sealed class EquipmentService : IEquipmentService
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
             HasRole(actor, AppRoles.SiteManager) ||
             HasRole(actor, AppRoles.Accountant))
         {
@@ -609,6 +610,20 @@ public sealed class EquipmentService : IEquipmentService
 
         throw new EquipmentManagementException(
             "You are not authorized to view equipment.");
+    }
+
+    private static void EnsureCanModify(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
+            HasRole(actor, AppRoles.SiteManager))
+        {
+            return;
+        }
+
+        throw new EquipmentManagementException(
+            "You are not authorized to manage equipment.");
     }
 
     private static Guid GetActorCompanyId(

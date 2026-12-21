@@ -37,6 +37,8 @@ public sealed class ContractorService : IContractorService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         var canRead =
             await _permissionEvaluator.HasPermissionAsync(
                 currentUserId,
@@ -84,6 +86,8 @@ public sealed class ContractorService : IContractorService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         var canRead =
             await _permissionEvaluator.HasPermissionAsync(
                 currentUserId,
@@ -116,6 +120,8 @@ public sealed class ContractorService : IContractorService
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
 
         await EnsureCanManageAsync(
             currentUserId,
@@ -230,6 +236,8 @@ public sealed class ContractorService : IContractorService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         await EnsureCanManageAsync(
             currentUserId,
             cancellationToken);
@@ -306,6 +314,28 @@ public sealed class ContractorService : IContractorService
             cancellationToken);
 
         return Map(contractor);
+    }
+
+    private async Task EnsureCompanyWideAccessAsync(
+        User actor,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        var companyId = GetActorCompanyId(actor);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                null,
+                cancellationToken))
+        {
+            throw new ContractorManagementException(
+                "You are not authorized to access company-wide contractor records.");
+        }
     }
 
     private async Task<User> GetActorAsync(

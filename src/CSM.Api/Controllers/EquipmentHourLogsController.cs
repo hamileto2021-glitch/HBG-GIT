@@ -8,8 +8,8 @@ using System.Security.Claims;
 namespace CSM.Api.Controllers;
 
 [ApiController]
-[Authorize]
 [Route("api/[controller]")]
+[Authorize(Policy = "Equipment.View")]
 public class EquipmentHourLogsController : ControllerBase
 {
     private readonly EquipmentHourLogService _service;
@@ -33,6 +33,7 @@ public class EquipmentHourLogsController : ControllerBase
     }
 
     [HttpPost]
+    [Authorize(Policy = "Equipment.Manage")]
     public async Task<ActionResult<EquipmentHourLogResponse>> Create(
         CreateEquipmentHourLogRequest request,
         CancellationToken cancellationToken)

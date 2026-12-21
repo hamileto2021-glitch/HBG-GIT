@@ -35,6 +35,8 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         await EnsureCanReadAsync(
             currentUserId,
             cancellationToken);
@@ -72,6 +74,8 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         await EnsureCanReadAsync(
             currentUserId,
             cancellationToken);
@@ -93,6 +97,8 @@ public sealed class ShiftService : IShiftService
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
+
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
 
         EnsureCanModify(actor);
         await EnsureCanSubmitAsync(
@@ -197,6 +203,8 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         EnsureCanModify(actor);
         await EnsureCanSubmitAsync(
             currentUserId,
@@ -245,6 +253,8 @@ public sealed class ShiftService : IShiftService
             currentUserId,
             cancellationToken);
 
+        await EnsureCompanyWideAccessAsync(actor, cancellationToken);
+
         EnsureCanModify(actor);
         await EnsureCanSubmitAsync(
             currentUserId,
@@ -262,6 +272,28 @@ public sealed class ShiftService : IShiftService
             cancellationToken);
 
         return Map(shift);
+    }
+
+    private async Task EnsureCompanyWideAccessAsync(
+        User actor,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return;
+        }
+
+        var companyId = GetActorCompanyId(actor);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                null,
+                cancellationToken))
+        {
+            throw new ShiftManagementException(
+                "You are not authorized to access company-wide shift records.");
+        }
     }
 
     private async Task<User> GetActorAsync(

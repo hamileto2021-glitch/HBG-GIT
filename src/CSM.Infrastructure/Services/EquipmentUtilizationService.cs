@@ -76,6 +76,7 @@ public class EquipmentUtilizationService
             equipmentQuery = equipmentQuery.Where(e =>
                 _dbContext.EquipmentAssignments.Any(assignment =>
                     assignment.EquipmentId == e.Id &&
+                    (!companyId.HasValue || assignment.CompanyId == companyId.Value) &&
                     assignment.ReleasedAtUtc == null &&
                     authorizedSiteIds.Contains(assignment.ConstructionSiteId)));
 

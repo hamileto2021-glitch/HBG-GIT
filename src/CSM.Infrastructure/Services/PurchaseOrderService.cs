@@ -528,6 +528,17 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             actor,
             record.CompanyId);
 
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
         if (record.Status != PurchaseOrderStatus.Draft)
         {
             throw new PurchaseOrderManagementException(
@@ -574,6 +585,17 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             actor,
             record.CompanyId);
 
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
         if (record.Status !=
             PurchaseOrderStatus.PendingApproval)
         {
@@ -618,6 +640,17 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
 
         if (record.Status != PurchaseOrderStatus.Approved)
         {
@@ -681,6 +714,17 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             actor,
             record.CompanyId);
 
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
         if (record.Status is
             PurchaseOrderStatus.PartiallyDelivered or
             PurchaseOrderStatus.Delivered or
@@ -712,6 +756,48 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             PurchaseOrderStatus.Cancelled;
         record.UpdatedBy =
             currentUserId;
+
+        if (record.MaterialRequestId.HasValue)
+        {
+            var materialRequestId = record.MaterialRequestId.Value;
+
+            var hasOtherSentOrders =
+                await _dbContext.PurchaseOrders.AnyAsync(
+                    x => x.Id != record.Id &&
+                         x.CompanyId == record.CompanyId &&
+                         x.MaterialRequestId == materialRequestId &&
+                         (x.Status == PurchaseOrderStatus.SentToVendor ||
+                          x.Status == PurchaseOrderStatus.PartiallyDelivered ||
+                          x.Status == PurchaseOrderStatus.Delivered ||
+                          x.Status == PurchaseOrderStatus.Closed),
+                    cancellationToken);
+
+            if (!hasOtherSentOrders)
+            {
+                var materialRequest =
+                    await _dbContext.MaterialRequests
+                        .Include(x => x.Lines)
+                        .SingleOrDefaultAsync(
+                            x => x.Id == materialRequestId &&
+                                 x.CompanyId == record.CompanyId,
+                            cancellationToken)
+                    ?? throw new PurchaseOrderManagementException(
+                        "Linked material request was not found.");
+
+                if (materialRequest.Status == MaterialRequestStatus.Ordered &&
+                    !materialRequest.Lines.Any(x => x.DeliveredQuantity > 0m))
+                {
+                    var fullyApproved = materialRequest.Lines.All(
+                        x => x.ApprovedQuantity == x.RequestedQuantity);
+
+                    materialRequest.Status = fullyApproved
+                        ? MaterialRequestStatus.Approved
+                        : MaterialRequestStatus.PartiallyApproved;
+
+                    materialRequest.UpdatedBy = currentUserId;
+                }
+            }
+        }
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);

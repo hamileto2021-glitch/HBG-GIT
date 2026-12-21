@@ -160,6 +160,20 @@ public class EquipmentHourLogService
                 "You are not assigned to this site's equipment scope.");
         }
 
+        var hasActiveAssignment = await _dbContext.EquipmentAssignments
+            .AnyAsync(
+                x => x.EquipmentId == equipment.Id &&
+                     x.CompanyId == companyId &&
+                     x.ConstructionSiteId == site.Id &&
+                     x.ReleasedAtUtc == null,
+                cancellationToken);
+
+        if (!hasActiveAssignment)
+        {
+            throw new EquipmentManagementException(
+                "Equipment is not actively assigned to the selected site.");
+        }
+
         var hoursWorked = request.CurrentMeter - request.PreviousMeter;
 
         if (hoursWorked < 0)

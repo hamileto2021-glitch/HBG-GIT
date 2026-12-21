@@ -125,16 +125,47 @@
                                    readonly />
                         </div>
 
-                        <div class="col-md-3">
-                            <label class="form-label">Receive Now</label>
+                        <div class="col-md-2">
+                            <label class="form-label">Received Now</label>
                             <InputNumber TValue="decimal"
                                          class="form-control"
                                          min="0"
-                                         max="@GetRemaining(line)"
                                          Value="line.ReceivedQuantity"
                                          ValueChanged="@( (decimal v) => UpdateReceived(line, v) )"
                                          ValueExpression="() => line.ReceivedQuantity" />
                         </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label">Accepted</label>
+                            <InputNumber TValue="decimal"
+                                         class="form-control"
+                                         min="0"
+                                         max="@Math.Min(line.ReceivedQuantity, GetRemaining(line))"
+                                         Value="line.AcceptedQuantity"
+                                         ValueChanged="@( (decimal v) => UpdateAccepted(line, v) )"
+                                         ValueExpression="() => line.AcceptedQuantity" />
+                        </div>
+
+                        <div class="col-md-2">
+                            <label class="form-label">Rejected</label>
+                            <InputNumber TValue="decimal"
+                                         class="form-control"
+                                         min="0"
+                                         max="@line.ReceivedQuantity"
+                                         Value="line.RejectedQuantity"
+                                         ValueChanged="@( (decimal v) => UpdateRejected(line, v) )"
+                                         ValueExpression="() => line.RejectedQuantity" />
+                        </div>
+
+                        @if (line.RejectedQuantity > 0)
+                        {
+                            <div class="col-md-12">
+                                <label class="form-label">Rejection Reason</label>
+                                <InputText class="form-control"
+                                           @bind-Value="line.RejectionReason"
+                                           placeholder="Required when materials are rejected" />
+                            </div>
+                        }
 
                     </div>
                 }
@@ -202,21 +233,65 @@ else if (!loading)
 
     private void UpdateReceived(GoodsReceiptLineRequest line, decimal value)
     {
-        var remaining = GetRemaining(line);
+        line.ReceivedQuantity = Math.Max(0m, value);
 
-        if (value > remaining)
+        // Accept only the quantity still outstanding on the PO.
+        line.AcceptedQuantity = Math.Min(
+            line.ReceivedQuantity,
+            GetRemaining(line));
+
+        line.RejectedQuantity =
+            line.ReceivedQuantity - line.AcceptedQuantity;
+
+        errorMessage = null;
+    }
+
+    private void UpdateAccepted(GoodsReceiptLineRequest line, decimal value)
+    {
+        value = Math.Max(0m, value);
+
+        if (value > line.ReceivedQuantity)
         {
-            errorMessage = $"Received quantity cannot exceed the remaining quantity ({remaining:N2}) for {line.MaterialName}.";
-            value = remaining;
+            errorMessage = $"Accepted quantity cannot exceed received quantity for {line.MaterialName}.";
+            value = line.ReceivedQuantity;
+        }
+        else if (value > GetRemaining(line))
+        {
+            errorMessage = $"Accepted quantity cannot exceed the remaining PO quantity ({GetRemaining(line):N2}) for {line.MaterialName}.";
+            value = GetRemaining(line);
         }
         else
         {
             errorMessage = null;
         }
 
-        line.ReceivedQuantity = Math.Max(0m, value);
-        line.AcceptedQuantity = line.ReceivedQuantity;
-        line.RejectedQuantity = 0;
+        line.AcceptedQuantity = value;
+        line.RejectedQuantity = line.ReceivedQuantity - value;
+    }
+
+    private void UpdateRejected(GoodsReceiptLineRequest line, decimal value)
+    {
+        value = Math.Max(0m, value);
+
+        if (value > line.ReceivedQuantity)
+        {
+            errorMessage = $"Rejected quantity cannot exceed received quantity for {line.MaterialName}.";
+            value = line.ReceivedQuantity;
+        }
+        else
+        {
+            errorMessage = null;
+        }
+
+        line.RejectedQuantity = value;
+        line.AcceptedQuantity = line.ReceivedQuantity - value;
+
+        if (line.AcceptedQuantity > GetRemaining(line))
+        {
+            errorMessage = $"Accepted quantity cannot exceed the remaining PO quantity ({GetRemaining(line):N2}) for {line.MaterialName}.";
+            line.AcceptedQuantity = GetRemaining(line);
+            line.RejectedQuantity = line.ReceivedQuantity - line.AcceptedQuantity;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -318,6 +393,31 @@ else if (!loading)
         {
             errorMessage = "Enter at least one received quantity.";
             return;
+        }
+
+        foreach (var line in request.Lines)
+        {
+            if (line.ReceivedQuantity <= 0m ||
+                line.AcceptedQuantity < 0m ||
+                line.RejectedQuantity < 0m ||
+                line.AcceptedQuantity + line.RejectedQuantity != line.ReceivedQuantity)
+            {
+                errorMessage = $"Received quantity must equal accepted plus rejected quantity for {line.MaterialName}.";
+                return;
+            }
+
+            if (line.AcceptedQuantity > GetRemaining(line))
+            {
+                errorMessage = $"Accepted quantity cannot exceed the remaining PO quantity ({GetRemaining(line):N2}) for {line.MaterialName}.";
+                return;
+            }
+
+            if (line.RejectedQuantity > 0m &&
+                string.IsNullOrWhiteSpace(line.RejectionReason))
+            {
+                errorMessage = $"Enter a rejection reason for {line.MaterialName}.";
+                return;
+            }
         }
 
         await ProcurementService.CreateGoodsReceiptAsync(request);

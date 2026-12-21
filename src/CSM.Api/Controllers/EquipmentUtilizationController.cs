@@ -95,8 +95,7 @@ public sealed class EquipmentUtilizationController : ControllerBase
                         !role.IsDeleted &&
                         !role.Role.IsDeleted &&
                         (string.Equals(role.Role.Name, AppRoles.CompanyAdmin, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(role.Role.Name, AppRoles.Accountant, StringComparison.OrdinalIgnoreCase) ||
-                         string.Equals(role.Role.Name, AppRoles.SiteManager, StringComparison.OrdinalIgnoreCase)));
+                         string.Equals(role.Role.Name, AppRoles.Administrator, StringComparison.OrdinalIgnoreCase)));
 
                     if (!hasCompanyWideSiteAccess)
                     {

@@ -472,11 +472,55 @@ public sealed class CostCodeService : ICostCodeService
     }
 
     public async Task<List<CostCodeResponse>> GetBySiteAsync(
+        Guid currentUserId,
         Guid siteId,
         CancellationToken cancellationToken = default)
     {
+        var actor = await GetActorAsync(
+            currentUserId,
+            cancellationToken);
+
+        EnsureCanRead(actor);
+
+        var siteQuery = _dbContext.ConstructionSites
+            .AsNoTracking()
+            .Where(x => x.Id == siteId && !x.IsDeleted);
+
+        if (IsSuperAdmin(actor))
+        {
+            siteQuery = siteQuery.IgnoreQueryFilters();
+        }
+        else
+        {
+            siteQuery = siteQuery.Where(
+                x => x.CompanyId == GetActorCompanyId(actor));
+        }
+
+        var site = await siteQuery
+            .Select(x => new { x.Id, x.CompanyId })
+            .SingleOrDefaultAsync(cancellationToken)
+            ?? throw new CostCodeManagementException(
+                "Construction site was not found or is not accessible.");
+
+        var hasSiteAccess = await UserSiteScope.HasAccessToSiteAsync(
+            _dbContext,
+            actor,
+            site.CompanyId,
+            site.Id,
+            cancellationToken);
+
+        if (!hasSiteAccess)
+        {
+            throw new CostCodeManagementException(
+                "You are not authorized to access cost codes for this site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
+
         return await _dbContext.CostCodes
+            .IgnoreQueryFilters()
+            .AsNoTracking()
             .Where(x =>
+                x.CompanyId == site.CompanyId &&
                 (x.ConstructionSiteId == null ||
                  x.ConstructionSiteId == siteId) &&
                 !x.IsDeleted)

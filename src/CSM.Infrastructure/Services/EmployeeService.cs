@@ -76,20 +76,43 @@ if (!IsSuperAdmin(actor))
         actor,
         cancellationToken);
 
-    if (authorizedSiteIds.Count > 0 &&
-        !HasRole(actor, AppRoles.Employee))
+    if (!HasRole(actor, AppRoles.Employee))
     {
-        query = query.Where(employee =>
-            employee.EmployeeScope == EmployeeScope.Site &&
-            _dbContext.SiteAssignments.Any(assignment =>
-                assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
-                (assignment.EndDate == null || assignment.EndDate >= today) &&
-                authorizedSiteIds.Contains(assignment.ConstructionSiteId)));
+        if (authorizedSiteIds.Count > 0)
+        {
+            query = query.Where(employee =>
+                employee.EmployeeScope == EmployeeScope.Site &&
+                _dbContext.SiteAssignments.Any(assignment =>
+                    assignment.EmployeeId == employee.Id &&
+                    !assignment.IsDeleted &&
+                    assignment.ConstructionSite.IsActive &&
+                    !assignment.ConstructionSite.IsDeleted &&
+                    assignment.StartDate <= today &&
+                    (assignment.EndDate == null || assignment.EndDate >= today) &&
+                    authorizedSiteIds.Contains(assignment.ConstructionSiteId)));
 
-        if (siteId.HasValue && !authorizedSiteIds.Contains(siteId.Value))
+            if (siteId.HasValue &&
+                !authorizedSiteIds.Contains(siteId.Value))
+            {
+                throw new EmployeeManagementException(
+                    "You are not assigned to this site's employee scope.");
+            }
+        }
+        else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(employee => false);
+        }
+
+        if (siteId.HasValue &&
+            !await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                GetActorCompanyId(actor),
+                siteId.Value,
+                cancellationToken))
         {
             throw new EmployeeManagementException(
-                "You are not assigned to this site's employee scope.");
+                "You are not authorized to access this site's employee scope.");
         }
     }
 }
@@ -100,7 +123,11 @@ if (siteId.HasValue)
         employee =>
             _dbContext.SiteAssignments.Any(
                 assignment =>
-                    assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
+                    assignment.EmployeeId == employee.Id &&
+                    !assignment.IsDeleted &&
+                    assignment.ConstructionSite.IsActive &&
+                    !assignment.ConstructionSite.IsDeleted &&
+                    assignment.StartDate <= today &&
                     assignment.ConstructionSiteId == siteId.Value &&
                     (assignment.EndDate == null || assignment.EndDate >= today)));
 }
@@ -217,10 +244,21 @@ if (siteId.HasValue)
         }
         else if (request.EmployeeScope == EmployeeScope.Company)
         {
-            if ((await GetAuthorizedSiteIdsAsync(actor, cancellationToken)).Count > 0)
+            var authorizedSiteIds = await GetAuthorizedSiteIdsAsync(
+                actor,
+                cancellationToken);
+
+            if (authorizedSiteIds.Count > 0)
             {
                 throw new EmployeeManagementException(
                     "Users with active site assignments cannot create company-scope employees.");
+            }
+
+            if (!IsSuperAdmin(actor) &&
+                !UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new EmployeeManagementException(
+                    "You are not authorized to create company-scope employees.");
             }
 
             if (request.SiteId.HasValue)
@@ -601,26 +639,22 @@ if (siteId.HasValue)
                 "Employee was not found.");
     }
 
-    private async Task<List<Guid>> GetAuthorizedSiteIdsAsync(
+    private Task<List<Guid>> GetAuthorizedSiteIdsAsync(
         User actor,
         CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(actor))
         {
-            return new List<Guid>();
+            return Task.FromResult(new List<Guid>());
         }
 
         var companyId = GetActorCompanyId(actor);
 
-        return await _dbContext.UserSiteAccesses
-            .Where(x =>
-                x.UserId == actor.Id &&
-                x.CompanyId == companyId &&
-                x.IsActive &&
-                !x.IsDeleted)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        return UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
     }
 
     private async Task EnsureEmployeeScopeAccessAsync(
@@ -628,7 +662,8 @@ if (siteId.HasValue)
         Employee employee,
         CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.Employee))
         {
             return;
         }
@@ -641,12 +676,22 @@ if (siteId.HasValue)
 
         if (authorizedSiteIds.Count == 0)
         {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new EmployeeManagementException(
+                    "You are not authorized to access company-wide employee records.");
+            }
+
             return;
         }
 
         var isAssignedSiteEmployee = employee.EmployeeScope == EmployeeScope.Site &&
             await _dbContext.SiteAssignments.AnyAsync(assignment =>
-                assignment.EmployeeId == employee.Id && assignment.StartDate <= today &&
+                assignment.EmployeeId == employee.Id &&
+                !assignment.IsDeleted &&
+                assignment.ConstructionSite.IsActive &&
+                !assignment.ConstructionSite.IsDeleted &&
+                assignment.StartDate <= today &&
                 (assignment.EndDate == null || assignment.EndDate >= today) &&
                 authorizedSiteIds.Contains(assignment.ConstructionSiteId),
                 cancellationToken);
@@ -685,21 +730,12 @@ if (siteId.HasValue)
                 "Construction site was not found in your company.");
         }
 
-        if (IsSuperAdmin(actor) ||
-            HasRole(actor, AppRoles.CompanyAdmin))
-        {
-            return;
-        }
-
-        var hasAccess = await _dbContext.UserSiteAccesses
-            .AnyAsync(
-                x => x.UserId == actor.Id &&
-                     x.CompanyId == companyId &&
-                     x.SiteId == siteId &&
-                     x.IsActive,
-                cancellationToken);
-
-        if (!hasAccess)
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                siteId,
+                cancellationToken))
         {
             throw new EmployeeManagementException(
                 "You are not authorized to manage employees for this site.");

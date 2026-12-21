@@ -39,29 +39,10 @@ public sealed class PettyCashTransactionService
 
         EnsureCompanyAccess(actor, account.CompanyId);
 
-        if (HasRole(actor, AppRoles.SiteManager))
-        {
-            if (!account.ConstructionSiteId.HasValue)
-            {
-                throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-
-            var hasSiteAccess = await _dbContext.UserSiteAccesses
-                .AnyAsync(
-                    x =>
-                        x.UserId == actor.Id &&
-                        x.SiteId == account.ConstructionSiteId.Value &&
-                        x.CompanyId == actor.CompanyId &&
-                        x.IsActive,
-                    cancellationToken);
-
-            if (!hasSiteAccess)
-            {
-                throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-        }
+        await EnsureAccountSiteAccessAsync(
+            actor,
+            account,
+            cancellationToken);
 
         var records = await _dbContext.PettyCashTransactions
             .AsNoTracking()
@@ -90,29 +71,10 @@ public sealed class PettyCashTransactionService
 
         EnsureCompanyAccess(actor, account.CompanyId);
 
-        if (HasRole(actor, AppRoles.SiteManager))
-        {
-            if (!account.ConstructionSiteId.HasValue)
-            {
-                throw new PettyCashManagementException(
-                    "You are not authorized to access this petty cash account.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-
-            var hasSiteAccess = await _dbContext.UserSiteAccesses
-                .AnyAsync(
-                    x =>
-                        x.UserId == actor.Id &&
-                        x.SiteId == account.ConstructionSiteId.Value &&
-                        x.CompanyId == actor.CompanyId &&
-                        x.IsActive,
-                    cancellationToken);
-
-            if (!hasSiteAccess)
-            {
-                throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-        }
+        await EnsureAccountSiteAccessAsync(
+            actor,
+            account,
+            cancellationToken);
 
         if (request.Amount <= 0)
         {
@@ -208,27 +170,10 @@ public sealed class PettyCashTransactionService
 
         EnsureCompanyAccess(actor, account.CompanyId);
 
-        if (HasRole(actor, AppRoles.SiteManager))
-        {
-            if (!account.ConstructionSiteId.HasValue)
-            {
-                throw new PettyCashManagementException(
-                    "You are not authorized to approve this petty cash transaction.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-
-            var hasSiteAccess = await _dbContext.UserSiteAccesses.AnyAsync(
-                x => x.UserId == actor.Id
-                    && x.SiteId == account.ConstructionSiteId.Value
-                    && x.CompanyId == actor.CompanyId
-                    && x.IsActive,
-                cancellationToken);
-
-            if (!hasSiteAccess)
-            {
-                throw new PettyCashManagementException(
-                    "You are not assigned to this site's petty cash scope.", CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-            }
-        }
+        await EnsureAccountSiteAccessAsync(
+            actor,
+            account,
+            cancellationToken);
 
         if (transaction.IsApproved)
         {
@@ -275,6 +220,24 @@ public sealed class PettyCashTransactionService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         return Map(transaction);
+    }
+
+    private async Task EnsureAccountSiteAccessAsync(
+        User actor,
+        PettyCashAccount account,
+        CancellationToken cancellationToken)
+    {
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                account.CompanyId,
+                account.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PettyCashManagementException(
+                "You are not authorized to access this petty cash scope.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+        }
     }
 
     private async Task<User> GetActorAsync(

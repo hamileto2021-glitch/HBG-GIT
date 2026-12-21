@@ -372,13 +372,7 @@ var phase = new ProjectPhase
         Project project,
         CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
-
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
+        if (!await HasProjectPhaseSiteAccessAsync(
                 actor,
                 project.CompanyId,
                 project.ConstructionSiteId,
@@ -394,11 +388,6 @@ var phase = new ProjectPhase
         ProjectPhase phase,
         CancellationToken cancellationToken)
     {
-        if (IsSuperAdmin(actor))
-        {
-            return;
-        }
-
         var projectSite = await _dbContext.Projects
             .Where(project =>
                 project.Id == phase.ProjectId &&
@@ -412,8 +401,7 @@ var phase = new ProjectPhase
             .SingleOrDefaultAsync(cancellationToken);
 
         if (projectSite is null ||
-            !await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
+            !await HasProjectPhaseSiteAccessAsync(
                 actor,
                 projectSite.CompanyId,
                 projectSite.ConstructionSiteId,
@@ -422,6 +410,37 @@ var phase = new ProjectPhase
             throw new ProjectPhaseManagementException(
                 "You are not authorized to access this project's site.");
         }
+    }
+
+    private async Task<bool> HasProjectPhaseSiteAccessAsync(
+        User actor,
+        Guid companyId,
+        Guid siteId,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor))
+        {
+            return true;
+        }
+
+        if (!actor.CompanyId.HasValue ||
+            actor.CompanyId.Value != companyId)
+        {
+            return false;
+        }
+
+        var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
+
+        if (assignedSiteIds.Count > 0)
+        {
+            return assignedSiteIds.Contains(siteId);
+        }
+
+        return UserSiteScope.HasCompanyWideSiteAccess(actor);
     }
 
     private async Task EnsurePermissionAsync(

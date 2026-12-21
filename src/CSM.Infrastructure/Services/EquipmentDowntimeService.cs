@@ -43,15 +43,6 @@ public sealed class EquipmentDowntimeService
 
         await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_View,
             "You are not authorized to view equipment downtime records.", cancellationToken);
-        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_View,
-            "You are not authorized to view equipment downtime records.", cancellationToken);
-        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
-            "You are not authorized to manage equipment downtime records.", cancellationToken);
-        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
-            "You are not authorized to manage equipment downtime records.", cancellationToken);
-        await EnsurePermissionAsync(currentUserId, GranularPermission.Equipment_Manage,
-            "You are not authorized to manage equipment downtime records.", cancellationToken);
-        EnsureCanManage(actor);
 
         var query = _dbContext.EquipmentDowntimeRecords
             .AsNoTracking()
@@ -120,6 +111,12 @@ public sealed class EquipmentDowntimeService
             currentUserId,
             cancellationToken);
 
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_View,
+            "You are not authorized to view equipment downtime records.",
+            cancellationToken);
+
         EnsureCanManage(actor);
 
         var downtime = await GetDowntimeAsync(
@@ -151,6 +148,12 @@ public sealed class EquipmentDowntimeService
     {
         var actor = await GetActorAsync(
             currentUserId,
+            cancellationToken);
+
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.",
             cancellationToken);
 
         EnsureCanManage(actor);
@@ -296,6 +299,12 @@ public sealed class EquipmentDowntimeService
             currentUserId,
             cancellationToken);
 
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.",
+            cancellationToken);
+
         EnsureCanManage(actor);
 
         ValidateRequest(
@@ -380,6 +389,12 @@ public sealed class EquipmentDowntimeService
     {
         var actor = await GetActorAsync(
             currentUserId,
+            cancellationToken);
+
+        await EnsurePermissionAsync(
+            currentUserId,
+            GranularPermission.Equipment_Manage,
+            "You are not authorized to manage equipment downtime records.",
             cancellationToken);
 
         EnsureCanManage(actor);
@@ -539,6 +554,7 @@ public sealed class EquipmentDowntimeService
     {
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
             HasRole(actor, AppRoles.SiteManager))
         {
             return;

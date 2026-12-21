@@ -69,26 +69,21 @@ public sealed class PayrollService : IPayrollService
                 x => x.EmployeeId == actor.EmployeeId.Value);
         }
 
-        var authorizedSiteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == currentUserId &&
-                x.IsActive)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var isEmployee = HasRole(actor, AppRoles.Employee);
+        var companyIdForScope = IsSuperAdmin(actor)
+            ? (Guid?)null
+            : GetActorCompanyId(actor);
+        var authorizedSiteIds = companyIdForScope.HasValue
+            ? await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyIdForScope.Value,
+                cancellationToken)
+            : new List<Guid>();
 
         if (constructionSiteId.HasValue)
         {
             var siteId = constructionSiteId.Value;
-
-            if (authorizedSiteIds.Count > 0 &&
-                !authorizedSiteIds.Contains(siteId) &&
-                !IsSuperAdmin(actor))
-            {
-                throw new PayrollManagementException(
-                    "You are not authorized to access payroll for this site.");
-            }
 
             var siteExists = await _dbContext.ConstructionSites
                 .AnyAsync(
@@ -104,52 +99,87 @@ public sealed class PayrollService : IPayrollService
                     "Construction site was not found or is not accessible.");
             }
 
+            if (!IsSuperAdmin(actor) &&
+                !isEmployee &&
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    GetActorCompanyId(actor),
+                    siteId,
+                    cancellationToken))
+            {
+                throw new PayrollManagementException(
+                    "You are not authorized to access payroll for this site.");
+            }
+
             query = query.Where(x =>
                 x.Employee.EmployeeScope == EmployeeScope.Site &&
                 _dbContext.SiteAssignments.Any(a =>
                     a.EmployeeId == x.EmployeeId &&
                     a.ConstructionSiteId == siteId &&
-                    !a.IsDeleted));
-        }
-        else if (employeeScope == EmployeeScope.Company)
-        {
-            query = query.Where(x =>
-                x.Employee.EmployeeScope == EmployeeScope.Company);
-
-            if (authorizedSiteIds.Count > 0 &&
-                !IsSuperAdmin(actor) &&
-                !HasRole(actor, AppRoles.Employee))
-            {
-                query = query.Where(x => false);
-            }
-        }
-        else if (employeeScope == EmployeeScope.Site)
-        {
-            query = query.Where(x =>
-                x.Employee.EmployeeScope == EmployeeScope.Site);
-
-            if (authorizedSiteIds.Count > 0 &&
-                !HasRole(actor, AppRoles.Employee))
-            {
-                query = query.Where(x =>
-                    _dbContext.SiteAssignments.Any(a =>
-                        a.EmployeeId == x.EmployeeId &&
-                        authorizedSiteIds.Contains(a.ConstructionSiteId) &&
-                        a.StartDate <= x.PeriodEnd &&
-                        (!a.EndDate.HasValue ||
-                         a.EndDate.Value >= x.PeriodStart)));
-            }
-        }
-        else if (authorizedSiteIds.Count > 0 &&
-                 !HasRole(actor, AppRoles.Employee))
-        {
-            query = query.Where(x =>
-                _dbContext.SiteAssignments.Any(a =>
-                    a.EmployeeId == x.EmployeeId &&
-                    authorizedSiteIds.Contains(a.ConstructionSiteId) &&
+                    !a.IsDeleted &&
                     a.StartDate <= x.PeriodEnd &&
                     (!a.EndDate.HasValue ||
                      a.EndDate.Value >= x.PeriodStart)));
+        }
+        else
+        {
+            if (employeeScope == EmployeeScope.Company)
+            {
+                query = query.Where(x =>
+                    x.Employee.EmployeeScope == EmployeeScope.Company);
+
+                if (!IsSuperAdmin(actor) &&
+                    !isEmployee &&
+                    (authorizedSiteIds.Count > 0 ||
+                     !UserSiteScope.HasCompanyWideSiteAccess(actor)))
+                {
+                    query = query.Where(x => false);
+                }
+            }
+            else if (employeeScope == EmployeeScope.Site)
+            {
+                query = query.Where(x =>
+                    x.Employee.EmployeeScope == EmployeeScope.Site);
+
+                if (!IsSuperAdmin(actor) && !isEmployee)
+                {
+                    if (authorizedSiteIds.Count > 0)
+                    {
+                        query = query.Where(x =>
+                            _dbContext.SiteAssignments.Any(a =>
+                                a.EmployeeId == x.EmployeeId &&
+                                authorizedSiteIds.Contains(a.ConstructionSiteId) &&
+                                !a.IsDeleted &&
+                                a.StartDate <= x.PeriodEnd &&
+                                (!a.EndDate.HasValue ||
+                                 a.EndDate.Value >= x.PeriodStart)));
+                    }
+                    else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+                    {
+                        query = query.Where(x => false);
+                    }
+                }
+            }
+            else if (!IsSuperAdmin(actor) && !isEmployee)
+            {
+                if (authorizedSiteIds.Count > 0)
+                {
+                    query = query.Where(x =>
+                        x.Employee.EmployeeScope == EmployeeScope.Site &&
+                        _dbContext.SiteAssignments.Any(a =>
+                            a.EmployeeId == x.EmployeeId &&
+                            authorizedSiteIds.Contains(a.ConstructionSiteId) &&
+                            !a.IsDeleted &&
+                            a.StartDate <= x.PeriodEnd &&
+                            (!a.EndDate.HasValue ||
+                             a.EndDate.Value >= x.PeriodStart)));
+                }
+                else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+                {
+                    query = query.Where(x => false);
+                }
+            }
         }
 
         if (employeeId.HasValue)
@@ -227,23 +257,21 @@ public sealed class PayrollService : IPayrollService
                 x => x.EmployeeId == actor.EmployeeId.Value);
         }
 
-        var authorizedSiteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x => x.UserId == currentUserId && x.IsActive)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var isEmployee = HasRole(actor, AppRoles.Employee);
+        var companyIdForScope = IsSuperAdmin(actor)
+            ? (Guid?)null
+            : GetActorCompanyId(actor);
+        var authorizedSiteIds = companyIdForScope.HasValue
+            ? await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyIdForScope.Value,
+                cancellationToken)
+            : new List<Guid>();
 
         if (constructionSiteId.HasValue)
         {
             var siteId = constructionSiteId.Value;
-
-            if (authorizedSiteIds.Count > 0 &&
-                !authorizedSiteIds.Contains(siteId))
-            {
-                throw new PayrollManagementException(
-                    "You are not authorized to access payroll for this site.");
-            }
 
             var siteExists = await _dbContext.ConstructionSites
                 .AnyAsync(
@@ -254,14 +282,30 @@ public sealed class PayrollService : IPayrollService
                     cancellationToken);
 
             if (!siteExists)
+            {
                 throw new PayrollManagementException(
                     "Construction site was not found or is not accessible.");
+            }
+
+            if (!IsSuperAdmin(actor) &&
+                !isEmployee &&
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    GetActorCompanyId(actor),
+                    siteId,
+                    cancellationToken))
+            {
+                throw new PayrollManagementException(
+                    "You are not authorized to access payroll for this site.");
+            }
 
             query = query.Where(x =>
                 x.Employee.EmployeeScope == EmployeeScope.Site &&
                 _dbContext.SiteAssignments.Any(a =>
                     a.EmployeeId == x.EmployeeId &&
                     a.ConstructionSiteId == siteId &&
+                    !a.IsDeleted &&
                     a.StartDate <= x.PeriodEnd &&
                     (!a.EndDate.HasValue ||
                      a.EndDate.Value >= x.PeriodStart)));
@@ -271,17 +315,12 @@ public sealed class PayrollService : IPayrollService
             query = query.Where(
                 x => x.Employee.EmployeeScope == EmployeeScope.Company);
 
-            // Preserve the existing site-based authorization boundary.
-            if (authorizedSiteIds.Count > 0 &&
-                !HasRole(actor, AppRoles.Employee))
+            if (!IsSuperAdmin(actor) &&
+                !isEmployee &&
+                (authorizedSiteIds.Count > 0 ||
+                 !UserSiteScope.HasCompanyWideSiteAccess(actor)))
             {
-                query = query.Where(x =>
-                    _dbContext.SiteAssignments.Any(a =>
-                        a.EmployeeId == x.EmployeeId &&
-                        authorizedSiteIds.Contains(a.ConstructionSiteId) &&
-                        a.StartDate <= x.PeriodEnd &&
-                        (!a.EndDate.HasValue ||
-                         a.EndDate.Value >= x.PeriodStart)));
+                query = query.Where(x => false);
             }
         }
 

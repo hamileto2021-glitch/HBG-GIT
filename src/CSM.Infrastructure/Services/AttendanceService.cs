@@ -81,20 +81,34 @@ public sealed class AttendanceService : IAttendanceService
         if (!IsSuperAdmin(actor) &&
             !HasRole(actor, AppRoles.Employee))
         {
-            var authorizedSiteIds = _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .Where(x =>
-                    x.UserId == currentUserId &&
-                    x.CompanyId == actor.CompanyId &&
-                    x.IsActive &&
-                    !x.IsDeleted)
-                .Select(x => x.SiteId);
+            var companyId = GetActorCompanyId(actor);
+            var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
 
-            if (await authorizedSiteIds.AnyAsync(cancellationToken))
+            if (authorizedSiteIds.Count > 0)
             {
                 query = query.Where(
                     x => x.ConstructionSiteId.HasValue &&
                          authorizedSiteIds.Contains(x.ConstructionSiteId.Value));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(x => false);
+            }
+
+            if (constructionSiteId.HasValue &&
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    companyId,
+                    constructionSiteId.Value,
+                    cancellationToken))
+            {
+                throw new AttendanceManagementException(
+                    "You are not authorized to access attendance for this site.");
             }
         }
 
@@ -157,6 +171,10 @@ public sealed class AttendanceService : IAttendanceService
                 actor,
                 attendance.ConstructionSiteId.Value,
                 cancellationToken);
+        }
+        else
+        {
+            await EnsureCompanyScopeAccessAsync(actor, cancellationToken);
         }
         EnsureEmployeeAccess(
             actor,
@@ -232,6 +250,7 @@ public sealed class AttendanceService : IAttendanceService
                 x => x.CompanyId == companyId &&
                      x.EmployeeId == employee.Id &&
                      x.ConstructionSiteId == site.Id &&
+                     !x.IsDeleted &&
                      x.StartDate <= attendanceDate &&
                      (!x.EndDate.HasValue || x.EndDate.Value >= attendanceDate),
                 cancellationToken);
@@ -242,18 +261,20 @@ public sealed class AttendanceService : IAttendanceService
         }
         else if (!isSuperAdmin)
         {
-            var hasActiveSiteAccess = await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .AnyAsync(x => x.UserId == actor.Id &&
-                               x.CompanyId == companyId &&
-                               x.IsActive && !x.IsDeleted,
+            var hasCompanyWideAccess =
+                await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    companyId,
+                    null,
                     cancellationToken);
 
-            if (hasActiveSiteAccess ||
-                HasRole(actor, AppRoles.SiteManager) ||
+            if (!hasCompanyWideAccess ||
                 HasRole(actor, AppRoles.Employee))
+            {
                 throw new AttendanceManagementException(
                     "Company attendance requires company-level access.");
+            }
         }
 
         var duplicateExists = await _dbContext.Attendances.AnyAsync(
@@ -388,6 +409,10 @@ public sealed class AttendanceService : IAttendanceService
                 actor,
                 attendance.ConstructionSiteId.Value,
                 cancellationToken);
+        }
+        else
+        {
+            await EnsureCompanyScopeAccessAsync(actor, cancellationToken);
         }
         EnsureEmployeeAccess(
             actor,
@@ -577,6 +602,10 @@ public sealed class AttendanceService : IAttendanceService
                 attendance.ConstructionSiteId.Value,
                 cancellationToken);
         }
+        else
+        {
+            await EnsureCompanyScopeAccessAsync(actor, cancellationToken);
+        }
 
         if (!attendance.RequiresApproval)
         {
@@ -648,6 +677,10 @@ public sealed class AttendanceService : IAttendanceService
                 actor,
                 attendance.ConstructionSiteId.Value,
                 cancellationToken);
+        }
+        else
+        {
+            await EnsureCompanyScopeAccessAsync(actor, cancellationToken);
         }
 
         var reason = Clean(request.Reason);
@@ -1029,6 +1062,29 @@ public sealed class AttendanceService : IAttendanceService
         {
             throw new AttendanceManagementException(
                 "You are only authorized to access your own attendance.");
+        }
+    }
+
+    private async Task EnsureCompanyScopeAccessAsync(
+        User actor,
+        CancellationToken cancellationToken)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.Employee))
+        {
+            return;
+        }
+
+        var companyId = GetActorCompanyId(actor);
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                null,
+                cancellationToken))
+        {
+            throw new AttendanceManagementException(
+                "You are not authorized to access company-level attendance.");
         }
     }
 

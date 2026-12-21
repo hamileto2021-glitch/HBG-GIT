@@ -56,23 +56,24 @@ public sealed class BudgetService : IBudgetService
 
             query = query.Where(x => x.CompanyId == companyId);
 
-            var siteIds = await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .Where(x =>
-                    x.UserId == actor.Id &&
-                    x.CompanyId == companyId &&
-                    x.IsActive &&
-                    !x.IsDeleted)
-                .Select(x => x.SiteId)
-                .ToListAsync(cancellationToken);
+            var siteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
 
             if (siteIds.Count > 0)
             {
                 query = query.Where(x =>
                     (x.ConstructionSiteId.HasValue &&
                      siteIds.Contains(x.ConstructionSiteId.Value)) ||
-                    (x.Project != null &&
+                    (!x.ConstructionSiteId.HasValue &&
+                     x.Project != null &&
                      siteIds.Contains(x.Project.ConstructionSiteId)));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                query = query.Where(x => false);
             }
 
         }
@@ -147,27 +148,9 @@ public sealed class BudgetService : IBudgetService
             actor,
             budget.CompanyId);
 
-        if (!budget.ConstructionSiteId.HasValue)
-        {
-            var hasActiveSiteAssignment = await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .AnyAsync(x =>
-                    x.UserId == actor.Id &&
-                    x.CompanyId == budget.CompanyId &&
-                    x.IsActive &&
-                    !x.IsDeleted,
-                    cancellationToken);
-
-            if (hasActiveSiteAssignment && !IsSuperAdmin(actor))
-            {
-                throw new BudgetManagementException(
-                    "You are not authorized to access this budget.", ManagementErrorType.Forbidden);
-            }
-        }
-
         await EnsureSiteAccess(
             actor,
-            budget.ConstructionSiteId,
+            budget.ConstructionSiteId ?? budget.Project?.ConstructionSiteId,
             cancellationToken);
 
         return Map(budget);
@@ -271,12 +254,13 @@ public sealed class BudgetService : IBudgetService
                 "Only ETB is supported. Currency code must be ETB.");
         }
 
+        await EnsureSiteAccess(
+            actor,
+            request.ConstructionSiteId,
+            cancellationToken);
+
         if (request.ConstructionSiteId.HasValue)
         {
-            await EnsureSiteAccess(
-                actor,
-                request.ConstructionSiteId,
-                cancellationToken);
             await EnsureProjectAccess(
                 companyId,
                 request.ConstructionSiteId.Value,
@@ -348,7 +332,7 @@ public sealed class BudgetService : IBudgetService
 
         await EnsureSiteAccess(
             actor,
-            budget.ConstructionSiteId,
+            budget.ConstructionSiteId ?? budget.Project?.ConstructionSiteId,
             cancellationToken);
 
         EnsureEditable(budget);
@@ -424,7 +408,7 @@ public sealed class BudgetService : IBudgetService
 
         await EnsureSiteAccess(
             actor,
-            budget.ConstructionSiteId,
+            budget.ConstructionSiteId ?? budget.Project?.ConstructionSiteId,
             cancellationToken);
 
         ValidateStatusTransition(
@@ -581,45 +565,46 @@ public sealed class BudgetService : IBudgetService
         Guid? siteId,
         CancellationToken cancellationToken)
     {
-        if (!siteId.HasValue || IsSuperAdmin(actor))
+        if (IsSuperAdmin(actor))
         {
             return;
         }
 
         var companyId = GetActorCompanyId(actor);
 
-        var siteExists = await _dbContext.ConstructionSites
-            .AnyAsync(
-                x =>
-                    x.Id == siteId.Value &&
-                    x.CompanyId == companyId &&
-                    !x.IsDeleted,
-                cancellationToken);
-
-        if (!siteExists)
+        if (siteId.HasValue)
         {
-            throw new BudgetManagementException(
-                "The selected construction site is invalid or inaccessible.", ManagementErrorType.NotFound);
+            var siteExists = await _dbContext.ConstructionSites
+                .AnyAsync(
+                    x =>
+                        x.Id == siteId.Value &&
+                        x.CompanyId == companyId &&
+                        !x.IsDeleted,
+                    cancellationToken);
+
+            if (!siteExists)
+            {
+                throw new BudgetManagementException(
+                    "The selected construction site is invalid or inaccessible.",
+                    ManagementErrorType.NotFound);
+            }
         }
 
-        var activeSiteIds = await _dbContext.UserSiteAccesses
-            .AsNoTracking()
-            .Where(
-                x =>
-                    x.UserId == actor.Id &&
-                    x.CompanyId == companyId &&
-                    x.IsActive &&
-                    !x.IsDeleted)
-            .Select(x => x.SiteId)
-            .ToListAsync(cancellationToken);
+        var hasAccess = await UserSiteScope.HasAccessToSiteAsync(
+            _dbContext,
+            actor,
+            companyId,
+            siteId,
+            cancellationToken);
 
-        if (activeSiteIds.Count > 0 &&
-            !activeSiteIds.Contains(siteId.Value))
+        if (!hasAccess)
         {
             throw new BudgetManagementException(
-                "You are not assigned to this site's budget scope.", ManagementErrorType.Forbidden);
+                "You are not authorized to access this budget scope.",
+                ManagementErrorType.Forbidden);
         }
     }
+
     private async Task EnsureProjectAccess(
         Guid companyId,
         Guid siteId,

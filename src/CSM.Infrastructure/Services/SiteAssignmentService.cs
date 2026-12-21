@@ -52,43 +52,24 @@ if (!IsSuperAdmin(actor))
     query = query.Where(
         x => x.CompanyId == companyId);
 
-    var isSiteScopedUser =
-        HasRole(actor, AppRoles.HROfficer) ||
-        HasRole(actor, AppRoles.HrOfficer) ||
-        HasRole(actor, AppRoles.SiteManager) ||
-        HasRole(actor, AppRoles.Supervisor);
+    var authorizedSiteIds =
+        await UserSiteScope.GetActiveSiteIdsAsync(
+            _dbContext,
+            actor,
+            companyId,
+            cancellationToken);
 
-    if (isSiteScopedUser)
+    if (authorizedSiteIds.Count > 0)
     {
-        var hasActiveSiteAccess =
-            await _dbContext.UserSiteAccesses
-                .AsNoTracking()
-                .AnyAsync(
-                    access =>
-                        access.UserId == currentUserId &&
-                        access.CompanyId == companyId &&
-                        access.IsActive &&
-                        !access.IsDeleted,
-                    cancellationToken);
-
-        if (hasActiveSiteAccess)
-        {
-            var authorizedSiteIds =
-                _dbContext.UserSiteAccesses
-                    .AsNoTracking()
-                    .Where(
-                        access =>
-                            access.UserId == currentUserId &&
-                            access.CompanyId == companyId &&
-                            access.IsActive &&
-                            !access.IsDeleted)
-                    .Select(access => access.SiteId);
-
-            query = query.Where(
-                assignment =>
-                    authorizedSiteIds.Contains(
-                        assignment.ConstructionSiteId));
-        }
+        query = query.Where(
+            assignment =>
+                authorizedSiteIds.Contains(
+                    assignment.ConstructionSiteId));
+    }
+    else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+    {
+        query = query.Where(
+            assignment => false);
     }
 }
 

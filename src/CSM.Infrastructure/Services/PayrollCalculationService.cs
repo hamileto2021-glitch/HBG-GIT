@@ -179,27 +179,33 @@ public sealed class PayrollCalculationService : IPayrollCalculationService
         CancellationToken cancellationToken)
     {
         if (HasRole(actor, AppRoles.SuperAdmin) ||
-            HasRole(actor, AppRoles.Employee) ||
-            employee.EmployeeScope == EmployeeScope.Company)
+            HasRole(actor, AppRoles.Employee))
+        {
             return;
+        }
 
         if (!actor.CompanyId.HasValue)
+        {
             throw new PayrollManagementException(
                 "Current user is not assigned to a company.");
+        }
 
-        var authorizedSiteIds = await _context.UserSiteAccesses
-            .AsNoTracking()
-            .Where(x =>
-                x.UserId == actor.Id &&
-                x.CompanyId == actor.CompanyId.Value &&
-                x.IsActive &&
-                !x.IsDeleted)
-            .Select(x => x.SiteId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var authorizedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+            _context,
+            actor,
+            actor.CompanyId.Value,
+            cancellationToken);
 
         if (authorizedSiteIds.Count == 0)
+        {
+            if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+            {
+                throw new PayrollManagementException(
+                    "You are not authorized to access company-wide payroll.");
+            }
+
             return;
+        }
 
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var hasActiveSiteAssignment = await _context.SiteAssignments

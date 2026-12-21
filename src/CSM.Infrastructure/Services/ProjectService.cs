@@ -62,13 +62,19 @@ public sealed class ProjectService : IProjectService
                     access.UserId == actor.Id &&
                     access.CompanyId == actor.CompanyId.Value &&
                     access.IsActive &&
-                    !access.IsDeleted)
+                    !access.IsDeleted &&
+                    access.Site.IsActive &&
+                    !access.Site.IsDeleted)
                 .Select(access => access.SiteId);
 
             if (await activeAssignments.AnyAsync(cancellationToken))
             {
                 query = query.Where(project =>
                     activeAssignments.Contains(project.ConstructionSiteId));
+            }
+            else if (!HasCompanyWideProjectAccess(actor))
+            {
+                query = query.Where(project => false);
             }
         }
 
@@ -166,7 +172,9 @@ public sealed class ProjectService : IProjectService
                         access.UserId == actor.Id &&
                         access.CompanyId == site.CompanyId &&
                         access.IsActive &&
-                        !access.IsDeleted,
+                        !access.IsDeleted &&
+                        access.Site.IsActive &&
+                        !access.Site.IsDeleted,
                     cancellationToken);
 
             if (hasActiveAssignments)
@@ -178,7 +186,9 @@ public sealed class ProjectService : IProjectService
                             access.SiteId == site.Id &&
                             access.CompanyId == site.CompanyId &&
                             access.IsActive &&
-                            !access.IsDeleted,
+                            !access.IsDeleted &&
+                            access.Site.IsActive &&
+                            !access.Site.IsDeleted,
                         cancellationToken);
 
                 if (!hasSiteAccess)
@@ -187,6 +197,12 @@ public sealed class ProjectService : IProjectService
                         "You are not assigned to this project's site.",
                         CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
                 }
+            }
+            else if (!HasCompanyWideProjectAccess(actor))
+            {
+                throw new ProjectManagementException(
+                    "You are not assigned to this project's site.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
             }
         }
 
@@ -408,10 +424,19 @@ public sealed class ProjectService : IProjectService
             access.UserId == actor.Id &&
             access.CompanyId == project.CompanyId &&
             access.IsActive &&
-            !access.IsDeleted);
+            !access.IsDeleted &&
+            access.Site.IsActive &&
+            !access.Site.IsDeleted);
 
         if (!hasActiveAssignments)
         {
+            if (!HasCompanyWideProjectAccess(actor))
+            {
+                throw new ProjectManagementException(
+                    "You are not assigned to this project's site.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
+            }
+
             return;
         }
 
@@ -420,7 +445,9 @@ public sealed class ProjectService : IProjectService
             access.CompanyId == project.CompanyId &&
             access.SiteId == project.ConstructionSiteId &&
             access.IsActive &&
-            !access.IsDeleted);
+            !access.IsDeleted &&
+            access.Site.IsActive &&
+            !access.Site.IsDeleted);
 
         if (!hasProjectSiteAssignment)
         {
@@ -534,6 +561,11 @@ public sealed class ProjectService : IProjectService
     private static bool IsSuperAdmin(User user)
     {
         return HasRole(user, AppRoles.SuperAdmin);
+    }
+
+    private static bool HasCompanyWideProjectAccess(User user)
+    {
+        return UserSiteScope.HasCompanyWideSiteAccess(user);
     }
 
     private static bool HasRole(

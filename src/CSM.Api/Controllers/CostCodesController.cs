@@ -157,11 +157,19 @@ public sealed class CostCodesController : ControllerBase
         Guid siteId,
         CancellationToken cancellationToken)
     {
-        var result = await _costCodeService.GetBySiteAsync(
-            siteId,
-            cancellationToken);
+        try
+        {
+            var result = await _costCodeService.GetBySiteAsync(
+                GetCurrentUserId(),
+                siteId,
+                cancellationToken);
 
-        return Ok(result);
+            return Ok(result);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
     }
 
     [HttpDelete("{id:guid}")]
