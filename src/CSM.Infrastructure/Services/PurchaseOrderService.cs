@@ -1585,6 +1585,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
                 .Where(invoice => !invoice.IsDeleted)
                 .SelectMany(invoice => invoice.Payments)
                 .Where(payment =>
+                    payment.PurchaseOrderId == null &&
                     !payment.IsDeleted &&
                     payment.Status == PaymentStatus.Completed &&
                     payment.Direction == PaymentDirection.Outgoing)

@@ -182,8 +182,9 @@
 
                 <PermissionView AnyOf="@GoodsReceiptManagePermission">
 <button class="btn btn-success"
-                        type="submit">
-                    Save Goods Receipt
+                        type="submit"
+                        disabled="@isSaving">
+                    @(isSaving ? "Saving..." : "Save Goods Receipt")
                 </button>
 </PermissionView>
 
@@ -376,8 +377,13 @@ else if (!loading)
         await InvokeAsync(StateHasChanged);
     }
 
+    private bool isSaving;
+
     async Task Save()
     {
+        if (isSaving)
+            return;
+
         request.ConstructionSiteId = SiteId;
         request.Lines = receiptLines
             .Where(x => x.ReceivedQuantity > 0)
@@ -420,11 +426,20 @@ else if (!loading)
             }
         }
 
-        await ProcurementService.CreateGoodsReceiptAsync(request);
-        UiNotifications.Show("Goods receipt created successfully.", UiNotificationType.Success);
-        await Task.Delay(2500);
+        isSaving = true;
 
-        Navigation.NavigateTo($"/goods-receipts/site/{SiteId}", true);
+        try
+        {
+            await ProcurementService.CreateGoodsReceiptAsync(request);
+            UiNotifications.Show("Goods receipt created successfully.", UiNotificationType.Success);
+            await Task.Delay(2500);
+
+            Navigation.NavigateTo($"/goods-receipts/site/{SiteId}", true);
+        }
+        finally
+        {
+            isSaving = false;
+        }
     }
 
     void Cancel()

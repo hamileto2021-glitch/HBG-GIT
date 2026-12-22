@@ -168,6 +168,22 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
         CreatePettyCashAccountRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.AccountName) ||
+            request.AccountName.Trim().Length > 100)
+        {
+            throw new PettyCashManagementException(
+                "Account name is required and must not exceed 100 characters.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        if (request.OpeningBalance < 0 ||
+            request.OpeningBalance > 999999999)
+        {
+            throw new PettyCashManagementException(
+                "Opening balance must be between 0 and 999,999,999.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -281,7 +297,7 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
             CompanyId = companyId,
             ConstructionSiteId = site?.Id,
             AccountCode = accountCode,
-            AccountName = request.AccountName,
+            AccountName = request.AccountName.Trim(),
             OpeningBalance = request.OpeningBalance,
             CurrentBalance = request.OpeningBalance,
             IsActive = true,
@@ -317,6 +333,14 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
         UpdatePettyCashAccountRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.AccountName) ||
+            request.AccountName.Trim().Length > 100)
+        {
+            throw new PettyCashManagementException(
+                "Account name is required and must not exceed 100 characters.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -348,7 +372,24 @@ public sealed class PettyCashAccountService : IPettyCashAccountService
                 cancellationToken);
         }
 
-        account.AccountName = request.AccountName;
+        if (account.IsActive && !request.IsActive)
+        {
+            var hasPendingTransactions =
+                await _dbContext.PettyCashTransactions
+                    .AnyAsync(
+                        x => x.PettyCashAccountId == account.Id &&
+                             !x.IsApproved,
+                        cancellationToken);
+
+            if (hasPendingTransactions)
+            {
+                throw new PettyCashManagementException(
+                    "This account cannot be deactivated while it has pending transactions.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+            }
+        }
+
+        account.AccountName = request.AccountName.Trim();
         account.IsActive = request.IsActive;
         account.UpdatedBy = currentUserId;
 

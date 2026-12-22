@@ -1969,7 +1969,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("CurrentBalance")
-                        .HasColumnType("numeric");
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
 
                     b.Property<DateTime?>("DeletedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1984,7 +1985,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("boolean");
 
                     b.Property<decimal>("OpeningBalance")
-                        .HasColumnType("numeric");
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2009,7 +2011,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("Amount")
-                        .HasColumnType("numeric");
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
 
                     b.Property<DateTime?>("ApprovedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2018,10 +2021,12 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<decimal>("BalanceAfter")
-                        .HasColumnType("numeric");
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
 
                     b.Property<decimal>("BalanceBefore")
-                        .HasColumnType("numeric");
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
 
                     b.Property<Guid?>("CostCodeId")
                         .HasColumnType("uuid");
@@ -2043,7 +2048,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
 
                     b.Property<string>("Description")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<bool>("IsApproved")
                         .HasColumnType("boolean");
@@ -2056,17 +2062,20 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
 
                     b.Property<string>("ReferenceNumber")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<string>("Remarks")
-                        .HasColumnType("text");
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<DateTime>("TransactionDateUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("TransactionType")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2084,7 +2093,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
 
                     b.HasIndex("PettyCashAccountId");
 
-                    b.ToTable("PettyCashTransactions");
+                    b.ToTable("PettyCashTransactions", (string)null);
                 });
 
             modelBuilder.Entity("CSM.Domain.Entities.Finance.Vendor", b =>
@@ -4564,6 +4573,9 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ClientRequestId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
@@ -4621,6 +4633,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasIndex("ConstructionSiteId");
 
                     b.HasIndex("PurchaseOrderId");
+
+                    b.HasIndex("CompanyId", "ClientRequestId")
+                        .IsUnique()
+                        .HasFilter("\"ClientRequestId\" IS NOT NULL");
 
                     b.HasIndex("CompanyId", "ReceiptNumber")
                         .IsUnique();
@@ -6964,22 +6980,24 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                 {
                     b.HasOne("CSM.Domain.Entities.Identity.User", "ApprovedByUser")
                         .WithMany()
-                        .HasForeignKey("ApprovedByUserId");
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.Finance.CostCode", "CostCode")
                         .WithMany()
-                        .HasForeignKey("CostCodeId");
+                        .HasForeignKey("CostCodeId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.Identity.User", "CreatedByUser")
                         .WithMany()
                         .HasForeignKey("CreatedByUserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.HasOne("CSM.Domain.Entities.Finance.PettyCashAccount", "PettyCashAccount")
                         .WithMany("Transactions")
                         .HasForeignKey("PettyCashAccountId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
                     b.Navigation("ApprovedByUser");

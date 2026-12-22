@@ -705,11 +705,16 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             return;
         }
 
+        var expectedDirection = invoice.Type == InvoiceType.ClientInvoice
+            ? PaymentDirection.Incoming
+            : PaymentDirection.Outgoing;
+
         // Completed payments already saved, except the one being changed...
         var paid = await _dbContext.Payments
             .Where(x =>
                 x.InvoiceId == invoiceId &&
                 x.Id != changing.Id &&
+                x.Direction == expectedDirection &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)
             .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
@@ -780,6 +785,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
 
             var invoicePaid = await _dbContext.Payments
                 .Where(x =>
+                    x.PurchaseOrderId == null &&
                     x.InvoiceId.HasValue &&
                     _dbContext.Invoices.Any(invoice =>
                         invoice.Id == x.InvoiceId.Value &&
@@ -861,6 +867,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
 
             var linkedInvoicePaid = await _dbContext.Payments
                 .Where(x =>
+                    x.PurchaseOrderId == null &&
                     x.InvoiceId.HasValue &&
                     _dbContext.Invoices.Any(i =>
                         i.Id == x.InvoiceId.Value &&
@@ -1312,8 +1319,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                         "Vendor Bill does not have an associated vendor.", ManagementErrorType.Validation);
                 }
 
-                if (vendorId.HasValue &&
-                    vendorId.Value != invoice.VendorId.Value)
+                if (vendorId != invoice.VendorId)
                 {
                     throw new PaymentManagementException(
                         "Payment vendor must match the Vendor Bill vendor.", ManagementErrorType.Validation);
@@ -1333,9 +1339,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                     "Payment construction site must match the invoice construction site.", ManagementErrorType.Validation);
             }
 
-            if (invoice.ProjectId.HasValue &&
-                projectId.HasValue &&
-                invoice.ProjectId.Value != projectId.Value)
+            if (invoice.ProjectId != projectId)
             {
                 throw new PaymentManagementException(
                     "Payment project must match the invoice project.", ManagementErrorType.Validation);
@@ -1414,6 +1418,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
 
             var invoiceCompletedAmount = await _dbContext.Payments
                 .Where(x =>
+                    x.PurchaseOrderId == null &&
                     x.InvoiceId.HasValue &&
                     _dbContext.Invoices.Any(invoice =>
                         invoice.Id == x.InvoiceId.Value &&

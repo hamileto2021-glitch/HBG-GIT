@@ -194,6 +194,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                     var purchaseOrder =
                         await _dbContext.PurchaseOrders
                             .Include(x => x.Lines)
+                                .ThenInclude(x => x.Material)
                             .SingleOrDefaultAsync(
                                 x => x.Id == request.PurchaseOrderId,
                                 cancellationToken)
@@ -214,6 +215,72 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             throw new GoodsReceiptManagementException(
                 "You are not assigned to this purchase order's site scope.");
         }
+
+                    if (request.ClientRequestId != Guid.Empty)
+                    {
+                        var existingReceipt = await _dbContext.GoodsReceipts
+                            .IgnoreQueryFilters()
+                            .AsNoTracking()
+                            .Include(x => x.Lines)
+                            .SingleOrDefaultAsync(
+                                x =>
+                                    x.CompanyId == purchaseOrder.CompanyId &&
+                                    x.ClientRequestId == request.ClientRequestId,
+                                cancellationToken);
+
+                        if (existingReceipt is not null)
+                        {
+                            var sameHeader =
+                                !existingReceipt.IsDeleted &&
+                                existingReceipt.PurchaseOrderId == request.PurchaseOrderId &&
+                                existingReceipt.ConstructionSiteId == request.ConstructionSiteId &&
+                                existingReceipt.ReceivedAtUtc == request.ReceivedAtUtc &&
+                                existingReceipt.DeliveryNoteNumber == Clean(request.DeliveryNoteNumber) &&
+                                existingReceipt.VehiclePlateNumber == Clean(request.VehiclePlateNumber) &&
+                                existingReceipt.Remarks == Clean(request.Remarks);
+
+                            var requestedLines = request.Lines
+                                .Select(x => new
+                                {
+                                    x.PurchaseOrderLineId,
+                                    x.ReceivedQuantity,
+                                    x.AcceptedQuantity,
+                                    x.RejectedQuantity,
+                                    RejectionReason = Clean(x.RejectionReason),
+                                    Remarks = Clean(x.Remarks)
+                                })
+                                .OrderBy(x => x.PurchaseOrderLineId)
+                                .ToList();
+
+                            var existingLines = existingReceipt.Lines
+                                .Select(x => new
+                                {
+                                    x.PurchaseOrderLineId,
+                                    x.ReceivedQuantity,
+                                    x.AcceptedQuantity,
+                                    x.RejectedQuantity,
+                                    RejectionReason = x.RejectionReason,
+                                    Remarks = x.Remarks
+                                })
+                                .OrderBy(x => x.PurchaseOrderLineId)
+                                .ToList();
+
+                            var sameLines =
+                                requestedLines.Count == existingLines.Count &&
+                                requestedLines.SequenceEqual(existingLines);
+
+                            if (!sameHeader || !sameLines)
+                            {
+                                throw new GoodsReceiptManagementException(
+                                    "This request ID cannot be reused with different receipt data.");
+                            }
+
+                            goodsReceiptId = existingReceipt.Id;
+
+                            await transaction.CommitAsync(cancellationToken);
+                            return;
+                        }
+                    }
 
                     if (purchaseOrder.Status is not
                         PurchaseOrderStatus.SentToVendor and not
@@ -267,6 +334,9 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                         CompanyId = purchaseOrder.CompanyId,
                         PurchaseOrderId = purchaseOrder.Id,
                         ConstructionSiteId = purchaseOrder.ConstructionSiteId,
+                        ClientRequestId = request.ClientRequestId == Guid.Empty
+                            ? null
+                            : request.ClientRequestId,
                         ReceiptNumber = generatedReceiptNumber,
                         ReceivedAtUtc = request.ReceivedAtUtc,
                         ReceivedBy = currentUserId,
@@ -381,8 +451,15 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 }
                 catch
                 {
-                    await transaction.RollbackAsync(
-                        cancellationToken);
+                    try
+                    {
+                        await transaction.RollbackAsync(
+                            CancellationToken.None);
+                    }
+                    finally
+                    {
+                        _dbContext.ChangeTracker.Clear();
+                    }
 
                     throw;
                 }
@@ -545,12 +622,23 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             .Where(x => !x.IsDeleted)
             .Select(x => new
             {
-                Remaining = Math.Max(0m, x.OrderedQuantity - x.ReceivedQuantity)
+                Remaining = Math.Max(0m, x.OrderedQuantity - x.ReceivedQuantity),
+                Unit = string.IsNullOrWhiteSpace(x.Material.UnitOfMeasure)
+                    ? "units"
+                    : x.Material.UnitOfMeasure.Trim()
             })
             .ToList();
 
-        var remainingLineCount = lines.Count(x => x.Remaining > 0m);
-        var totalRemaining = lines.Sum(x => x.Remaining);
+        var remainingLines = lines
+            .Where(x => x.Remaining > 0m)
+            .ToList();
+
+        var remainingLineCount = remainingLines.Count;
+        var remainingByUnit = remainingLines
+            .GroupBy(x => x.Unit, StringComparer.OrdinalIgnoreCase)
+            .Select(g => $"{g.Sum(x => x.Remaining):N2} {g.Key}")
+            .ToList();
+
         var isResolved = remainingLineCount == 0;
 
         await _notificationPublisher.UpsertPurchaseOrderReminderAsync(
@@ -560,7 +648,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             $"Purchase order materials remaining: {purchaseOrder.PurchaseOrderNumber}",
             isResolved
                 ? "All purchase order materials have been accepted."
-                : $"{remainingLineCount} material line(s) still have {totalRemaining:N2} total quantity remaining.",
+                : $"{remainingLineCount} material line(s) still have {string.Join(", ", remainingByUnit)} remaining.",
             isResolved
                 ? NotificationSeverity.Info
                 : NotificationSeverity.Warning,
@@ -584,18 +672,18 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 "Cannot synchronize a purchase order with no active material lines.");
         }
 
-        var totalOrdered =
-            activeLines.Sum(
-                x => x.OrderedQuantity);
+        var allDelivered = activeLines.All(
+            x => x.ReceivedQuantity >= x.OrderedQuantity);
 
-        var totalReceived =
-            activeLines.Sum(
-                x => x.ReceivedQuantity);
+        var hasReceivedQuantity = activeLines.Any(
+            x => x.ReceivedQuantity > 0m);
 
         purchaseOrder.Status =
-            totalReceived >= totalOrdered
+            allDelivered
                 ? PurchaseOrderStatus.Delivered
-                : PurchaseOrderStatus.PartiallyDelivered;
+                : hasReceivedQuantity
+                    ? PurchaseOrderStatus.PartiallyDelivered
+                    : PurchaseOrderStatus.SentToVendor;
 
         purchaseOrder.UpdatedBy =
             currentUserId;
@@ -625,21 +713,21 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 "Cannot synchronize a material request with no active lines.");
         }
 
-        var totalApproved =
-            activeLines.Sum(
-                x => x.ApprovedQuantity);
+        var totalApproved = activeLines.Sum(
+            x => x.ApprovedQuantity);
 
-        var totalDelivered =
-            activeLines.Sum(
-                x => x.DeliveredQuantity);
+        var allDelivered = activeLines.All(
+            x => x.DeliveredQuantity >= x.ApprovedQuantity);
 
-        if (totalDelivered >= totalApproved &&
-            totalApproved > 0m)
+        var hasDeliveredQuantity = activeLines.Any(
+            x => x.DeliveredQuantity > 0m);
+
+        if (allDelivered && totalApproved > 0m)
         {
             materialRequest.Status =
                 MaterialRequestStatus.Delivered;
         }
-        else if (totalDelivered > 0m)
+        else if (hasDeliveredQuantity)
         {
             materialRequest.Status =
                 MaterialRequestStatus.PartiallyDelivered;

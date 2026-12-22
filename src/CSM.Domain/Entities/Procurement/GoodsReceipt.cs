@@ -5,6 +5,8 @@ namespace CSM.Domain.Entities.Procurement;
 
 public class GoodsReceipt : TenantEntity
 {
+    public Guid? ClientRequestId { get; set; }
+
     public Guid PurchaseOrderId { get; set; }
 
     public Guid ConstructionSiteId { get; set; }

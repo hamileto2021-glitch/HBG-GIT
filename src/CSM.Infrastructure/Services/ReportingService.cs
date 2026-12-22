@@ -1906,7 +1906,8 @@ public sealed class ReportingService : IReportingService
             .Where(t =>
                 (!companyId.HasValue || t.PettyCashAccount.CompanyId == companyId.Value) &&
                 !t.PettyCashAccount.IsDeleted &&
-                !t.IsDeleted)
+                !t.IsDeleted &&
+                t.IsApproved)
             .GroupBy(t => new
             {
                 AccountId = t.PettyCashAccount.Id,

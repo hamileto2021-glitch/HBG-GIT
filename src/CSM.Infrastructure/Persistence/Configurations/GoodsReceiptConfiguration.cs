@@ -25,6 +25,10 @@ public class GoodsReceiptConfiguration :
             x.ReceiptNumber
         }).IsUnique();
 
+        builder.HasIndex(x => new { x.CompanyId, x.ClientRequestId })
+            .IsUnique()
+            .HasFilter("\"ClientRequestId\" IS NOT NULL");
+
         builder.HasOne(x => x.PurchaseOrder)
             .WithMany(x => x.GoodsReceipts)
             .HasForeignKey(x => x.PurchaseOrderId)

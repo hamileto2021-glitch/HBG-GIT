@@ -4,6 +4,8 @@ public class CreateGoodsReceiptRequest
 {
     public Guid ConstructionSiteId { get; set; }
 
+    public Guid ClientRequestId { get; set; } = Guid.NewGuid();
+
     public Guid PurchaseOrderId { get; set; }
 
     public string ReceiptNumber { get; set; } = string.Empty;

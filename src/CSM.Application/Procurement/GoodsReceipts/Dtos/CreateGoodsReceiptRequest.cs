@@ -2,6 +2,8 @@ namespace CSM.Application.Procurement.GoodsReceipts.Dtos;
 
 public sealed class CreateGoodsReceiptRequest
 {
+    public Guid ClientRequestId { get; set; }
+
     public Guid PurchaseOrderId { get; set; }
 
     public Guid ConstructionSiteId { get; set; }

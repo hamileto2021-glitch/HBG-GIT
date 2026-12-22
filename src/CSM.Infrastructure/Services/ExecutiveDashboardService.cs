@@ -250,6 +250,7 @@ public sealed class ExecutiveDashboardService
         var invoicePaymentRows = await _context.Payments
             .AsNoTracking()
             .Where(payment =>
+                payment.PurchaseOrderId == null &&
                 payment.InvoiceId.HasValue &&
                 invoiceIds.Contains(payment.InvoiceId.Value) &&
                 payment.Status == Domain.Enums.PaymentStatus.Completed &&

@@ -122,6 +122,7 @@ public sealed class PurchaseOrderPaymentReminderService
                         i.Id != excludedInvoiceId)
                     .SelectMany(i => i.Payments)
                     .Where(p =>
+                        p.PurchaseOrderId == null &&
                         p.Id != excludedPaymentId &&
                         !p.IsDeleted &&
                         p.Status == PaymentStatus.Completed &&

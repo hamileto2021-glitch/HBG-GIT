@@ -804,9 +804,19 @@ public sealed class InvoiceService : IInvoiceService
         Guid invoiceId,
         CancellationToken cancellationToken)
     {
+        var invoiceType = await _dbContext.Invoices
+            .Where(x => x.Id == invoiceId && !x.IsDeleted)
+            .Select(x => x.Type)
+            .SingleAsync(cancellationToken);
+
+        var expectedDirection = invoiceType == InvoiceType.ClientInvoice
+            ? PaymentDirection.Incoming
+            : PaymentDirection.Outgoing;
+
         return await _dbContext.Payments
             .Where(x =>
                 x.InvoiceId == invoiceId &&
+                x.Direction == expectedDirection &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)
             .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;

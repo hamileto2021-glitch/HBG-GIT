@@ -61,6 +61,36 @@ public sealed class PettyCashTransactionService
         CreatePettyCashTransactionRequest request,
         CancellationToken cancellationToken = default)
     {
+        if (string.IsNullOrWhiteSpace(request.ReferenceNumber) ||
+            request.ReferenceNumber.Trim().Length > 100)
+        {
+            throw new PettyCashManagementException(
+                "Reference number is required and must not exceed 100 characters.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Description) ||
+            request.Description.Trim().Length > 1000)
+        {
+            throw new PettyCashManagementException(
+                "Description is required and must not exceed 1,000 characters.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        if (request.Remarks?.Trim().Length > 2000)
+        {
+            throw new PettyCashManagementException(
+                "Remarks must not exceed 2,000 characters.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
+        if (request.Amount < 0.01m || request.Amount > 999999999m)
+        {
+            throw new PettyCashManagementException(
+                "Amount must be between 0.01 and 999,999,999.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+        }
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -75,6 +105,33 @@ public sealed class PettyCashTransactionService
             actor,
             account,
             cancellationToken);
+
+        EnsureAccountIsActive(account);
+
+        CostCode? costCode = null;
+        if (request.CostCodeId.HasValue)
+        {
+            costCode = await _dbContext.CostCodes
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x =>
+                    x.Id == request.CostCodeId.Value &&
+                    x.CompanyId == account.CompanyId &&
+                    x.IsActive &&
+                    !x.IsDeleted &&
+                    (account.ConstructionSiteId == null
+                        ? x.ConstructionSiteId == null
+                        : x.ConstructionSiteId == null ||
+                          x.ConstructionSiteId == account.ConstructionSiteId),
+                    cancellationToken);
+
+            if (costCode is null)
+            {
+                throw new PettyCashManagementException(
+                    "The selected cost code is inactive, deleted, or outside the petty cash account's company/site scope.",
+                    CSM.Application.Common.Exceptions.ManagementErrorType.Validation);
+            }
+        }
 
         if (request.Amount <= 0)
         {
@@ -101,7 +158,7 @@ public sealed class PettyCashTransactionService
         var transaction = new PettyCashTransaction
         {
             PettyCashAccountId = account.Id,
-            CostCodeId = request.CostCodeId,
+            CostCodeId = costCode?.Id,
             CreatedByUserId = currentUserId,
             ReferenceNumber = request.ReferenceNumber.Trim(),
             TransactionType = type,
@@ -138,14 +195,6 @@ public sealed class PettyCashTransactionService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        if (transaction.CostCodeId.HasValue)
-        {
-            transaction.CostCode = await _dbContext.CostCodes
-                .FindAsync(
-                    [transaction.CostCodeId.Value],
-                    cancellationToken);
-        }
 
         return Map(transaction);
     }
@@ -192,6 +241,8 @@ public sealed class PettyCashTransactionService
             actor,
             account,
             cancellationToken);
+
+        EnsureAccountIsActive(account);
 
         if (transaction.IsApproved)
         {
@@ -240,6 +291,16 @@ public sealed class PettyCashTransactionService
 
         return Map(transaction);
                 });
+    }
+
+    private static void EnsureAccountIsActive(PettyCashAccount account)
+    {
+        if (!account.IsActive)
+        {
+            throw new PettyCashManagementException(
+                "This petty cash account is inactive and cannot be used.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
     }
 
     private async Task EnsureAccountSiteAccessAsync(
