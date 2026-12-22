@@ -202,10 +202,14 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             request.Lines,
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        var purchaseOrderId =
+            await _dbContext.Database.CreateExecutionStrategy()
+                .ExecuteAsync(async () =>
+                {
+                    await using var transaction =
+                        await _dbContext.Database.BeginTransactionAsync(
+                            IsolationLevel.Serializable,
+                            cancellationToken);
 
         if (request.MaterialRequestId.HasValue)
         {
@@ -300,10 +304,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+
+                    return record.Id;
+                });
 
         return await GetResponseAsync(
-            record.Id,
+            purchaseOrderId,
             cancellationToken);
     }
 
