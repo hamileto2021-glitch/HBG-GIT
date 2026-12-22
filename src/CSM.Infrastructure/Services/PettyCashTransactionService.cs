@@ -158,8 +158,11 @@ public sealed class PettyCashTransactionService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
-        await using var dbTransaction =
-            await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var dbTransaction =
+                    await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var transaction = await _dbContext.PettyCashTransactions
             .Include(x => x.PettyCashAccount)
@@ -236,6 +239,7 @@ public sealed class PettyCashTransactionService
         await dbTransaction.CommitAsync(cancellationToken);
 
         return Map(transaction);
+                });
     }
 
     private async Task EnsureAccountSiteAccessAsync(

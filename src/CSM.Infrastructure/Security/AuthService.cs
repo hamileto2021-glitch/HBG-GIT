@@ -729,8 +729,15 @@ public async Task<int> RevokeOtherSessionsAsync(
             SHA256.HashData(Encoding.UTF8.GetBytes(request.Token.Trim())));
         var utcNow = DateTime.UtcNow;
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                // Reset tracked state before a retry so entities from a failed
+                // transaction cannot suppress updates in the next attempt.
+                _dbContext.ChangeTracker.Clear();
+
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var resetToken = await _dbContext.PasswordResetTokens
             .SingleOrDefaultAsync(
@@ -795,10 +802,11 @@ public async Task<int> RevokeOtherSessionsAsync(
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                });
     }
 
-    private static void ValidatePassword(string password)
+private static void ValidatePassword(string password)
     {
         if (string.IsNullOrEmpty(password) ||
             password.Length != 6 ||

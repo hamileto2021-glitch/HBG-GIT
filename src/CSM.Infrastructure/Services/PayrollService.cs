@@ -491,10 +491,13 @@ public sealed class PayrollService : IPayrollService
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockPayrollAsync(
             payrollRecordId,
@@ -686,6 +689,7 @@ case WageType.Daily:
         await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
+                });
     }
 
     public async Task<PayrollResponse> ApproveAsync(
@@ -709,10 +713,13 @@ case WageType.Daily:
                 "You are not authorized to approve payroll.");
         }
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockPayrollAsync(
             payrollRecordId,
@@ -751,6 +758,7 @@ case WageType.Daily:
         await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
+                });
     }
 
     public async Task<PayrollResponse> MarkPaidAsync(
@@ -774,10 +782,13 @@ case WageType.Daily:
                 "You are not authorized to approve payroll.");
         }
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockPayrollAsync(
             payrollRecordId,
@@ -825,6 +836,7 @@ case WageType.Daily:
         await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
+                });
     }
 
     public async Task<PayrollResponse> CancelAsync(
@@ -839,10 +851,13 @@ case WageType.Daily:
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockPayrollAsync(
             payrollRecordId,
@@ -881,6 +896,7 @@ case WageType.Daily:
         await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
+                });
     }
 
     public async Task<PayrollResponse> AddAdjustmentAsync(
@@ -895,10 +911,13 @@ case WageType.Daily:
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockPayrollAsync(
             payrollRecordId,
@@ -971,6 +990,7 @@ case WageType.Daily:
         await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
+                });
     }
 
     public async Task<byte[]> GeneratePayslipAsync(

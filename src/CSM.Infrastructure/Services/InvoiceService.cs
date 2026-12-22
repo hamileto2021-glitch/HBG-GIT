@@ -397,10 +397,13 @@ public sealed class InvoiceService : IInvoiceService
         UpdateInvoiceRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
@@ -529,11 +532,11 @@ public sealed class InvoiceService : IInvoiceService
 
             await _dbContext.SaveChangesAsync(cancellationToken);
 
-            await transaction.CommitAsync(cancellationToken);
-
             var currentPaidAmount = await GetPaidAmountAsync(
                 invoice.Id,
                 cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
 
             return Map(invoice, currentPaidAmount);
         }
@@ -587,13 +590,14 @@ public sealed class InvoiceService : IInvoiceService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
-
         var paidAmount = await GetPaidAmountAsync(
             invoice.Id,
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(invoice, paidAmount);
+                });
     }
 
     public async Task<InvoiceResponse> ChangeStatusAsync(
@@ -602,10 +606,13 @@ public sealed class InvoiceService : IInvoiceService
         ChangeInvoiceStatusRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
@@ -668,13 +675,15 @@ public sealed class InvoiceService : IInvoiceService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
         var paidAmount = await GetPaidAmountAsync(
             invoice.Id,
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(invoice, paidAmount);
+                });
     }
 
     private async Task<User> GetActorAsync(
@@ -945,10 +954,13 @@ public sealed class InvoiceService : IInvoiceService
         Guid invoiceId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
@@ -999,26 +1011,29 @@ public sealed class InvoiceService : IInvoiceService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
 
         var paid = await GetPaidAmountAsync(
             invoice.Id,
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(invoice, paid);
+                });
     }
-
-
 
     public async Task<InvoiceResponse> CancelAsync(
         Guid currentUserId,
         Guid invoiceId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
@@ -1078,6 +1093,7 @@ public sealed class InvoiceService : IInvoiceService
         await transaction.CommitAsync(cancellationToken);
 
         return Map(invoice, paid);
+                });
     }
 
     private static void EnsureValidTransition(

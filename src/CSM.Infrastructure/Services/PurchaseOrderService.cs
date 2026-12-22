@@ -330,10 +330,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
@@ -569,9 +572,10 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return await GetResponseAsync(
-            record.Id,
-            cancellationToken);
+                return await GetResponseAsync(
+                    record.Id,
+                    cancellationToken);
+            });
     }
 
     public async Task<PurchaseOrderResponse> SubmitAsync(
@@ -589,10 +593,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
@@ -650,7 +657,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(record);
+                return Map(record);
+            });
     }
 
     public async Task<PurchaseOrderResponse> ApproveAsync(
@@ -668,10 +676,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to approve purchase orders.",
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
@@ -728,7 +739,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(record);
+                return Map(record);
+            });
     }
 
     public async Task<PurchaseOrderResponse> SendToVendorAsync(
@@ -746,10 +758,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
@@ -827,7 +842,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(record);
+                return Map(record);
+            });
     }
 
     public async Task<PurchaseOrderResponse> CancelAsync(
@@ -845,10 +861,13 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
@@ -987,7 +1006,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return await GetResponseAsync(record.Id, cancellationToken);
+                return await GetResponseAsync(record.Id, cancellationToken);
+            });
     }
 
     private async Task LockMaterialRequestAsync(

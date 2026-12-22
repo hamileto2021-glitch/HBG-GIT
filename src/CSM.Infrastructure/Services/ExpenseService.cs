@@ -417,10 +417,13 @@ public sealed class ExpenseService : IExpenseService
 
         await EnsureCanChangeStatusAsync(actor, request.Status, cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockExpenseAsync(expenseId, cancellationToken);
 
@@ -528,7 +531,8 @@ public sealed class ExpenseService : IExpenseService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(expense);
+                return Map(expense);
+            });
     }
 
     private async Task<User> GetActorAsync(

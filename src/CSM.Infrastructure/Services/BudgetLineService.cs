@@ -88,10 +88,13 @@ public sealed class BudgetLineService : IBudgetLineService
             request.BudgetedAmount,
             request.RevisedAmount);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockBudgetAsync(request.BudgetId, cancellationToken);
 
@@ -166,7 +169,8 @@ public sealed class BudgetLineService : IBudgetLineService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(line);
+                return Map(line);
+            });
     }
 
     public async Task<BudgetLineResponse> UpdateAsync(
@@ -181,10 +185,13 @@ public sealed class BudgetLineService : IBudgetLineService
 
         EnsureCanModify(actor);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         var line = await GetBudgetLineAsync(
             budgetLineId,
@@ -263,7 +270,8 @@ public sealed class BudgetLineService : IBudgetLineService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(line);
+                return Map(line);
+            });
     }
 
     private async Task<User> GetActorAsync(
@@ -411,10 +419,13 @@ public sealed class BudgetLineService : IBudgetLineService
 
         EnsureCanModify(actor);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         var line = await GetBudgetLineAsync(
             budgetLineId,
@@ -449,7 +460,8 @@ public sealed class BudgetLineService : IBudgetLineService
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            });
     }
 
     private static void EnsureBudgetEditable(

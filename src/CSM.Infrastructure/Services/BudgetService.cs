@@ -322,10 +322,13 @@ public sealed class BudgetService : IBudgetService
             actor,
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockBudgetAsync(budgetId, cancellationToken);
 
@@ -390,7 +393,8 @@ public sealed class BudgetService : IBudgetService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(budget);
+                return Map(budget);
+            });
     }
 
     public async Task<BudgetResponse> ChangeStatusAsync(
@@ -407,10 +411,13 @@ public sealed class BudgetService : IBudgetService
             actor,
             cancellationToken);
 
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.ReadCommitted,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         await LockBudgetAsync(budgetId, cancellationToken);
 
@@ -455,7 +462,8 @@ public sealed class BudgetService : IBudgetService
 
         await transaction.CommitAsync(cancellationToken);
 
-        return Map(budget);
+                return Map(budget);
+            });
     }
 
     private async Task<User> GetActorAsync(

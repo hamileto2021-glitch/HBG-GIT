@@ -86,10 +86,13 @@ public sealed class InvoiceLineService : IInvoiceLineService
         CreateInvoiceLineRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(
             currentUserId,
@@ -160,6 +163,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
         await transaction.CommitAsync(cancellationToken);
 
         return Map(line);
+                });
     }
 
     public async Task<InvoiceLineResponse> UpdateAsync(
@@ -168,10 +172,13 @@ public sealed class InvoiceLineService : IInvoiceLineService
         UpdateInvoiceLineRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(
             currentUserId,
@@ -235,6 +242,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
         await transaction.CommitAsync(cancellationToken);
 
         return Map(line);
+                });
     }
 
     public async Task DeleteAsync(
@@ -242,10 +250,13 @@ public sealed class InvoiceLineService : IInvoiceLineService
         Guid invoiceLineId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                System.Data.IsolationLevel.Serializable,
-                cancellationToken);
+        await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        System.Data.IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(
             currentUserId,
@@ -286,6 +297,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
             cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
+                });
     }
 
     private async Task<User> GetActorAsync(

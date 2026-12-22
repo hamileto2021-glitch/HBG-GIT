@@ -285,7 +285,11 @@ var record = new MaterialRequest
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable,
                 cancellationToken);
@@ -338,6 +342,7 @@ var record = new MaterialRequest
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+        });
 
         return await GetResponseAsync(
             materialRequestId,
@@ -519,7 +524,10 @@ var record = new MaterialRequest
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable, cancellationToken);
 
@@ -590,6 +598,7 @@ var record = new MaterialRequest
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+        });
     }
 
 
@@ -605,7 +614,10 @@ var record = new MaterialRequest
 
         await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable,
                 cancellationToken);
@@ -724,6 +736,7 @@ var record = new MaterialRequest
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+        });
     }
 
     public async Task<MaterialRequestResponse> RejectAsync(
@@ -735,7 +748,10 @@ var record = new MaterialRequest
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable, cancellationToken);
 
@@ -789,6 +805,7 @@ var record = new MaterialRequest
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+        });
     }
 
 
@@ -801,7 +818,10 @@ var record = new MaterialRequest
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        await using var transaction =
+        return await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+await using var transaction =
             await _dbContext.Database.BeginTransactionAsync(
                 IsolationLevel.Serializable, cancellationToken);
 
@@ -861,6 +881,7 @@ var record = new MaterialRequest
             await transaction.RollbackAsync(cancellationToken);
             throw;
         }
+        });
     }
 
 

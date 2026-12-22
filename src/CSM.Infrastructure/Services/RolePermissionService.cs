@@ -78,8 +78,11 @@ public sealed class RolePermissionService : IRolePermissionService
             throw new UserManagementException("Role was not found.");
         }
 
-        await using var transaction =
-            await _db.Database.BeginTransactionAsync(cancellationToken);
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction =
+                await _db.Database.BeginTransactionAsync(cancellationToken);
 
         await _db.RoleGranularPermissions
             .Where(x => x.RoleId == roleId)
@@ -97,5 +100,6 @@ public sealed class RolePermissionService : IRolePermissionService
 
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+            });
     }
 }

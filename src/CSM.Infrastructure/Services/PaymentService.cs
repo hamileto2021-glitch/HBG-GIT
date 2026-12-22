@@ -193,10 +193,13 @@ public sealed class PaymentService : IPaymentService
         CreatePaymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted,
-                cancellationToken);
+        var payment = await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.ReadCommitted,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
@@ -316,6 +319,9 @@ public sealed class PaymentService : IPaymentService
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+                return payment;
+            });
+
         if (payment.InvoiceId.HasValue)
         {
             await _dbContext.Entry(payment)
@@ -332,10 +338,13 @@ public sealed class PaymentService : IPaymentService
         UpdatePaymentRequest request,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        var payment = await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
@@ -398,6 +407,9 @@ public sealed class PaymentService : IPaymentService
         await _dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
+                return payment;
+            });
+
         if (payment.InvoiceId.HasValue)
         {
             await _dbContext.Entry(payment)
@@ -413,10 +425,13 @@ public sealed class PaymentService : IPaymentService
         Guid paymentId,
         CancellationToken cancellationToken = default)
     {
-        await using var transaction =
-            await _dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable,
-                cancellationToken);
+        await _dbContext.Database.CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaction =
+                    await _dbContext.Database.BeginTransactionAsync(
+                        IsolationLevel.Serializable,
+                        cancellationToken);
 
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
@@ -450,7 +465,8 @@ public sealed class PaymentService : IPaymentService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            });
     }
 
     // ------------------------------------------------------------------
@@ -518,10 +534,13 @@ private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
     PaymentStatus newStatus,
     CancellationToken cancellationToken)
 {
-    await using var transaction =
-        await _dbContext.Database.BeginTransactionAsync(
-            IsolationLevel.Serializable,
-            cancellationToken);
+    return await _dbContext.Database.CreateExecutionStrategy()
+        .ExecuteAsync(async () =>
+        {
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    cancellationToken);
 
     var (payment, actor) = await LoadForStatusChangeAsync(
         currentUserId,
@@ -601,7 +620,8 @@ private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
     await _dbContext.SaveChangesAsync(cancellationToken);
     await transaction.CommitAsync(cancellationToken);
 
-    return Map(payment);
+            return Map(payment);
+        });
 }
 
 private Task UpdatePurchaseOrderPaymentReminderAsync(
