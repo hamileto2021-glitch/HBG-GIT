@@ -322,6 +322,13 @@ public sealed class BudgetService : IBudgetService
             actor,
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockBudgetAsync(budgetId, cancellationToken);
+
         var budget = await GetBudgetForUpdateAsync(
             budgetId,
             cancellationToken);
@@ -381,6 +388,8 @@ public sealed class BudgetService : IBudgetService
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(budget);
     }
 
@@ -397,6 +406,13 @@ public sealed class BudgetService : IBudgetService
         await EnsureCanModify(
             actor,
             cancellationToken);
+
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockBudgetAsync(budgetId, cancellationToken);
 
         var budget = await GetBudgetForUpdateAsync(
             budgetId,
@@ -436,6 +452,8 @@ public sealed class BudgetService : IBudgetService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(budget);
     }
@@ -537,6 +555,21 @@ public sealed class BudgetService : IBudgetService
         }
 
         return budget;
+    }
+
+    private async Task LockBudgetAsync(
+        Guid budgetId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Budgets"
+                WHERE "Id" = {budgetId}
+                  AND "IsDeleted" = FALSE
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
     }
 
     private async Task<Budget> GetBudgetForUpdateAsync(

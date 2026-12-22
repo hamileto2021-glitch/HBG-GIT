@@ -491,6 +491,15 @@ public sealed class PayrollService : IPayrollService
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockPayrollAsync(
+            payrollRecordId,
+            cancellationToken);
+
         var record = await GetPayrollAsync(
             payrollRecordId,
             cancellationToken);
@@ -674,6 +683,8 @@ case WageType.Daily:
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(record);
     }
 
@@ -697,6 +708,15 @@ case WageType.Daily:
             throw new PayrollManagementException(
                 "You are not authorized to approve payroll.");
         }
+
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockPayrollAsync(
+            payrollRecordId,
+            cancellationToken);
 
         var record = await GetPayrollAsync(
             payrollRecordId,
@@ -728,6 +748,8 @@ case WageType.Daily:
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(record);
     }
 
@@ -751,6 +773,15 @@ case WageType.Daily:
             throw new PayrollManagementException(
                 "You are not authorized to approve payroll.");
         }
+
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockPayrollAsync(
+            payrollRecordId,
+            cancellationToken);
 
         var record = await GetPayrollAsync(
             payrollRecordId,
@@ -791,6 +822,8 @@ case WageType.Daily:
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(record);
     }
 
@@ -805,6 +838,15 @@ case WageType.Daily:
             cancellationToken);
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
+
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockPayrollAsync(
+            payrollRecordId,
+            cancellationToken);
 
         var record = await GetPayrollAsync(
             payrollRecordId,
@@ -836,6 +878,8 @@ case WageType.Daily:
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(record);
     }
 
@@ -850,6 +894,15 @@ case WageType.Daily:
             cancellationToken);
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
+
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockPayrollAsync(
+            payrollRecordId,
+            cancellationToken);
 
         var record = await GetPayrollAsync(
             payrollRecordId,
@@ -914,6 +967,8 @@ case WageType.Daily:
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
     }
@@ -1121,6 +1176,20 @@ case WageType.Daily:
                 cancellationToken)
             ?? throw new PayrollManagementException(
                 "Current user was not found.");
+    }
+
+    private async Task LockPayrollAsync(
+        Guid payrollRecordId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "PayrollRecords"
+                WHERE "Id" = {payrollRecordId}
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
     }
 
     private async Task<PayrollRecord> GetPayrollAsync(

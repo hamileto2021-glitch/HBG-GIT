@@ -84,17 +84,24 @@ public sealed class PaymentService : IPaymentService
         if (visibleSites is not null)
         {
             query = query.Where(x =>
-                (x.Invoice != null
-                    ? x.Invoice.ConstructionSiteId
+                x.Invoice != null
+                    ? (
+                        (x.Invoice.ConstructionSiteId.HasValue &&
+                         visibleSites.Contains(x.Invoice.ConstructionSiteId.Value)) ||
+                        (x.Invoice.ConstructionSiteId == null &&
+                         x.Invoice.ProjectId != Guid.Empty &&
+                         _dbContext.Projects.Any(project =>
+                             project.Id == x.Invoice.ProjectId &&
+                             project.CompanyId == x.Invoice.CompanyId &&
+                             project.ConstructionSiteId != Guid.Empty &&
+                             visibleSites.Contains(project.ConstructionSiteId) &&
+                             !project.IsDeleted))
+                      )
                     : x.PurchaseOrder != null
-                        ? x.PurchaseOrder.ConstructionSiteId
-                        : x.ConstructionSiteId) != null &&
-                visibleSites.Contains(
-                    (x.Invoice != null
-                        ? x.Invoice.ConstructionSiteId
-                        : x.PurchaseOrder != null
-                            ? x.PurchaseOrder.ConstructionSiteId
-                            : x.ConstructionSiteId)!.Value));
+                        ? x.PurchaseOrder.ConstructionSiteId != Guid.Empty &&
+                          visibleSites.Contains(x.PurchaseOrder.ConstructionSiteId)
+                        : x.ConstructionSiteId.HasValue &&
+                          visibleSites.Contains(x.ConstructionSiteId.Value));
         }
 
         var payments = await query
@@ -152,10 +159,16 @@ public sealed class PaymentService : IPaymentService
             .Where(p =>
                 !p.IsDeleted &&
                 (p.Invoice != null
-                    ? p.Invoice.ConstructionSiteId
+                    ? p.Invoice.ConstructionSiteId == null &&
+                      (p.Invoice.ProjectId == null ||
+                       !_dbContext.Projects.Any(project =>
+                           project.Id == p.Invoice.ProjectId &&
+                           project.CompanyId == p.Invoice.CompanyId &&
+                           project.ConstructionSiteId != Guid.Empty &&
+                           !project.IsDeleted))
                     : p.PurchaseOrder != null
-                        ? p.PurchaseOrder.ConstructionSiteId
-                        : p.ConstructionSiteId) == null);
+                        ? p.PurchaseOrder.ConstructionSiteId == Guid.Empty
+                        : p.ConstructionSiteId == null));
 
         if (!IsSuperAdmin(actor))
         {
@@ -180,6 +193,11 @@ public sealed class PaymentService : IPaymentService
         CreatePaymentRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.ReadCommitted,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
         await EnsureCanManageAsync(actor, cancellationToken);
@@ -296,6 +314,7 @@ public sealed class PaymentService : IPaymentService
         // invoice. (It used to trigger a recalculation that reset Draft and
         // Cancelled invoices to Issued.)
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         if (payment.InvoiceId.HasValue)
         {
@@ -313,11 +332,22 @@ public sealed class PaymentService : IPaymentService
         UpdatePaymentRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
         await EnsureCanManageAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        await EnsureSiteAccess(actor, await GetEffectiveSiteIdAsync(payment, cancellationToken), cancellationToken);
+
+        await LockPaymentAsync(payment, cancellationToken);
 
         EnsureCompanyAccess(actor, payment.CompanyId);
 
@@ -366,6 +396,7 @@ public sealed class PaymentService : IPaymentService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         if (payment.InvoiceId.HasValue)
         {
@@ -382,11 +413,20 @@ public sealed class PaymentService : IPaymentService
         Guid paymentId,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
         await EnsureCanManageAsync(actor, cancellationToken);
 
         var payment = await GetPaymentAsync(paymentId, cancellationToken);
+
+        EnsureCompanyAccess(actor, payment.CompanyId);
+
+        await LockPaymentAsync(payment, cancellationToken);
 
         EnsureCompanyAccess(actor, payment.CompanyId);
 
@@ -410,6 +450,7 @@ public sealed class PaymentService : IPaymentService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // ------------------------------------------------------------------
@@ -487,6 +528,30 @@ private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
         paymentId,
         cancellationToken);
 
+    await LockPaymentAsync(payment, cancellationToken);
+
+    EnsureCompanyAccess(actor, payment.CompanyId);
+
+    await EnsureSiteAccess(
+        actor,
+        await GetEffectiveSiteIdAsync(payment, cancellationToken),
+        cancellationToken);
+
+    if (payment.InvoiceId.HasValue)
+    {
+        await LockInvoiceAsync(payment, cancellationToken);
+    }
+
+    var linkedPurchaseOrderId =
+        payment.PurchaseOrderId ?? payment.Invoice?.PurchaseOrderId;
+
+    if (linkedPurchaseOrderId.HasValue)
+    {
+        await LockPurchaseOrderAsync(
+            linkedPurchaseOrderId.Value,
+            cancellationToken);
+    }
+
     EnsureValidTransition(payment.Status, newStatus);
 
     if (newStatus == PaymentStatus.Completed)
@@ -546,6 +611,62 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         return _purchaseOrderPaymentReminderService.RefreshForPaymentChangeAsync(
             payment,
             cancellationToken);
+    }
+
+    private async Task LockPayrollAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        var payrollRecordId = payment.PayrollRecordId!.Value;
+
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "PayrollRecords"
+                WHERE "Id" = {payrollRecordId}
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
+
+        if (payment.PayrollRecord is not null)
+        {
+            await _dbContext.Entry(payment.PayrollRecord)
+                .ReloadAsync(cancellationToken);
+        }
+    }
+
+    private async Task LockPurchaseOrderAsync(
+        Guid purchaseOrderId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "PurchaseOrders"
+                WHERE "Id" = {purchaseOrderId}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+    }
+
+    private async Task LockInvoiceAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Invoices"
+                WHERE "Id" = {payment.InvoiceId!.Value}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+
+        if (payment.Invoice is not null)
+        {
+            await _dbContext.Entry(payment.Invoice)
+                .ReloadAsync(cancellationToken);
+        }
     }
 
     // The single recalculation. Stages changes only; the caller saves.
@@ -753,6 +874,10 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         Payment payment,
         CancellationToken cancellationToken)
     {
+        await LockPayrollAsync(
+            payment,
+            cancellationToken);
+
         var payroll = await _dbContext.PayrollRecords
             .SingleOrDefaultAsync(
                 x =>
@@ -767,11 +892,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 "Linked payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
         }
 
-        if (payroll.Status != PayrollStatus.Approved &&
-            payroll.Status != PayrollStatus.Paid)
+        if (payment.Amount != payroll.NetPay)
         {
             throw new PaymentManagementException(
-                "Linked payroll must be approved or manually marked as paid.", ManagementErrorType.Conflict);
+                "Payment amount no longer matches the linked payroll net pay. Update the payment before completing it.",
+                ManagementErrorType.Conflict);
+        }
+
+        if (payroll.Status != PayrollStatus.Approved)
+        {
+            throw new PaymentManagementException(
+                "Linked payroll must be approved and not already paid.", ManagementErrorType.Conflict);
         }
 
         var paidByAnother = await _dbContext.Payments
@@ -801,6 +932,10 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         Payment payment,
         CancellationToken cancellationToken)
     {
+        await LockPayrollAsync(
+            payment,
+            cancellationToken);
+
         var payroll = await _dbContext.PayrollRecords
             .SingleOrDefaultAsync(
                 x =>
@@ -1012,6 +1147,30 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         }
 
         return actor.CompanyId.Value;
+    }
+
+    private async Task LockPaymentAsync(
+        Payment payment,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Payments"
+                WHERE "Id" = {payment.Id}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+
+        await _dbContext.Entry(payment)
+            .ReloadAsync(cancellationToken);
+
+        var invoiceReference = _dbContext.Entry(payment)
+            .Reference(x => x.Invoice);
+
+        invoiceReference.IsLoaded = false;
+
+        await invoiceReference.LoadAsync(cancellationToken);
     }
 
     private async Task<Payment> GetPaymentAsync(
@@ -1279,10 +1438,9 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 throw new PaymentManagementException(
                     "Payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
 
-            if (payroll.Status != PayrollStatus.Approved &&
-                payroll.Status != PayrollStatus.Paid)
+            if (payroll.Status != PayrollStatus.Approved)
                 throw new PaymentManagementException(
-                    "Only approved or manually paid payroll can be paid.", ManagementErrorType.Conflict);
+                    "Only approved payroll can be paid.", ManagementErrorType.Conflict);
 
             if (amount != payroll.NetPay)
                 throw new PaymentManagementException(

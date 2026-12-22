@@ -158,6 +158,9 @@ public sealed class PettyCashTransactionService
     {
         var actor = await GetActorAsync(currentUserId, cancellationToken);
 
+        await using var dbTransaction =
+            await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+
         var transaction = await _dbContext.PettyCashTransactions
             .Include(x => x.PettyCashAccount)
             .SingleOrDefaultAsync(
@@ -167,6 +170,18 @@ public sealed class PettyCashTransactionService
                 "Petty cash transaction not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
 
         var account = transaction.PettyCashAccount;
+
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "PettyCashAccounts"
+                WHERE "Id" = {account.Id}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+
+        await _dbContext.Entry(account).ReloadAsync(cancellationToken);
+        await _dbContext.Entry(transaction).ReloadAsync(cancellationToken);
 
         EnsureCompanyAccess(actor, account.CompanyId);
 
@@ -218,6 +233,7 @@ public sealed class PettyCashTransactionService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await dbTransaction.CommitAsync(cancellationToken);
 
         return Map(transaction);
     }

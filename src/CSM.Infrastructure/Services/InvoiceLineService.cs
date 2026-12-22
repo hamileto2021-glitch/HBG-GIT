@@ -86,6 +86,11 @@ public sealed class InvoiceLineService : IInvoiceLineService
         CreateInvoiceLineRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -95,10 +100,11 @@ public sealed class InvoiceLineService : IInvoiceLineService
         var invoice = await GetInvoiceAsync(
             invoiceId,
             cancellationToken);
-
         EnsureCompanyAccess(
             actor,
             invoice.CompanyId);
+
+        await LockInvoiceAsync(invoice, cancellationToken);
 
         await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
@@ -151,6 +157,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
             invoice,
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(line);
     }
 
@@ -160,6 +168,11 @@ public sealed class InvoiceLineService : IInvoiceLineService
         UpdateInvoiceLineRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -178,6 +191,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
             line.InvoiceId,
             cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
         await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
         EnsureInvoiceEditable(invoice);
@@ -218,6 +232,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
             invoice,
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(line);
     }
 
@@ -226,6 +242,11 @@ public sealed class InvoiceLineService : IInvoiceLineService
         Guid invoiceLineId,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(
             currentUserId,
             cancellationToken);
@@ -244,6 +265,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
             line.InvoiceId,
             cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
         await EnsureInvoiceSiteAccessAsync(actor, invoice, cancellationToken);
 
         EnsureInvoiceEditable(invoice);
@@ -262,6 +284,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
         await RecalculateInvoiceTotalsAsync(
             invoice,
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private async Task<User> GetActorAsync(
@@ -460,6 +484,22 @@ public sealed class InvoiceLineService : IInvoiceLineService
             throw new InvoiceLineManagementException(
                 "Invoice line tax amount cannot be negative.");
         }
+    }
+
+    private async Task LockInvoiceAsync(
+        Invoice invoice,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Invoices"
+                WHERE "Id" = {invoice.Id}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+
+        await _dbContext.Entry(invoice).ReloadAsync(cancellationToken);
     }
 
     private async Task RecalculateInvoiceTotalsAsync(

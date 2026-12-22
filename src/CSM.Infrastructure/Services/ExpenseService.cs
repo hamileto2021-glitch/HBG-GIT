@@ -417,6 +417,13 @@ public sealed class ExpenseService : IExpenseService
 
         await EnsureCanChangeStatusAsync(actor, request.Status, cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockExpenseAsync(expenseId, cancellationToken);
+
         var expense = await GetExpenseAsync(
             expenseId,
             cancellationToken);
@@ -469,6 +476,10 @@ public sealed class ExpenseService : IExpenseService
         // on the same DbContext, so it is saved with the approval.
         if (request.Status == ExpenseStatus.Approved)
         {
+            await LockCompanyBudgetsAsync(
+                expense.CompanyId,
+                cancellationToken);
+
             await _budgetAlerts.StageForApprovedExpenseAsync(
                 expense,
                 cancellationToken);
@@ -514,6 +525,8 @@ public sealed class ExpenseService : IExpenseService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(expense);
     }
@@ -670,6 +683,37 @@ public sealed class ExpenseService : IExpenseService
         }
 
         return actor.CompanyId.Value;
+    }
+
+    private async Task LockExpenseAsync(
+        Guid expenseId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Expenses"
+                WHERE "Id" = {expenseId}
+                  AND "IsDeleted" = FALSE
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
+    private async Task LockCompanyBudgetsAsync(
+        Guid companyId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<Guid>($"""
+                SELECT "Id" AS "Value"
+                FROM "Budgets"
+                WHERE "CompanyId" = {companyId}
+                  AND "IsDeleted" = FALSE
+                ORDER BY "Id"
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
     }
 
     private async Task<Expense> GetExpenseAsync(

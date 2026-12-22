@@ -259,7 +259,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             var invoices = await _dbContext.Invoices
                 .Where(x =>
                     (companyId == null || x.CompanyId == companyId) &&
-                    x.ConstructionSiteId == site.Id &&
+                    (x.ConstructionSiteId == site.Id ||
+                                         (x.ConstructionSiteId == null &&
+                                          x.ProjectId.HasValue &&
+                                          _dbContext.Projects.Any(project =>
+                                              project.Id == x.ProjectId.Value &&
+                                              project.CompanyId == x.CompanyId &&
+                                              project.ConstructionSiteId == site.Id &&
+                                              !project.IsDeleted))) &&
                     x.Status != InvoiceStatus.Draft &&
                     x.Status != InvoiceStatus.Cancelled &&
                     !x.IsDeleted)
@@ -270,7 +277,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             var payments = await _dbContext.Payments
                 .Where(x =>
                     (companyId == null || x.CompanyId == companyId) &&
-                    x.ConstructionSiteId == site.Id &&
+                    (x.InvoiceId.HasValue
+                                         ? _dbContext.Invoices.Any(invoice =>
+                                             invoice.Id == x.InvoiceId.Value &&
+                                             invoice.CompanyId == x.CompanyId &&
+                                             !invoice.IsDeleted &&
+                                             (invoice.ConstructionSiteId == site.Id ||
+                                              (invoice.ConstructionSiteId == null &&
+                                               invoice.ProjectId.HasValue &&
+                                               _dbContext.Projects.Any(project =>
+                                                   project.Id == invoice.ProjectId.Value &&
+                                                   project.CompanyId == invoice.CompanyId &&
+                                                   project.ConstructionSiteId == site.Id &&
+                                                   !project.IsDeleted))))
+                                         : x.PurchaseOrderId.HasValue
+                                             ? _dbContext.PurchaseOrders.Any(po =>
+                                                 po.Id == x.PurchaseOrderId.Value &&
+                                                 po.CompanyId == x.CompanyId &&
+                                                 po.ConstructionSiteId == site.Id &&
+                                                 !po.IsDeleted)
+                                             : x.ConstructionSiteId == site.Id) &&
                     x.Status == PaymentStatus.Completed &&
                     !x.IsDeleted)
                 .SumAsync(
@@ -294,7 +320,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 await _dbContext.Invoices
                     .Where(x =>
                         (companyId == null || x.CompanyId == companyId) &&
-                        x.ConstructionSiteId == site.Id &&
+                        (x.ConstructionSiteId == site.Id ||
+                                             (x.ConstructionSiteId == null &&
+                                              x.ProjectId.HasValue &&
+                                              _dbContext.Projects.Any(project =>
+                                                  project.Id == x.ProjectId.Value &&
+                                                  project.CompanyId == x.CompanyId &&
+                                                  project.ConstructionSiteId == site.Id &&
+                                                  !project.IsDeleted))) &&
                         x.Type == InvoiceType.ClientInvoice &&
                         x.Status != InvoiceStatus.Draft &&
                         x.Status != InvoiceStatus.Cancelled &&
@@ -306,7 +339,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 await _dbContext.Payments
                     .Where(x =>
                         (companyId == null || x.CompanyId == companyId) &&
-                        x.ConstructionSiteId == site.Id &&
+                        (x.InvoiceId.HasValue
+                                             ? _dbContext.Invoices.Any(invoice =>
+                                                 invoice.Id == x.InvoiceId.Value &&
+                                                 invoice.CompanyId == x.CompanyId &&
+                                                 !invoice.IsDeleted &&
+                                                 (invoice.ConstructionSiteId == site.Id ||
+                                                  (invoice.ConstructionSiteId == null &&
+                                                   invoice.ProjectId.HasValue &&
+                                                   _dbContext.Projects.Any(project =>
+                                                       project.Id == invoice.ProjectId.Value &&
+                                                       project.CompanyId == invoice.CompanyId &&
+                                                       project.ConstructionSiteId == site.Id &&
+                                                       !project.IsDeleted))))
+                                             : x.PurchaseOrderId.HasValue
+                                                 ? _dbContext.PurchaseOrders.Any(po =>
+                                                     po.Id == x.PurchaseOrderId.Value &&
+                                                     po.CompanyId == x.CompanyId &&
+                                                     po.ConstructionSiteId == site.Id &&
+                                                     !po.IsDeleted)
+                                                 : x.ConstructionSiteId == site.Id) &&
                         x.Direction == PaymentDirection.Incoming &&
                         x.Status == PaymentStatus.Completed &&
                         x.InvoiceId != null &&
@@ -323,7 +375,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 await _dbContext.Invoices
                     .Where(x =>
                         (companyId == null || x.CompanyId == companyId) &&
-                        x.ConstructionSiteId == site.Id &&
+                        (x.ConstructionSiteId == site.Id ||
+                                             (x.ConstructionSiteId == null &&
+                                              x.ProjectId.HasValue &&
+                                              _dbContext.Projects.Any(project =>
+                                                  project.Id == x.ProjectId.Value &&
+                                                  project.CompanyId == x.CompanyId &&
+                                                  project.ConstructionSiteId == site.Id &&
+                                                  !project.IsDeleted))) &&
                         x.Type == InvoiceType.VendorBill &&
                         x.Status != InvoiceStatus.Draft &&
                         x.Status != InvoiceStatus.Cancelled &&
@@ -335,7 +394,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 await _dbContext.Payments
                     .Where(x =>
                         (companyId == null || x.CompanyId == companyId) &&
-                        x.ConstructionSiteId == site.Id &&
+                        (x.InvoiceId.HasValue
+                                             ? _dbContext.Invoices.Any(invoice =>
+                                                 invoice.Id == x.InvoiceId.Value &&
+                                                 invoice.CompanyId == x.CompanyId &&
+                                                 !invoice.IsDeleted &&
+                                                 (invoice.ConstructionSiteId == site.Id ||
+                                                  (invoice.ConstructionSiteId == null &&
+                                                   invoice.ProjectId.HasValue &&
+                                                   _dbContext.Projects.Any(project =>
+                                                       project.Id == invoice.ProjectId.Value &&
+                                                       project.CompanyId == invoice.CompanyId &&
+                                                       project.ConstructionSiteId == site.Id &&
+                                                       !project.IsDeleted))))
+                                             : x.PurchaseOrderId.HasValue
+                                                 ? _dbContext.PurchaseOrders.Any(po =>
+                                                     po.Id == x.PurchaseOrderId.Value &&
+                                                     po.CompanyId == x.CompanyId &&
+                                                     po.ConstructionSiteId == site.Id &&
+                                                     !po.IsDeleted)
+                                                 : x.ConstructionSiteId == site.Id) &&
                         x.Direction == PaymentDirection.Outgoing &&
                         x.Status == PaymentStatus.Completed &&
                         x.InvoiceId != null &&
@@ -351,7 +429,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             var siteIncomingCash = await _dbContext.Payments
                 .Where(x =>
                     (companyId == null || x.CompanyId == companyId) &&
-                    x.ConstructionSiteId == site.Id &&
+                    (x.InvoiceId.HasValue
+                                         ? _dbContext.Invoices.Any(invoice =>
+                                             invoice.Id == x.InvoiceId.Value &&
+                                             invoice.CompanyId == x.CompanyId &&
+                                             !invoice.IsDeleted &&
+                                             (invoice.ConstructionSiteId == site.Id ||
+                                              (invoice.ConstructionSiteId == null &&
+                                               invoice.ProjectId.HasValue &&
+                                               _dbContext.Projects.Any(project =>
+                                                   project.Id == invoice.ProjectId.Value &&
+                                                   project.CompanyId == invoice.CompanyId &&
+                                                   project.ConstructionSiteId == site.Id &&
+                                                   !project.IsDeleted))))
+                                         : x.PurchaseOrderId.HasValue
+                                             ? _dbContext.PurchaseOrders.Any(po =>
+                                                 po.Id == x.PurchaseOrderId.Value &&
+                                                 po.CompanyId == x.CompanyId &&
+                                                 po.ConstructionSiteId == site.Id &&
+                                                 !po.IsDeleted)
+                                             : x.ConstructionSiteId == site.Id) &&
                     x.Direction == PaymentDirection.Incoming &&
                     x.Status == PaymentStatus.Completed &&
                     !x.IsDeleted)
@@ -362,7 +459,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             var siteOutgoingCash = await _dbContext.Payments
                 .Where(x =>
                     (companyId == null || x.CompanyId == companyId) &&
-                    x.ConstructionSiteId == site.Id &&
+                    (x.InvoiceId.HasValue
+                                         ? _dbContext.Invoices.Any(invoice =>
+                                             invoice.Id == x.InvoiceId.Value &&
+                                             invoice.CompanyId == x.CompanyId &&
+                                             !invoice.IsDeleted &&
+                                             (invoice.ConstructionSiteId == site.Id ||
+                                              (invoice.ConstructionSiteId == null &&
+                                               invoice.ProjectId.HasValue &&
+                                               _dbContext.Projects.Any(project =>
+                                                   project.Id == invoice.ProjectId.Value &&
+                                                   project.CompanyId == invoice.CompanyId &&
+                                                   project.ConstructionSiteId == site.Id &&
+                                                   !project.IsDeleted))))
+                                         : x.PurchaseOrderId.HasValue
+                                             ? _dbContext.PurchaseOrders.Any(po =>
+                                                 po.Id == x.PurchaseOrderId.Value &&
+                                                 po.CompanyId == x.CompanyId &&
+                                                 po.ConstructionSiteId == site.Id &&
+                                                 !po.IsDeleted)
+                                             : x.ConstructionSiteId == site.Id) &&
                     x.Direction == PaymentDirection.Outgoing &&
                     x.Status == PaymentStatus.Completed &&
                     !x.IsDeleted)
@@ -492,7 +608,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         var invoices = await _dbContext.Invoices
             .Where(x =>
                 x.CompanyId == companyId &&
-                x.ConstructionSiteId == constructionSiteId &&
+                (x.ConstructionSiteId == constructionSiteId ||
+                                 (x.ConstructionSiteId == null &&
+                                  x.ProjectId.HasValue &&
+                                  _dbContext.Projects.Any(project =>
+                                      project.Id == x.ProjectId.Value &&
+                                      project.CompanyId == x.CompanyId &&
+                                      project.ConstructionSiteId == constructionSiteId &&
+                                      !project.IsDeleted))) &&
                 x.Status != InvoiceStatus.Draft &&
                 x.Status != InvoiceStatus.Cancelled &&
                 !x.IsDeleted)
@@ -503,7 +626,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         var payments = await _dbContext.Payments
             .Where(x =>
                 x.CompanyId == companyId &&
-                x.ConstructionSiteId == constructionSiteId &&
+                (x.InvoiceId.HasValue
+                                 ? _dbContext.Invoices.Any(invoice =>
+                                     invoice.Id == x.InvoiceId.Value &&
+                                     invoice.CompanyId == x.CompanyId &&
+                                     !invoice.IsDeleted &&
+                                     (invoice.ConstructionSiteId == constructionSiteId ||
+                                      (invoice.ConstructionSiteId == null &&
+                                       invoice.ProjectId.HasValue &&
+                                       _dbContext.Projects.Any(project =>
+                                           project.Id == invoice.ProjectId.Value &&
+                                           project.CompanyId == invoice.CompanyId &&
+                                           project.ConstructionSiteId == constructionSiteId &&
+                                           !project.IsDeleted))))
+                                 : x.PurchaseOrderId.HasValue
+                                     ? _dbContext.PurchaseOrders.Any(po =>
+                                         po.Id == x.PurchaseOrderId.Value &&
+                                         po.CompanyId == x.CompanyId &&
+                                         po.ConstructionSiteId == constructionSiteId &&
+                                         !po.IsDeleted)
+                                     : x.ConstructionSiteId == constructionSiteId) &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)
             .SumAsync(
@@ -527,7 +669,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             await _dbContext.Invoices
                 .Where(x =>
                     x.CompanyId == companyId &&
-                    x.ConstructionSiteId == constructionSiteId &&
+                    (x.ConstructionSiteId == constructionSiteId ||
+                                     (x.ConstructionSiteId == null &&
+                                      x.ProjectId.HasValue &&
+                                      _dbContext.Projects.Any(project =>
+                                          project.Id == x.ProjectId.Value &&
+                                          project.CompanyId == x.CompanyId &&
+                                          project.ConstructionSiteId == constructionSiteId &&
+                                          !project.IsDeleted))) &&
                     x.Type == InvoiceType.ClientInvoice &&
                     x.Status != InvoiceStatus.Draft &&
                     x.Status != InvoiceStatus.Cancelled &&
@@ -539,7 +688,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             await _dbContext.Payments
                 .Where(x =>
                     x.CompanyId == companyId &&
-                    x.ConstructionSiteId == constructionSiteId &&
+                    (x.InvoiceId.HasValue
+                                     ? _dbContext.Invoices.Any(invoice =>
+                                         invoice.Id == x.InvoiceId.Value &&
+                                         invoice.CompanyId == x.CompanyId &&
+                                         !invoice.IsDeleted &&
+                                         (invoice.ConstructionSiteId == constructionSiteId ||
+                                          (invoice.ConstructionSiteId == null &&
+                                           invoice.ProjectId.HasValue &&
+                                           _dbContext.Projects.Any(project =>
+                                               project.Id == invoice.ProjectId.Value &&
+                                               project.CompanyId == invoice.CompanyId &&
+                                               project.ConstructionSiteId == constructionSiteId &&
+                                               !project.IsDeleted))))
+                                     : x.PurchaseOrderId.HasValue
+                                         ? _dbContext.PurchaseOrders.Any(po =>
+                                             po.Id == x.PurchaseOrderId.Value &&
+                                             po.CompanyId == x.CompanyId &&
+                                             po.ConstructionSiteId == constructionSiteId &&
+                                             !po.IsDeleted)
+                                         : x.ConstructionSiteId == constructionSiteId) &&
                     x.Direction == PaymentDirection.Incoming &&
                     x.Status == PaymentStatus.Completed &&
                     x.InvoiceId != null &&
@@ -556,7 +724,14 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             await _dbContext.Invoices
                 .Where(x =>
                     x.CompanyId == companyId &&
-                    x.ConstructionSiteId == constructionSiteId &&
+                    (x.ConstructionSiteId == constructionSiteId ||
+                                     (x.ConstructionSiteId == null &&
+                                      x.ProjectId.HasValue &&
+                                      _dbContext.Projects.Any(project =>
+                                          project.Id == x.ProjectId.Value &&
+                                          project.CompanyId == x.CompanyId &&
+                                          project.ConstructionSiteId == constructionSiteId &&
+                                          !project.IsDeleted))) &&
                     x.Type == InvoiceType.VendorBill &&
                     x.Status != InvoiceStatus.Draft &&
                     x.Status != InvoiceStatus.Cancelled &&
@@ -568,7 +743,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
             await _dbContext.Payments
                 .Where(x =>
                     x.CompanyId == companyId &&
-                    x.ConstructionSiteId == constructionSiteId &&
+                    (x.InvoiceId.HasValue
+                                     ? _dbContext.Invoices.Any(invoice =>
+                                         invoice.Id == x.InvoiceId.Value &&
+                                         invoice.CompanyId == x.CompanyId &&
+                                         !invoice.IsDeleted &&
+                                         (invoice.ConstructionSiteId == constructionSiteId ||
+                                          (invoice.ConstructionSiteId == null &&
+                                           invoice.ProjectId.HasValue &&
+                                           _dbContext.Projects.Any(project =>
+                                               project.Id == invoice.ProjectId.Value &&
+                                               project.CompanyId == invoice.CompanyId &&
+                                               project.ConstructionSiteId == constructionSiteId &&
+                                               !project.IsDeleted))))
+                                     : x.PurchaseOrderId.HasValue
+                                         ? _dbContext.PurchaseOrders.Any(po =>
+                                             po.Id == x.PurchaseOrderId.Value &&
+                                             po.CompanyId == x.CompanyId &&
+                                             po.ConstructionSiteId == constructionSiteId &&
+                                             !po.IsDeleted)
+                                         : x.ConstructionSiteId == constructionSiteId) &&
                     x.Direction == PaymentDirection.Outgoing &&
                     x.Status == PaymentStatus.Completed &&
                     x.InvoiceId != null &&
@@ -584,7 +778,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         var incomingCash = await _dbContext.Payments
             .Where(x =>
                 x.CompanyId == companyId &&
-                x.ConstructionSiteId == constructionSiteId &&
+                (x.InvoiceId.HasValue
+                                 ? _dbContext.Invoices.Any(invoice =>
+                                     invoice.Id == x.InvoiceId.Value &&
+                                     invoice.CompanyId == x.CompanyId &&
+                                     !invoice.IsDeleted &&
+                                     (invoice.ConstructionSiteId == constructionSiteId ||
+                                      (invoice.ConstructionSiteId == null &&
+                                       invoice.ProjectId.HasValue &&
+                                       _dbContext.Projects.Any(project =>
+                                           project.Id == invoice.ProjectId.Value &&
+                                           project.CompanyId == invoice.CompanyId &&
+                                           project.ConstructionSiteId == constructionSiteId &&
+                                           !project.IsDeleted))))
+                                 : x.PurchaseOrderId.HasValue
+                                     ? _dbContext.PurchaseOrders.Any(po =>
+                                         po.Id == x.PurchaseOrderId.Value &&
+                                         po.CompanyId == x.CompanyId &&
+                                         po.ConstructionSiteId == constructionSiteId &&
+                                         !po.IsDeleted)
+                                     : x.ConstructionSiteId == constructionSiteId) &&
                 x.Direction == PaymentDirection.Incoming &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)
@@ -595,7 +808,26 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         var outgoingCash = await _dbContext.Payments
             .Where(x =>
                 x.CompanyId == companyId &&
-                x.ConstructionSiteId == constructionSiteId &&
+                (x.InvoiceId.HasValue
+                                 ? _dbContext.Invoices.Any(invoice =>
+                                     invoice.Id == x.InvoiceId.Value &&
+                                     invoice.CompanyId == x.CompanyId &&
+                                     !invoice.IsDeleted &&
+                                     (invoice.ConstructionSiteId == constructionSiteId ||
+                                      (invoice.ConstructionSiteId == null &&
+                                       invoice.ProjectId.HasValue &&
+                                       _dbContext.Projects.Any(project =>
+                                           project.Id == invoice.ProjectId.Value &&
+                                           project.CompanyId == invoice.CompanyId &&
+                                           project.ConstructionSiteId == constructionSiteId &&
+                                           !project.IsDeleted))))
+                                 : x.PurchaseOrderId.HasValue
+                                     ? _dbContext.PurchaseOrders.Any(po =>
+                                         po.Id == x.PurchaseOrderId.Value &&
+                                         po.CompanyId == x.CompanyId &&
+                                         po.ConstructionSiteId == constructionSiteId &&
+                                         !po.IsDeleted)
+                                     : x.ConstructionSiteId == constructionSiteId) &&
                 x.Direction == PaymentDirection.Outgoing &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)

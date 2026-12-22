@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Procurement.PurchaseOrders;
 using CSM.Application.Procurement.PurchaseOrders.Dtos;
@@ -201,6 +202,18 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             request.Lines,
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
+        if (request.MaterialRequestId.HasValue)
+        {
+            await LockMaterialRequestAsync(
+                request.MaterialRequestId.Value,
+                cancellationToken);
+        }
+
         await ValidateMaterialRequestAsync(
             site.CompanyId,
             site.Id,
@@ -287,6 +300,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return await GetResponseAsync(
             record.Id,
             cancellationToken);
@@ -308,9 +323,36 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
             cancellationToken);
+
+        EnsureCompanyAccess(
+            actor,
+            record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
+        await LockPurchaseOrderAsync(
+            record.Id,
+            cancellationToken);
+
+        await _dbContext.Entry(record)
+            .ReloadAsync(cancellationToken);
 
         EnsureCompanyAccess(
             actor,
@@ -382,6 +424,24 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             record.CompanyId,
             request.Lines,
             cancellationToken);
+
+        var materialRequestIdsToLock = new[]
+            {
+                record.MaterialRequestId,
+                request.MaterialRequestId
+            }
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToList();
+
+        foreach (var materialRequestId in materialRequestIdsToLock)
+        {
+            await LockMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
+        }
 
         await ValidateMaterialRequestAsync(
             record.CompanyId,
@@ -500,6 +560,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return await GetResponseAsync(
             record.Id,
             cancellationToken);
@@ -520,6 +582,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
             cancellationToken);
@@ -527,6 +594,22 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
+        await LockPurchaseOrderAsync(record.Id, cancellationToken);
+        await _dbContext.Entry(record).ReloadAsync(cancellationToken);
+
+        EnsureCompanyAccess(actor, record.CompanyId);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
@@ -558,6 +641,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
     }
@@ -577,6 +661,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to approve purchase orders.",
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
             cancellationToken);
@@ -584,6 +673,22 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
+        await LockPurchaseOrderAsync(record.Id, cancellationToken);
+        await _dbContext.Entry(record).ReloadAsync(cancellationToken);
+
+        EnsureCompanyAccess(actor, record.CompanyId);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
@@ -614,6 +719,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
     }
@@ -633,6 +739,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
             cancellationToken);
@@ -640,6 +751,22 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
+        await LockPurchaseOrderAsync(record.Id, cancellationToken);
+        await _dbContext.Entry(record).ReloadAsync(cancellationToken);
+
+        EnsureCompanyAccess(actor, record.CompanyId);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
@@ -665,6 +792,10 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         if (record.MaterialRequestId.HasValue)
         {
+            await LockMaterialRequestAsync(
+                record.MaterialRequestId.Value,
+                cancellationToken);
+
             var materialRequest =
                 await _dbContext.MaterialRequests
                     .SingleOrDefaultAsync(
@@ -687,6 +818,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(record);
     }
@@ -706,6 +838,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             "You are not authorized to manage purchase orders.",
             cancellationToken);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
+
         var record = await GetPurchaseOrderAsync(
             purchaseOrderId,
             cancellationToken);
@@ -713,6 +850,22 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         EnsureCompanyAccess(
             actor,
             record.CompanyId);
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                record.CompanyId,
+                record.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new PurchaseOrderManagementException(
+                "You are not assigned to this purchase order's site.");
+        }
+
+        await LockPurchaseOrderAsync(record.Id, cancellationToken);
+        await _dbContext.Entry(record).ReloadAsync(cancellationToken);
+
+        EnsureCompanyAccess(actor, record.CompanyId);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
@@ -752,6 +905,27 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
                 "A purchase order linked to a goods receipt cannot be cancelled.");
         }
 
+        var hasCompletedOutgoingPayments =
+            await _dbContext.Payments.AnyAsync(
+                x => x.CompanyId == record.CompanyId &&
+                     !x.IsDeleted &&
+                     x.Status == PaymentStatus.Completed &&
+                     x.Direction == PaymentDirection.Outgoing &&
+                     (x.PurchaseOrderId == record.Id ||
+                      (x.InvoiceId.HasValue &&
+                       _dbContext.Invoices.Any(invoice =>
+                           invoice.Id == x.InvoiceId.Value &&
+                           invoice.CompanyId == record.CompanyId &&
+                           invoice.PurchaseOrderId == record.Id &&
+                           !invoice.IsDeleted))),
+                cancellationToken);
+
+        if (hasCompletedOutgoingPayments)
+        {
+            throw new PurchaseOrderManagementException(
+                "A purchase order with completed outgoing payments cannot be cancelled.");
+        }
+
         record.Status =
             PurchaseOrderStatus.Cancelled;
         record.UpdatedBy =
@@ -760,6 +934,10 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         if (record.MaterialRequestId.HasValue)
         {
             var materialRequestId = record.MaterialRequestId.Value;
+
+            await LockMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
 
             var hasOtherSentOrders =
                 await _dbContext.PurchaseOrders.AnyAsync(
@@ -799,10 +977,38 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             }
         }
 
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        return Map(record);
+        return await GetResponseAsync(record.Id, cancellationToken);
+    }
+
+    private async Task LockMaterialRequestAsync(
+        Guid materialRequestId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "MaterialRequests"
+                WHERE "Id" = {materialRequestId}
+                FOR UPDATE
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
+    private async Task LockPurchaseOrderAsync(
+        Guid purchaseOrderId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "PurchaseOrders"
+                WHERE "Id" = {purchaseOrderId}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
     }
 
     private IQueryable<PurchaseOrder> BuildQuery()

@@ -1,3 +1,4 @@
+using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Procurement.MaterialRequests;
 using CSM.Application.Procurement.MaterialRequests.Dtos;
@@ -284,46 +285,63 @@ var record = new MaterialRequest
 
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        var record = await _dbContext.MaterialRequests
-            .SingleOrDefaultAsync(
-                x => x.Id == materialRequestId,
-                cancellationToken)
-            ?? throw new MaterialRequestManagementException(
-                "Material request was not found.");
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
 
-        EnsureCompanyAccess(actor, record.CompanyId);
-
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        try
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
+            await LockMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
+
+            var record = await GetMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
+
+            EnsureCompanyAccess(actor, record.CompanyId);
+
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    record.CompanyId,
+                    record.ConstructionSiteId,
+                    cancellationToken))
+            {
+                throw new MaterialRequestManagementException(
+                    "You are not assigned to this material request's site.");
+            }
+
+            if (record.Status != MaterialRequestStatus.Rejected)
+            {
+                throw new MaterialRequestManagementException(
+                    "Only Rejected material requests can be returned to Draft.");
+            }
+
+            record.Status = MaterialRequestStatus.Draft;
+            record.ApprovedBy = null;
+            record.ApprovedAtUtc = null;
+            record.ApprovalRemarks = null;
+
+            foreach (var line in record.Lines)
+            {
+                line.ApprovedQuantity = 0m;
+                line.DeliveredQuantity = 0m;
+            }
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
 
-        if (record.Status != MaterialRequestStatus.Rejected)
-        {
-            throw new MaterialRequestManagementException(
-                "Only Rejected material requests can be returned to Draft.");
-        }
-
-        record.Status = MaterialRequestStatus.Draft;
-        record.ApprovedBy = null;
-        record.ApprovedAtUtc = null;
-        record.ApprovalRemarks = null;
-
-        foreach (var line in record.Lines)
-        {
-            line.ApprovedQuantity = 0m;
-            line.DeliveredQuantity = 0m;
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return await GetResponseAsync(record.Id, cancellationToken);
+        return await GetResponseAsync(
+            materialRequestId,
+            cancellationToken);
     }
 
     public async Task<MaterialRequestResponse> UpdateAsync(
@@ -332,254 +350,165 @@ var record = new MaterialRequest
         UpdateMaterialRequestRequest request,
         CancellationToken cancellationToken = default)
     {
-        var actor = await GetActorAsync(
-            currentUserId,
-            cancellationToken);
-
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        var record = await _dbContext.MaterialRequests
-            .SingleOrDefaultAsync(
-                x => x.Id == materialRequestId,
-                cancellationToken)
-            ?? throw new MaterialRequestManagementException(
-                "Material request was not found.");
+        var strategy = _dbContext.Database.CreateExecutionStrategy();
 
-        EnsureCompanyAccess(
-            actor,
-            record.CompanyId);
-
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        await strategy.ExecuteAsync(async () =>
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
-        }
+            await using var transaction =
+                await _dbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.Serializable,
+                    cancellationToken);
 
-        if (record.Status != MaterialRequestStatus.Draft)
-        {
-            throw new MaterialRequestManagementException(
-                "Only Draft material requests can be updated.");
-        }
-
-        ValidateHeader(
-            request.RequestNumber,
-            request.RequestDate,
-            request.RequiredByDate);
-
-        ValidateLines(request.Lines);
-
-        var site = await _dbContext.ConstructionSites
-            .SingleOrDefaultAsync(
-                x => x.Id == request.ConstructionSiteId,
-                cancellationToken)
-            ?? throw new MaterialRequestManagementException(
-                "Construction site was not found.");
-
-        if (site.CompanyId != record.CompanyId)
-        {
-            throw new MaterialRequestManagementException(
-                "The selected construction site does not belong to this company.");
-        }
-
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                site.Id,
-                cancellationToken))
-        {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to the selected material request site.");
-        }
-
-        await ValidateProjectAsync(
-            record.CompanyId,
-            site.Id,
-            request.ProjectId,
-            cancellationToken);
-
-        var normalizedNumber =
-            request.RequestNumber.Trim().ToUpperInvariant();
-
-        var duplicate = await _dbContext.MaterialRequests
-            .AnyAsync(
-                x =>
-                    x.Id != record.Id &&
-                    x.CompanyId == record.CompanyId &&
-                    x.RequestNumber.ToUpper() == normalizedNumber,
-                cancellationToken);
-
-        if (duplicate)
-        {
-            throw new MaterialRequestManagementException(
-                "A material request with this request number already exists in the company.");
-        }
-
-        await ValidateMaterialsAsync(
-            record.CompanyId,
-            request.Lines,
-            cancellationToken);
-
-var strategy =
-            _dbContext.Database.CreateExecutionStrategy();
-
-        await strategy.ExecuteAsync(
-            async () =>
+            try
             {
-                await using var transaction =
-                    await _dbContext.Database.BeginTransactionAsync(
-                        cancellationToken);
+                await LockMaterialRequestAsync(
+                    materialRequestId,
+                    cancellationToken);
 
-                try
+                var record = await _dbContext.MaterialRequests
+                    .SingleOrDefaultAsync(
+                        x => x.Id == materialRequestId,
+                        cancellationToken)
+                    ?? throw new MaterialRequestManagementException(
+                        "Material request was not found.");
+
+                EnsureCompanyAccess(actor, record.CompanyId);
+
+                if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext, actor, record.CompanyId,
+                    record.ConstructionSiteId, cancellationToken))
                 {
-                    record.ConstructionSiteId =
-                        site.Id;
-
-                    record.ProjectId =
-                        request.ProjectId;
-
-                    record.RequestNumber =
-                        normalizedNumber;
-
-                    record.RequestDate =
-                        request.RequestDate;
-
-                    record.RequiredByDate =
-                        request.RequiredByDate;
-
-                    record.Purpose =
-                        Clean(request.Purpose);
-
-                    record.Priority =
-                        request.Priority;
-
-                    var existingLines =
-                        await _dbContext.MaterialRequestLines
-                            .IgnoreQueryFilters()
-                            .Where(
-                                x =>
-                                    x.MaterialRequestId ==
-                                    record.Id)
-                            .ToListAsync(
-                                cancellationToken);
-
-                     var requestedMaterialIds =
-                         request.Lines
-                             .Select(x => x.MaterialId)
-                             .ToHashSet();
-
-                     //
-                     // 1. Delete lines removed from the Draft.
-                     //
-                     var removedLines =
-                         existingLines
-                             .Where(
-                                 x =>
-                                     !requestedMaterialIds.Contains(
-                                         x.MaterialId))
-                             .ToList();
-
-                     foreach (var removedLine in removedLines)
-                     {
-                         if (!removedLine.IsDeleted)
-                         {
-                             removedLine.IsDeleted =
-                                 true;
-
-                             removedLine.DeletedAtUtc =
-                                 DateTime.UtcNow;
-
-                             removedLine.DeletedBy =
-                                 currentUserId;
-                         }
-                     }
-
-                     //
-                     // 2. Update existing lines or add genuinely new lines.
-                     //
-                     foreach (var input in request.Lines)
-                     {
-                         var existingLine =
-                             existingLines.SingleOrDefault(
-                                 x =>
-                                     x.MaterialId ==
-                                     input.MaterialId);
-
-                         if (existingLine is not null)
-                         {
-                             existingLine.IsDeleted =
-                                 false;
-
-                             existingLine.DeletedAtUtc =
-                                 null;
-
-                             existingLine.DeletedBy =
-                                 null;
-
-                             existingLine.RequestedQuantity =
-                                 input.RequestedQuantity;
-
-                             existingLine.ApprovedQuantity =
-                                 0m;
-
-                             existingLine.DeliveredQuantity =
-                                 0m;
-
-                             existingLine.Remarks =
-                                 Clean(input.Remarks);
-
-                             continue;
-                         }
-
-                         _dbContext.MaterialRequestLines.Add(
-                             new MaterialRequestLine
-                             {
-                                 CompanyId =
-                                     record.CompanyId,
-
-                                 MaterialRequestId =
-                                     record.Id,
-
-                                 MaterialId =
-                                     input.MaterialId,
-
-                                 RequestedQuantity =
-                                     input.RequestedQuantity,
-
-                                 ApprovedQuantity =
-                                     0m,
-
-                                 DeliveredQuantity =
-                                     0m,
-
-                                 Remarks =
-                                     Clean(input.Remarks)
-                             });
-                     }
-
-                    await _dbContext.SaveChangesAsync(
-                        cancellationToken);
-
-                    await transaction.CommitAsync(
-                        cancellationToken);
+                    throw new MaterialRequestManagementException(
+                        "You are not assigned to this material request's site.");
                 }
-                catch
+
+                if (record.Status != MaterialRequestStatus.Draft)
                 {
-                    await transaction.RollbackAsync(
-                        cancellationToken);
-
-                    throw;
+                    throw new MaterialRequestManagementException(
+                        "Only Draft material requests can be updated.");
                 }
-            });
 
-        return await GetResponseAsync(
-            record.Id,
-            cancellationToken);
+                ValidateHeader(
+                    request.RequestNumber,
+                    request.RequestDate,
+                    request.RequiredByDate);
+                ValidateLines(request.Lines);
+
+                var site = await _dbContext.ConstructionSites
+                    .SingleOrDefaultAsync(
+                        x => x.Id == request.ConstructionSiteId,
+                        cancellationToken)
+                    ?? throw new MaterialRequestManagementException(
+                        "Construction site was not found.");
+
+                if (site.CompanyId != record.CompanyId)
+                {
+                    throw new MaterialRequestManagementException(
+                        "The selected construction site does not belong to this company.");
+                }
+
+                if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext, actor, record.CompanyId,
+                    site.Id, cancellationToken))
+                {
+                    throw new MaterialRequestManagementException(
+                        "You are not assigned to the selected material request site.");
+                }
+
+                await ValidateProjectAsync(
+                    record.CompanyId, site.Id,
+                    request.ProjectId, cancellationToken);
+
+                var normalizedNumber =
+                    request.RequestNumber.Trim().ToUpperInvariant();
+
+                var duplicate = await _dbContext.MaterialRequests.AnyAsync(
+                    x => x.Id != record.Id &&
+                         x.CompanyId == record.CompanyId &&
+                         x.RequestNumber.ToUpper() == normalizedNumber,
+                    cancellationToken);
+
+                if (duplicate)
+                {
+                    throw new MaterialRequestManagementException(
+                        "A material request with this request number already exists in the company.");
+                }
+
+                await ValidateMaterialsAsync(
+                    record.CompanyId, request.Lines, cancellationToken);
+
+                record.ConstructionSiteId = site.Id;
+                record.ProjectId = request.ProjectId;
+                record.RequestNumber = normalizedNumber;
+                record.RequestDate = request.RequestDate;
+                record.RequiredByDate = request.RequiredByDate;
+                record.Purpose = Clean(request.Purpose);
+                record.Priority = request.Priority;
+
+                var existingLines = await _dbContext.MaterialRequestLines
+                    .IgnoreQueryFilters()
+                    .Where(x => x.MaterialRequestId == record.Id)
+                    .ToListAsync(cancellationToken);
+
+                var requestedMaterialIds = request.Lines
+                    .Select(x => x.MaterialId)
+                    .ToHashSet();
+
+                foreach (var removedLine in existingLines.Where(
+                    x => !requestedMaterialIds.Contains(x.MaterialId)))
+                {
+                    if (!removedLine.IsDeleted)
+                    {
+                        removedLine.IsDeleted = true;
+                        removedLine.DeletedAtUtc = DateTime.UtcNow;
+                        removedLine.DeletedBy = currentUserId;
+                    }
+                }
+
+                foreach (var input in request.Lines)
+                {
+                    var existingLine = existingLines.SingleOrDefault(
+                        x => x.MaterialId == input.MaterialId);
+
+                    if (existingLine is not null)
+                    {
+                        existingLine.IsDeleted = false;
+                        existingLine.DeletedAtUtc = null;
+                        existingLine.DeletedBy = null;
+                        existingLine.RequestedQuantity = input.RequestedQuantity;
+                        existingLine.ApprovedQuantity = 0m;
+                        existingLine.DeliveredQuantity = 0m;
+                        existingLine.Remarks = Clean(input.Remarks);
+                        continue;
+                    }
+
+                    _dbContext.MaterialRequestLines.Add(
+                        new MaterialRequestLine
+                        {
+                            CompanyId = record.CompanyId,
+                            MaterialRequestId = record.Id,
+                            MaterialId = input.MaterialId,
+                            RequestedQuantity = input.RequestedQuantity,
+                            ApprovedQuantity = 0m,
+                            DeliveredQuantity = 0m,
+                            Remarks = Clean(input.Remarks)
+                        });
+                }
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
+
+        return await GetResponseAsync(materialRequestId, cancellationToken);
     }
 
     public async Task<MaterialRequestResponse> SubmitAsync(
@@ -587,76 +516,82 @@ var strategy =
         Guid materialRequestId,
         CancellationToken cancellationToken = default)
     {
-        var actor = await GetActorAsync(
-            currentUserId,
-            cancellationToken);
-
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        var record = await GetMaterialRequestAsync(
-            materialRequestId,
-            cancellationToken);
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
 
-        EnsureCompanyAccess(
-            actor,
-            record.CompanyId);
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        try
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
-        }
+            await LockMaterialRequestAsync(materialRequestId, cancellationToken);
 
-        if (record.Status != MaterialRequestStatus.Draft)
+            var record = await GetMaterialRequestAsync(
+                materialRequestId, cancellationToken);
+
+            EnsureCompanyAccess(actor, record.CompanyId);
+
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext, actor, record.CompanyId,
+                    record.ConstructionSiteId, cancellationToken))
+            {
+                throw new MaterialRequestManagementException(
+                    "You are not assigned to this material request's site.");
+            }
+
+            if (record.Status != MaterialRequestStatus.Draft)
+            {
+                throw new MaterialRequestManagementException(
+                    "Only Draft material requests can be submitted.");
+            }
+
+            if (record.Lines.Count == 0)
+            {
+                throw new MaterialRequestManagementException(
+                    "A material request must contain at least one line before submission.");
+            }
+
+            record.Status = MaterialRequestStatus.Submitted;
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            var companyAdmins = await _dbContext.Users
+                .Include(x => x.UserRoles)
+                    .ThenInclude(x => x.Role)
+                .Where(x =>
+                    x.CompanyId == record.CompanyId &&
+                    x.IsActive &&
+                    x.UserRoles.Any(r =>
+                        !r.IsDeleted &&
+                        !r.Role.IsDeleted &&
+                        r.Role.Name == AppRoles.CompanyAdmin))
+                .ToListAsync(cancellationToken);
+
+            foreach (var admin in companyAdmins)
+            {
+                await _notificationHelper.SendAsync(
+                    senderUserId: currentUserId,
+                    recipientUserId: admin.Id,
+                    companyId: record.CompanyId,
+                    title: "Material Request Submitted",
+                    message:
+                        $"Material Request {record.RequestNumber} is awaiting approval.",
+                    severity: NotificationSeverity.Info,
+                    sourceEntityType: "MaterialRequest",
+                    sourceEntityId: record.Id,
+                    ct: cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+            return Map(record);
+        }
+        catch
         {
-            throw new MaterialRequestManagementException(
-                "Only Draft material requests can be submitted.");
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
-
-        if (record.Lines.Count == 0)
-        {
-            throw new MaterialRequestManagementException(
-                "A material request must contain at least one line before submission.");
-        }
-
-        record.Status = MaterialRequestStatus.Submitted;
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        // Notify all Company Admins in the same company
-        var companyAdmins = await _dbContext.Users
-            .Include(x => x.UserRoles)
-                .ThenInclude(x => x.Role)
-            .Where(x =>
-                x.CompanyId == record.CompanyId &&
-                x.IsActive &&
-                x.UserRoles.Any(r =>
-                    !r.IsDeleted &&
-                    !r.Role.IsDeleted &&
-                    r.Role.Name == AppRoles.CompanyAdmin))
-            .ToListAsync(cancellationToken);
-
-        foreach (var admin in companyAdmins)
-        {
-            await _notificationHelper.SendAsync(
-                senderUserId: currentUserId,
-                recipientUserId: admin.Id,
-            companyId: record.CompanyId,
-                title: "Material Request Submitted",
-                message:
-                    $"Material Request {record.RequestNumber} is awaiting approval.",
-                severity: NotificationSeverity.Info,
-                sourceEntityType: "MaterialRequest",
-                sourceEntityId: record.Id,
-                ct: cancellationToken);
-        }
-
-        return Map(record);
     }
+
 
     public async Task<MaterialRequestResponse> ApproveAsync(
         Guid currentUserId,
@@ -670,113 +605,125 @@ var strategy =
 
         await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
-        var record = await GetMaterialRequestAsync(
-            materialRequestId,
-            cancellationToken);
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable,
+                cancellationToken);
 
-        EnsureCompanyAccess(
-            actor,
-            record.CompanyId);
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        try
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
-        }
+            await LockMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
 
-        if (record.Status != MaterialRequestStatus.Submitted)
-        {
-            throw new MaterialRequestManagementException(
-                "Only Submitted material requests can be approved.");
-        }
+            var record = await GetMaterialRequestAsync(
+                materialRequestId,
+                cancellationToken);
 
-        if (request.Lines.Count != record.Lines.Count)
-        {
-            throw new MaterialRequestManagementException(
-                "Approval quantities must be supplied for every material request line.");
-        }
+            EnsureCompanyAccess(actor, record.CompanyId);
 
-        var duplicateIds = request.Lines
-            .GroupBy(x => x.MaterialRequestLineId)
-            .Any(x => x.Count() > 1);
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    record.CompanyId,
+                    record.ConstructionSiteId,
+                    cancellationToken))
+            {
+                throw new MaterialRequestManagementException(
+                    "You are not assigned to this material request's site.");
+            }
 
-        if (duplicateIds)
-        {
-            throw new MaterialRequestManagementException(
-                "Duplicate material request lines were supplied for approval.");
-        }
+            if (record.Status != MaterialRequestStatus.Submitted)
+            {
+                throw new MaterialRequestManagementException(
+                    "Only Submitted material requests can be approved.");
+            }
 
-        foreach (var line in record.Lines)
-        {
-            var approval = request.Lines
-                .SingleOrDefault(
-                    x => x.MaterialRequestLineId == line.Id);
-
-            if (approval is null)
+            if (request.Lines.Count != record.Lines.Count)
             {
                 throw new MaterialRequestManagementException(
                     "Approval quantities must be supplied for every material request line.");
             }
 
-            if (approval.ApprovedQuantity < 0m)
+            var duplicateIds = request.Lines
+                .GroupBy(x => x.MaterialRequestLineId)
+                .Any(x => x.Count() > 1);
+
+            if (duplicateIds)
             {
                 throw new MaterialRequestManagementException(
-                    "Approved quantity cannot be negative.");
+                    "Duplicate material request lines were supplied for approval.");
             }
 
-            if (approval.ApprovedQuantity >
-                line.RequestedQuantity)
+            foreach (var line in record.Lines)
+            {
+                var approval = request.Lines.SingleOrDefault(
+                    x => x.MaterialRequestLineId == line.Id);
+
+                if (approval is null)
+                {
+                    throw new MaterialRequestManagementException(
+                        "Approval quantities must be supplied for every material request line.");
+                }
+
+                if (approval.ApprovedQuantity < 0m)
+                {
+                    throw new MaterialRequestManagementException(
+                        "Approved quantity cannot be negative.");
+                }
+
+                if (approval.ApprovedQuantity > line.RequestedQuantity)
+                {
+                    throw new MaterialRequestManagementException(
+                        "Approved quantity cannot exceed requested quantity.");
+                }
+
+                line.ApprovedQuantity = approval.ApprovedQuantity;
+            }
+
+            var totalApproved = record.Lines.Sum(
+                x => x.ApprovedQuantity);
+
+            if (totalApproved <= 0m)
             {
                 throw new MaterialRequestManagementException(
-                    "Approved quantity cannot exceed requested quantity.");
+                    "At least one material request line must have an approved quantity.");
             }
 
-            line.ApprovedQuantity =
-                approval.ApprovedQuantity;
+            var fullyApproved = record.Lines.All(
+                x => x.ApprovedQuantity == x.RequestedQuantity);
+
+            record.Status = fullyApproved
+                ? MaterialRequestStatus.Approved
+                : MaterialRequestStatus.PartiallyApproved;
+
+            record.ApprovedBy = currentUserId;
+            record.ApprovedAtUtc = DateTime.UtcNow;
+            record.ApprovalRemarks = Clean(request.Remarks);
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            await _notificationHelper.SendAsync(
+                senderUserId: currentUserId,
+                recipientUserId: record.RequestedBy,
+                companyId: record.CompanyId,
+                title: "Material Request Approved",
+                message:
+                    $"Your Material Request {record.RequestNumber} has been approved.",
+                severity: NotificationSeverity.Info,
+                sourceEntityType: "MaterialRequest",
+                sourceEntityId: record.Id,
+                ct: cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+
+            return Map(record);
         }
-
-        var totalApproved = record.Lines
-            .Sum(x => x.ApprovedQuantity);
-
-        if (totalApproved <= 0m)
+        catch
         {
-            throw new MaterialRequestManagementException(
-                "At least one material request line must have an approved quantity.");
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
-
-        var fullyApproved = record.Lines.All(
-            x => x.ApprovedQuantity ==
-                 x.RequestedQuantity);
-
-        record.Status = fullyApproved
-            ? MaterialRequestStatus.Approved
-            : MaterialRequestStatus.PartiallyApproved;
-
-        record.ApprovedBy = currentUserId;
-        record.ApprovedAtUtc = DateTime.UtcNow;
-        record.ApprovalRemarks =
-            Clean(request.Remarks);
-
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
-
-        await _notificationHelper.SendAsync(
-            senderUserId: currentUserId,
-            recipientUserId: record.RequestedBy,
-            companyId: record.CompanyId,
-            title: "Material Request Approved",
-            message:
-                $"Your Material Request {record.RequestNumber} has been approved.",
-            severity: NotificationSeverity.Info,
-            sourceEntityType: "MaterialRequest",
-            sourceEntityId: record.Id,
-            ct: cancellationToken);
-
-        return Map(record);
     }
 
     public async Task<MaterialRequestResponse> RejectAsync(
@@ -785,61 +732,65 @@ var strategy =
         MaterialRequestRemarksRequest request,
         CancellationToken cancellationToken = default)
     {
-        var actor = await GetActorAsync(
-            currentUserId,
-            cancellationToken);
-
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanApproveAsync(currentUserId, cancellationToken);
 
-        var record = await GetMaterialRequestAsync(
-            materialRequestId,
-            cancellationToken);
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
 
-        EnsureCompanyAccess(
-            actor,
-            record.CompanyId);
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        try
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
-        }
+            await LockMaterialRequestAsync(materialRequestId, cancellationToken);
 
-        if (record.Status != MaterialRequestStatus.Submitted)
+            var record = await GetMaterialRequestAsync(
+                materialRequestId, cancellationToken);
+
+            EnsureCompanyAccess(actor, record.CompanyId);
+
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext, actor, record.CompanyId,
+                    record.ConstructionSiteId, cancellationToken))
+            {
+                throw new MaterialRequestManagementException(
+                    "You are not assigned to this material request's site.");
+            }
+
+            if (record.Status != MaterialRequestStatus.Submitted)
+            {
+                throw new MaterialRequestManagementException(
+                    "Only Submitted material requests can be rejected.");
+            }
+
+            var remarks = Clean(request.Remarks);
+            if (remarks is null)
+            {
+                throw new MaterialRequestManagementException(
+                    "Rejection remarks are required.");
+            }
+
+            foreach (var line in record.Lines)
+            {
+                line.ApprovedQuantity = 0m;
+            }
+
+            record.Status = MaterialRequestStatus.Rejected;
+            record.ApprovedBy = currentUserId;
+            record.ApprovedAtUtc = DateTime.UtcNow;
+            record.ApprovalRemarks = remarks;
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return Map(record);
+        }
+        catch
         {
-            throw new MaterialRequestManagementException(
-                "Only Submitted material requests can be rejected.");
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
-
-        var remarks = Clean(request.Remarks);
-
-        if (remarks is null)
-        {
-            throw new MaterialRequestManagementException(
-                "Rejection remarks are required.");
-        }
-
-        foreach (var line in record.Lines)
-        {
-            line.ApprovedQuantity = 0m;
-        }
-
-        record.Status =
-            MaterialRequestStatus.Rejected;
-
-        record.ApprovedBy = currentUserId;
-        record.ApprovedAtUtc = DateTime.UtcNow;
-        record.ApprovalRemarks = remarks;
-
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
-
-        return Map(record);
     }
+
 
     public async Task<MaterialRequestResponse> CancelAsync(
         Guid currentUserId,
@@ -847,67 +798,85 @@ var strategy =
         MaterialRequestRemarksRequest request,
         CancellationToken cancellationToken = default)
     {
-        var actor = await GetActorAsync(
-            currentUserId,
-            cancellationToken);
-
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
         await EnsureCanManageAsync(currentUserId, cancellationToken);
 
-        var record = await GetMaterialRequestAsync(
-            materialRequestId,
-            cancellationToken);
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
 
-        EnsureCompanyAccess(
-            actor,
-            record.CompanyId);
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                record.CompanyId,
-                record.ConstructionSiteId,
-                cancellationToken))
+        try
         {
-            throw new MaterialRequestManagementException(
-                "You are not assigned to this material request's site.");
-        }
+            await LockMaterialRequestAsync(materialRequestId, cancellationToken);
 
-        if (record.Status is
-            MaterialRequestStatus.Ordered or
-            MaterialRequestStatus.PartiallyDelivered or
-            MaterialRequestStatus.Delivered)
+            var record = await GetMaterialRequestAsync(
+                materialRequestId, cancellationToken);
+
+            EnsureCompanyAccess(actor, record.CompanyId);
+
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext, actor, record.CompanyId,
+                    record.ConstructionSiteId, cancellationToken))
+            {
+                throw new MaterialRequestManagementException(
+                    "You are not assigned to this material request's site.");
+            }
+
+            if (record.Status is
+                MaterialRequestStatus.Ordered or
+                MaterialRequestStatus.PartiallyDelivered or
+                MaterialRequestStatus.Delivered)
+            {
+                throw new MaterialRequestManagementException(
+                    "A material request cannot be cancelled after ordering or delivery has started.");
+            }
+
+            if (record.Status == MaterialRequestStatus.Cancelled)
+            {
+                throw new MaterialRequestManagementException(
+                    "Material request is already cancelled.");
+            }
+
+            var linkedPurchaseOrder =
+                await _dbContext.PurchaseOrders.AnyAsync(
+                    x => x.MaterialRequestId == record.Id,
+                    cancellationToken);
+
+            if (linkedPurchaseOrder)
+            {
+                throw new MaterialRequestManagementException(
+                    "A material request linked to a purchase order cannot be cancelled.");
+            }
+
+            record.Status = MaterialRequestStatus.Cancelled;
+            record.ApprovalRemarks = Clean(request.Remarks);
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return Map(record);
+        }
+        catch
         {
-            throw new MaterialRequestManagementException(
-                "A material request cannot be cancelled after ordering or delivery has started.");
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
         }
+    }
 
-        if (record.Status ==
-            MaterialRequestStatus.Cancelled)
-        {
-            throw new MaterialRequestManagementException(
-                "Material request is already cancelled.");
-        }
 
-        var linkedPurchaseOrder =
-            await _dbContext.PurchaseOrders.AnyAsync(
-                x => x.MaterialRequestId == record.Id,
-                cancellationToken);
-
-        if (linkedPurchaseOrder)
-        {
-            throw new MaterialRequestManagementException(
-                "A material request linked to a purchase order cannot be cancelled.");
-        }
-
-        record.Status =
-            MaterialRequestStatus.Cancelled;
-
-        record.ApprovalRemarks =
-            Clean(request.Remarks);
-
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
-
-        return Map(record);
+    private async Task LockMaterialRequestAsync(
+        Guid materialRequestId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>(
+                $"""
+                SELECT 1 AS "Value"
+                FROM "MaterialRequests"
+                WHERE "Id" = {materialRequestId}
+                FOR UPDATE
+                """)
+            .SingleOrDefaultAsync(cancellationToken);
     }
 
     private async Task<User> GetActorAsync(

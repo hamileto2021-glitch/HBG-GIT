@@ -397,11 +397,17 @@ public sealed class InvoiceService : IInvoiceService
         UpdateInvoiceRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
 
         var previousPurchaseOrderId = invoice.PurchaseOrderId;
 
@@ -521,8 +527,15 @@ public sealed class InvoiceService : IInvoiceService
             $"Updated invoice {invoice.InvoiceNumber}; total: {invoice.CurrencyCode} {invoice.TotalAmount:N2}; purchase order: {invoice.PurchaseOrderId}.",
             null);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
-            return Map(invoice);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            await transaction.CommitAsync(cancellationToken);
+
+            var currentPaidAmount = await GetPaidAmountAsync(
+                invoice.Id,
+                cancellationToken);
+
+            return Map(invoice, currentPaidAmount);
         }
 
         invoice.ConstructionSiteId =
@@ -572,10 +585,15 @@ public sealed class InvoiceService : IInvoiceService
             $"Updated invoice {invoice.InvoiceNumber}; total: {invoice.CurrencyCode} {invoice.TotalAmount:N2}; purchase order: {invoice.PurchaseOrderId}.",
             null);
 
-        await _dbContext.SaveChangesAsync(
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        var paidAmount = await GetPaidAmountAsync(
+            invoice.Id,
             cancellationToken);
 
-        return Map(invoice);
+        return Map(invoice, paidAmount);
     }
 
     public async Task<InvoiceResponse> ChangeStatusAsync(
@@ -584,11 +602,17 @@ public sealed class InvoiceService : IInvoiceService
         ChangeInvoiceStatusRequest request,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
         Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
 
         if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
@@ -616,6 +640,19 @@ public sealed class InvoiceService : IInvoiceService
         var previousStatus = invoice.Status;
         EnsureValidTransition(previousStatus, request.Status);
 
+        if (request.Status == InvoiceStatus.Cancelled)
+        {
+            var paid = await GetPaidAmountAsync(
+                invoice.Id,
+                cancellationToken);
+
+            if (paid > 0)
+            {
+                throw new InvoiceManagementException(
+                    "Cannot cancel an invoice that has payments.");
+            }
+        }
+
         invoice.Status = request.Status;
         invoice.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -631,7 +668,13 @@ public sealed class InvoiceService : IInvoiceService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return Map(invoice);
+        await transaction.CommitAsync(cancellationToken);
+
+        var paidAmount = await GetPaidAmountAsync(
+            invoice.Id,
+            cancellationToken);
+
+        return Map(invoice, paidAmount);
     }
 
     private async Task<User> GetActorAsync(
@@ -717,6 +760,23 @@ public sealed class InvoiceService : IInvoiceService
         return actor.CompanyId.Value;
     }
 
+    private async Task LockInvoiceAsync(
+        Invoice invoice,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Invoices"
+                WHERE "Id" = {invoice.Id}
+                FOR UPDATE
+                """)
+            .SingleAsync(cancellationToken);
+
+        await _dbContext.Entry(invoice)
+            .ReloadAsync(cancellationToken);
+    }
+
     private async Task<Invoice> GetInvoiceAsync(
         Guid invoiceId,
         CancellationToken cancellationToken)
@@ -772,17 +832,25 @@ public sealed class InvoiceService : IInvoiceService
         // Project
         if (projectId.HasValue)
         {
-            var projectExists = await _dbContext.Projects
-                .AnyAsync(
-                    x => x.Id == projectId.Value &&
-                         x.CompanyId == companyId &&
-                         !x.IsDeleted,
-                    cancellationToken);
+            var projectSiteId = await _dbContext.Projects
+                .Where(x =>
+                    x.Id == projectId.Value &&
+                    x.CompanyId == companyId &&
+                    !x.IsDeleted)
+                .Select(x => (Guid?)x.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
 
-            if (!projectExists)
+            if (!projectSiteId.HasValue)
             {
                 throw new InvoiceManagementException(
                     "Project was not found or does not belong to the current company.");
+            }
+
+            if (constructionSiteId.HasValue &&
+                constructionSiteId.Value != projectSiteId.Value)
+            {
+                throw new InvoiceManagementException(
+                    "The selected project does not belong to the selected construction site.");
             }
         }
 
@@ -877,11 +945,17 @@ public sealed class InvoiceService : IInvoiceService
         Guid invoiceId,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
         Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
 
         if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
@@ -925,6 +999,7 @@ public sealed class InvoiceService : IInvoiceService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         var paid = await GetPaidAmountAsync(
             invoice.Id,
@@ -940,11 +1015,17 @@ public sealed class InvoiceService : IInvoiceService
         Guid invoiceId,
         CancellationToken cancellationToken = default)
     {
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable,
+                cancellationToken);
+
         var actor = await GetActorAsync(currentUserId, cancellationToken);
         EnsureCanModify(actor);
 
         var invoice = await GetInvoiceAsync(invoiceId, cancellationToken);
         EnsureCompanyAccess(actor, invoice.CompanyId);
+        await LockInvoiceAsync(invoice, cancellationToken);
         Guid? effectiveInvoiceSiteId = invoice.ConstructionSiteId;
 
         if (!effectiveInvoiceSiteId.HasValue && invoice.ProjectId.HasValue)
@@ -994,6 +1075,7 @@ public sealed class InvoiceService : IInvoiceService
             null);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(invoice, paid);
     }
@@ -1013,18 +1095,15 @@ public sealed class InvoiceService : IInvoiceService
                 requestedStatus is
                     InvoiceStatus.Overdue or
                     InvoiceStatus.PartiallyPaid or
-                    InvoiceStatus.Paid or
                     InvoiceStatus.Cancelled,
 
             InvoiceStatus.Overdue =>
                 requestedStatus is
                     InvoiceStatus.PartiallyPaid or
-                    InvoiceStatus.Paid or
                     InvoiceStatus.Cancelled,
 
             InvoiceStatus.PartiallyPaid =>
                 requestedStatus is
-                    InvoiceStatus.Paid or
                     InvoiceStatus.Cancelled,
 
             InvoiceStatus.Paid => false,

@@ -405,8 +405,29 @@ public static class DatabaseInitializer
 
         Grant(
             AppRoles.Accountant,
+            GranularPermission.Sites_View,
+            GranularPermission.Projects_View,
+            GranularPermission.HRM_Payroll_View,
+            GranularPermission.Finance_CostCode_View,
+            GranularPermission.Finance_Budget_View,
+            GranularPermission.Finance_Budget_Manage,
             GranularPermission.Finance_Expense_View,
-            GranularPermission.Finance_Expense_Approve);
+            GranularPermission.Finance_Expense_Approve,
+            GranularPermission.Finance_Invoice_View,
+            GranularPermission.Finance_Invoice_Manage,
+            GranularPermission.Finance_Payment_View,
+            GranularPermission.Finance_PettyCash_View,
+            GranularPermission.Finance_PettyCash_Manage,
+            GranularPermission.Finance_Payment_Manage,
+            GranularPermission.Procurement_PurchaseOrder_View,
+            GranularPermission.Procurement_PurchaseOrder_Manage,
+            GranularPermission.Procurement_PurchaseOrder_Approve,
+            GranularPermission.Procurement_Inventory_View,
+            GranularPermission.Procurement_Vendor_View,
+            GranularPermission.Compliance_View,
+            GranularPermission.Notifications_View,
+            GranularPermission.Reports_View,
+            GranularPermission.Reports_FinancialSummary_View);
 
         var hrOfficerPermissions = new[]
         {

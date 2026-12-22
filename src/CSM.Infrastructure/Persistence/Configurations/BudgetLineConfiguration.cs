@@ -26,7 +26,7 @@ public class BudgetLineConfiguration :
             x.CostCodeId
         })
         .IsUnique()
-        .HasFilter("[IsDeleted] = 0");
+        .HasFilter("\"IsDeleted\" = FALSE");
 
         builder.HasOne(x => x.Budget)
             .WithMany(x => x.Lines)

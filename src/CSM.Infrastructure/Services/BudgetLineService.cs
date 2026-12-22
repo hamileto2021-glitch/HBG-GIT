@@ -88,6 +88,13 @@ public sealed class BudgetLineService : IBudgetLineService
             request.BudgetedAmount,
             request.RevisedAmount);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
+        await LockBudgetAsync(request.BudgetId, cancellationToken);
+
         var budget = await GetBudgetAsync(
             request.BudgetId,
             cancellationToken);
@@ -157,6 +164,8 @@ public sealed class BudgetLineService : IBudgetLineService
             .Reference(x => x.CostCode)
             .LoadAsync(cancellationToken);
 
+        await transaction.CommitAsync(cancellationToken);
+
         return Map(line);
     }
 
@@ -172,9 +181,24 @@ public sealed class BudgetLineService : IBudgetLineService
 
         EnsureCanModify(actor);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
         var line = await GetBudgetLineAsync(
             budgetLineId,
             cancellationToken);
+        await LockBudgetAsync(line.BudgetId, cancellationToken);
+
+        await _dbContext.Entry(line).ReloadAsync(cancellationToken);
+
+        if (line.IsDeleted)
+        {
+            throw new BudgetLineManagementException(
+                "Budget line was not found.");
+        }
+
 
         EnsureCompanyAccess(
             actor,
@@ -236,6 +260,8 @@ public sealed class BudgetLineService : IBudgetLineService
         await _dbContext.Entry(line)
             .Reference(x => x.CostCode)
             .LoadAsync(cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
 
         return Map(line);
     }
@@ -314,6 +340,21 @@ public sealed class BudgetLineService : IBudgetLineService
         return actor.CompanyId.Value;
     }
 
+    private async Task LockBudgetAsync(
+        Guid budgetId,
+        CancellationToken cancellationToken)
+    {
+        await _dbContext.Database
+            .SqlQuery<int>($"""
+                SELECT 1 AS "Value"
+                FROM "Budgets"
+                WHERE "Id" = {budgetId}
+                  AND "IsDeleted" = FALSE
+                FOR UPDATE
+                """)
+            .ToListAsync(cancellationToken);
+    }
+
     private async Task<Budget> GetBudgetAsync(
         Guid budgetId,
         CancellationToken cancellationToken)
@@ -370,9 +411,24 @@ public sealed class BudgetLineService : IBudgetLineService
 
         EnsureCanModify(actor);
 
+        await using var transaction =
+            await _dbContext.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.ReadCommitted,
+                cancellationToken);
+
         var line = await GetBudgetLineAsync(
             budgetLineId,
             cancellationToken);
+        await LockBudgetAsync(line.BudgetId, cancellationToken);
+
+        await _dbContext.Entry(line).ReloadAsync(cancellationToken);
+
+        if (line.IsDeleted)
+        {
+            throw new BudgetLineManagementException(
+                "Budget line was not found.");
+        }
+
 
         EnsureCompanyAccess(
             actor,
@@ -392,6 +448,8 @@ public sealed class BudgetLineService : IBudgetLineService
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private static void EnsureBudgetEditable(
