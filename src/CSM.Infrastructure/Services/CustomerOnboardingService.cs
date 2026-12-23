@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Common.Security;
 using CSM.Application.Companies;
@@ -192,17 +193,51 @@ public sealed class CustomerOnboardingService : ICustomerOnboardingService
         if (string.IsNullOrWhiteSpace(request.AdministratorEmail))
             throw new CompanyManagementException("Administrator email is required.");
 
+        ValidateEmail(request.AdministratorEmail, "Administrator email", 256);
+        ValidateEmail(request.Email, "Company email", 200);
+
+        ValidateLength(request.Code, "Company code", 30);
+        ValidateLength(request.Name, "Company name", 200);
+        ValidateLength(request.LegalName, "Legal name", 250);
+        ValidateLength(request.TaxIdentificationNumber, "Tax identification number", 100);
+        ValidateLength(request.RegistrationNumber, "Registration number", 100);
+        ValidateLength(request.PhoneNumber, "Company phone number", 50);
+
         if (string.IsNullOrWhiteSpace(request.AdministratorFirstName))
             throw new CompanyManagementException("Administrator first name is required.");
 
         if (string.IsNullOrWhiteSpace(request.AdministratorLastName))
             throw new CompanyManagementException("Administrator last name is required.");
 
+        ValidateLength(request.AdministratorFirstName, "Administrator first name", 100);
+        ValidateLength(request.AdministratorLastName, "Administrator last name", 100);
+
         if (string.IsNullOrEmpty(request.TemporaryPassword) ||
             request.TemporaryPassword.Length != 6 ||
             request.TemporaryPassword.Any(ch => ch < '0' || ch > '9'))
             throw new CompanyManagementException(
                 "Temporary password must be exactly 6 digits.");
+    }
+
+    private static void ValidateEmail(string? email, string fieldName, int maxLength)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+            return;
+
+        var value = email.Trim();
+
+        ValidateLength(value, fieldName, maxLength);
+
+        if (!new EmailAddressAttribute().IsValid(value))
+            throw new CompanyManagementException(
+                $"{fieldName} must be a valid email address.");
+    }
+
+    private static void ValidateLength(string? value, string fieldName, int maxLength)
+    {
+        if (value is not null && value.Trim().Length > maxLength)
+            throw new CompanyManagementException(
+                $"{fieldName} cannot exceed {maxLength} characters.");
     }
 
     private static string? Clean(string? value) =>
