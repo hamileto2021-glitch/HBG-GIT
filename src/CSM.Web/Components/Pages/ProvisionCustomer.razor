@@ -1,0 +1,228 @@
+@page "/provision-customer"
+@using CSM.Web.Services
+@inject CompanyWebService CompanyService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Provision Customer</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Provision Customer</h3>
+            <p class="text-muted mb-0">Create a customer company and its first Company Administrator.</p>
+        </div>
+        <a href="/companies" class="btn btn-outline-secondary">Back to Companies</a>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+
+    @if (_result is not null)
+    {
+        <div class="alert alert-success" role="status">
+            <h5>Customer provisioned successfully</h5>
+            <p><strong>Company:</strong> @_result.Company.Name (@_result.Company.Code)</p>
+            <p><strong>Administrator:</strong> @_result.Administrator.FullName</p>
+            <p><strong>Login email:</strong> @_result.Administrator.Email</p>
+            <p class="mb-0">The administrator must change the temporary password at first sign-in.</p>
+        </div>
+        <a href="/companies" class="btn btn-primary">Return to Companies</a>
+    }
+    else
+    {
+        <EditForm Model="_model" OnValidSubmit="ProvisionAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header"><strong>Company information</strong></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Company code *</label>
+                            <InputText class="form-control" @bind-Value="_model.Code" />
+                            <ValidationMessage For="@(() => _model.Code)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company name *</label>
+                            <InputText class="form-control" @bind-Value="_model.Name" />
+                            <ValidationMessage For="@(() => _model.Name)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Legal name</label>
+                            <InputText class="form-control" @bind-Value="_model.LegalName" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Tax identification number</label>
+                            <InputText class="form-control" @bind-Value="_model.TaxIdentificationNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Registration number</label>
+                            <InputText class="form-control" @bind-Value="_model.RegistrationNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Base currency</label>
+                            <input class="form-control" value="ETB" readonly />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company phone</label>
+                            <InputText class="form-control" @bind-Value="_model.PhoneNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company email</label>
+                            <InputText class="form-control" type="email" @bind-Value="_model.Email" />
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label">Address</label>
+                            <InputText class="form-control" @bind-Value="_model.Address" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">City</label>
+                            <InputText class="form-control" @bind-Value="_model.City" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Country</label>
+                            <InputText class="form-control" @bind-Value="_model.Country" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header"><strong>Initial Company Administrator</strong></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">First name *</label>
+                            <InputText class="form-control" @bind-Value="_model.AdministratorFirstName" />
+                            <ValidationMessage For="@(() => _model.AdministratorFirstName)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Last name *</label>
+                            <InputText class="form-control" @bind-Value="_model.AdministratorLastName" />
+                            <ValidationMessage For="@(() => _model.AdministratorLastName)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Administrator email *</label>
+                            <InputText class="form-control" type="email" @bind-Value="_model.AdministratorEmail" />
+                            <ValidationMessage For="@(() => _model.AdministratorEmail)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Administrator phone</label>
+                            <InputText class="form-control" @bind-Value="_model.AdministratorPhoneNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Temporary password (6 digits) *</label>
+                            <InputText class="form-control" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" @bind-Value="_model.TemporaryPassword" />
+                            <ValidationMessage For="@(() => _model.TemporaryPassword)" />
+                            <small class="text-muted">Must be changed at first sign-in.</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2 mb-4">
+                <a href="/companies" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary" disabled="@_saving">
+                    @if (_saving)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                        <span>Provisioning...</span>
+                    }
+                    else
+                    {
+                        <span>Provision Customer</span>
+                    }
+                </button>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    private readonly ProvisionCustomerFormModel _model = new();
+    private bool _saving;
+    private string? _error;
+    private ProvisionCustomerApiResponse? _result;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        if (!scope.Roles.Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase))
+            Navigation.NavigateTo("/dashboard", replace: true);
+    }
+
+    private async Task ProvisionAsync()
+    {
+        if (_saving || _result is not null)
+            return;
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            var request = new ProvisionCustomerApiRequest(
+                _model.Code.Trim().ToUpperInvariant(),
+                _model.Name.Trim(),
+                Clean(_model.LegalName),
+                Clean(_model.TaxIdentificationNumber),
+                Clean(_model.RegistrationNumber),
+                Clean(_model.PhoneNumber),
+                Clean(_model.Email),
+                Clean(_model.Address),
+                Clean(_model.City),
+                Clean(_model.Country),
+                "ETB",
+                _model.AdministratorEmail.Trim(),
+                _model.AdministratorFirstName.Trim(),
+                _model.AdministratorLastName.Trim(),
+                _model.AdministratorPhoneNumber.Trim(),
+                _model.TemporaryPassword);
+
+            _result = await CompanyService.ProvisionCustomerAsync(request);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string? Clean(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class ProvisionCustomerFormModel
+    {
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Code { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Name { get; set; } = string.Empty;
+        public string? LegalName { get; set; }
+        public string? TaxIdentificationNumber { get; set; }
+        public string? RegistrationNumber { get; set; }
+        public string? PhoneNumber { get; set; }
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string? Email { get; set; }
+        public string? Address { get; set; }
+        public string? City { get; set; }
+        public string? Country { get; set; }
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.EmailAddress]
+        public string AdministratorEmail { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.Required]
+        public string AdministratorFirstName { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.Required]
+        public string AdministratorLastName { get; set; } = string.Empty;
+        public string AdministratorPhoneNumber { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.Required]
+        [System.ComponentModel.DataAnnotations.RegularExpression("^[0-9]{6}$",
+            ErrorMessage = "Temporary password must be exactly 6 digits.")]
+        public string TemporaryPassword { get; set; } = string.Empty;
+    }
+}

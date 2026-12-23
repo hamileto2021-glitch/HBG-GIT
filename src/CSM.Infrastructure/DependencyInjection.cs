@@ -274,6 +274,7 @@ public static class DependencyInjection
             IUserPreferencesService,
             UserPreferencesService>();
         services.AddScoped<ICompanyService, CompanyService>();
+        services.AddScoped<ICustomerOnboardingService, CustomerOnboardingService>();
         services.AddScoped<ISiteService, SiteService>();
         services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<

@@ -19,14 +19,38 @@ public sealed class CompaniesController : ControllerBase
 {
     private readonly ICompanyService _companyService;
     private readonly ICompanySettingsService _companySettingsService;
+    private readonly ICustomerOnboardingService _customerOnboardingService;
 
     public CompaniesController(
         ICompanyService companyService,
-        ICompanySettingsService companySettingsService)
+        ICompanySettingsService companySettingsService,
+        ICustomerOnboardingService customerOnboardingService)
     {
         _companyService = companyService;
         _companySettingsService = companySettingsService;
+        _customerOnboardingService = customerOnboardingService;
     }
+
+    [HttpPost("provision")]
+    public async Task<ActionResult<ProvisionCustomerResponse>> Provision(
+        ProvisionCustomerRequest request,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _customerOnboardingService.ProvisionAsync(
+                GetCurrentUserId(),
+                request,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
+    }
+
     [HttpGet]
     public async Task<ActionResult<IReadOnlyCollection<CompanyResponse>>> GetAll(
         CancellationToken cancellationToken)
