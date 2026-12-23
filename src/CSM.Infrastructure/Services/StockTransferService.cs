@@ -245,10 +245,12 @@ public sealed partial class StockTransferService
                         existingMaximum,
                         cancellationToken);
 
-                    if (!sourceStock.ConstructionSite.IsActive)
+                    if (!sourceStock.ConstructionSite.IsActive ||
+                        sourceStock.ConstructionSite.Status is
+                            SiteStatus.Completed or SiteStatus.Closed)
                     {
                         throw new StockTransferManagementException(
-                            "The source construction site is inactive.");
+                            "Stock transfers cannot originate from inactive, completed or closed sites.");
                     }
 
                     var destinationSiteExists =
@@ -257,7 +259,9 @@ public sealed partial class StockTransferService
                                 x.Id == request.DestinationConstructionSiteId &&
                                 x.CompanyId == companyId &&
                                 x.IsActive &&
-                                !x.IsDeleted,
+                                !x.IsDeleted &&
+                                x.Status != SiteStatus.Completed &&
+                                x.Status != SiteStatus.Closed,
                             cancellationToken);
 
                     if (!destinationSiteExists)

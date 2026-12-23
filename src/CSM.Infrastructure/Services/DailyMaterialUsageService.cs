@@ -111,7 +111,9 @@ public sealed class DailyMaterialUsageService :
                 x =>
                     x.Id == request.ConstructionSiteId &&
                     x.IsActive &&
-                    !x.IsDeleted,
+                    !x.IsDeleted &&
+                    x.Status != SiteStatus.Completed &&
+                    x.Status != SiteStatus.Closed,
                 cancellationToken)
             ?? throw new DailyMaterialUsageManagementException(
                 "Construction site was not found or is inactive.", ManagementErrorType.NotFound);

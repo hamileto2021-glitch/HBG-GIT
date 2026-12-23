@@ -3,6 +3,7 @@ using CSM.Application.Procurement.EquipmentRentalCosts;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Equipment;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
 using CSM.Infrastructure.Security;
 using Microsoft.EntityFrameworkCore;
@@ -112,6 +113,12 @@ public sealed class EquipmentRentalCostService
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the selected company.");
 
+        if (site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment rental costs cannot be recorded at completed or closed construction sites.");
+        }
+
         var hasActiveAssignment = await _dbContext.EquipmentAssignments
             .AnyAsync(x =>
                 x.EquipmentId == equipment.Id &&
@@ -201,6 +208,22 @@ public sealed class EquipmentRentalCostService
                 ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, record.CompanyId);
+
+        var existingSite = await _dbContext.ConstructionSites
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(
+                x => x.Id == record.SiteId &&
+                     x.CompanyId == record.CompanyId,
+                cancellationToken);
+
+        if (existingSite is null ||
+            existingSite.IsDeleted ||
+            !existingSite.IsActive ||
+            existingSite.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment rental costs cannot be updated for inactive, completed, or closed construction sites.");
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext, actor, record.CompanyId,

@@ -121,6 +121,7 @@ public sealed class BudgetLineService : IBudgetLineService
         var costCode = await GetCostCodeAsync(
             request.CostCodeId,
             companyId,
+            budget.ConstructionSiteId,
             cancellationToken);
 
         var duplicateExists = await _dbContext.BudgetLines
@@ -228,6 +229,7 @@ public sealed class BudgetLineService : IBudgetLineService
         var costCode = await GetCostCodeAsync(
             request.CostCodeId,
             line.CompanyId,
+            budget.ConstructionSiteId,
             cancellationToken);
 
         var duplicateExists = await _dbContext.BudgetLines
@@ -395,6 +397,7 @@ public sealed class BudgetLineService : IBudgetLineService
     private async Task<CostCode> GetCostCodeAsync(
         Guid costCodeId,
         Guid companyId,
+        Guid? constructionSiteId,
         CancellationToken cancellationToken)
     {
         return await _dbContext.CostCodes
@@ -402,6 +405,8 @@ public sealed class BudgetLineService : IBudgetLineService
                 x =>
                     x.Id == costCodeId &&
                     x.CompanyId == companyId &&
+                    x.IsActive &&
+                    (x.ConstructionSiteId == null || x.ConstructionSiteId == constructionSiteId) &&
                     !x.IsDeleted,
                 cancellationToken)
             ?? throw new BudgetLineManagementException(

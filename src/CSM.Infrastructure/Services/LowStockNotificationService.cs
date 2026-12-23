@@ -38,6 +38,16 @@ public sealed class LowStockNotificationService
             return;
         }
 
+        var site = stockItem.ConstructionSite;
+        if (site is not null &&
+            (!site.IsActive ||
+             site.IsDeleted ||
+             site.Status == SiteStatus.Completed ||
+             site.Status == SiteStatus.Closed))
+        {
+            return;
+        }
+
         if (stockItem.QuantityOnHand > stockItem.ReorderLevel)
         {
             return;

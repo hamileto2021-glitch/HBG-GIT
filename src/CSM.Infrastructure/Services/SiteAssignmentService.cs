@@ -172,7 +172,9 @@ if (!IsSuperAdmin(actor))
                 x =>
                     x.Id == request.ConstructionSiteId &&
                     x.IsActive &&
-                    !x.IsDeleted,
+                    !x.IsDeleted &&
+                    x.Status != SiteStatus.Completed &&
+                    x.Status != SiteStatus.Closed,
                 cancellationToken)
             ?? throw new SiteAssignmentManagementException(
                 "Construction site was not found.");
@@ -255,6 +257,14 @@ if (!IsSuperAdmin(actor))
         EnsureCompanyAccess(
             actor,
             assignment.CompanyId);
+
+        if (!assignment.ConstructionSite.IsActive ||
+            (assignment.ConstructionSite.Status is
+                SiteStatus.Completed or SiteStatus.Closed))
+        {
+            throw new SiteAssignmentManagementException(
+                "Assignments cannot be modified for inactive, completed or closed sites.");
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,

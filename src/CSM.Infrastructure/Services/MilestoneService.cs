@@ -130,6 +130,15 @@ public sealed class MilestoneService : IMilestoneService
             cancellationToken);
 
         await EnsureProjectAccessAsync(actor, project, cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _dbContext, project.ConstructionSiteId, cancellationToken))
+        {
+            throw new MilestoneManagementException(
+                "Cannot create milestones for an inactive, completed, or closed construction site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
+
         EnsureProjectCanBeModified(project);
 
         if (request.ProjectPhaseId.HasValue)

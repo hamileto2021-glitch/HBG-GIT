@@ -138,6 +138,23 @@ internal static class ProjectDataAccess
                 "You are not authorized to access this site.");
     }
 
+    public static async Task<bool> IsOperationalSiteAsync(
+        ApplicationDbContext context,
+        Guid siteId,
+        CancellationToken cancellationToken)
+    {
+        return await context.ConstructionSites
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(x =>
+                x.Id == siteId &&
+                !x.IsDeleted &&
+                x.IsActive &&
+                x.Status != SiteStatus.Completed &&
+                x.Status != SiteStatus.Closed,
+                cancellationToken);
+    }
+
     public static async Task<Guid> EnsureProjectAccessAsync(
         ApplicationDbContext context,
         ProjectDataScope scope,
@@ -157,7 +174,8 @@ internal static class ProjectDataAccess
         ApplicationDbContext context,
         ProjectDataScope scope,
         Guid projectId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireOperationalSite = false)
     {
         var project = await context.Projects
             .AsNoTracking()
@@ -171,13 +189,19 @@ internal static class ProjectDataAccess
                 x.ConstructionSiteId,
                 ProjectCompanyId = x.CompanyId,
                 SiteCompanyId = x.ConstructionSite.CompanyId,
-                SiteIsDeleted = x.ConstructionSite.IsDeleted
+                SiteIsDeleted = x.ConstructionSite.IsDeleted,
+                SiteIsActive = x.ConstructionSite.IsActive,
+                SiteStatus = x.ConstructionSite.Status
             })
             .SingleOrDefaultAsync(cancellationToken);
 
         if (project is null ||
             project.SiteIsDeleted ||
-            project.ProjectCompanyId != project.SiteCompanyId)
+            project.ProjectCompanyId != project.SiteCompanyId ||
+            (requireOperationalSite &&
+             (!project.SiteIsActive ||
+              project.SiteStatus == SiteStatus.Completed ||
+              project.SiteStatus == SiteStatus.Closed)))
         {
             throw new UnauthorizedAccessException(
                 "You are not authorized to access this project.");

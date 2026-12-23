@@ -107,6 +107,15 @@ public sealed class WorkTaskService : IWorkTaskService
             actor,
             project,
             cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _dbContext, project.ConstructionSiteId, cancellationToken))
+        {
+            throw new WorkTaskManagementException(
+                "Cannot create work tasks for an inactive, completed, or closed construction site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
+
         EnsureProjectCanBeModified(project);
 
         if (request.ProjectPhaseId.HasValue)

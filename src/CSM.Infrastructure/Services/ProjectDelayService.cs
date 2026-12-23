@@ -137,7 +137,8 @@ public sealed class ProjectDelayService : IProjectDelayService
             _context,
             scope,
             request.ProjectId,
-            cancellationToken);
+            cancellationToken,
+            requireOperationalSite: true);
 
         if (request.SiteId != Guid.Empty &&
             request.SiteId != projectAccess.SiteId)

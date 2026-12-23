@@ -99,7 +99,9 @@ public sealed class SafetyIncidentService : ISafetyIncidentService
                 .Where(x =>
                     x.Id == request.ConstructionSiteId &&
                     x.IsActive &&
-                    !x.IsDeleted)
+                    !x.IsDeleted &&
+                    x.Status != SiteStatus.Completed &&
+                    x.Status != SiteStatus.Closed)
                 .Select(x => (Guid?)x.CompanyId)
                 .SingleOrDefaultAsync(cancellationToken)
                 ?? throw new SafetyIncidentManagementException(
@@ -127,7 +129,8 @@ public sealed class SafetyIncidentService : ISafetyIncidentService
             actor,
             companyId,
             request.ConstructionSiteId,
-            cancellationToken);
+            cancellationToken,
+            requireOperational: true);
 
         await EnsureProjectAccess(
             companyId,
@@ -240,7 +243,9 @@ public sealed class SafetyIncidentService : ISafetyIncidentService
             actor,
             incident.CompanyId,
             request.ConstructionSiteId,
-            cancellationToken);
+            cancellationToken,
+            requireOperational:
+                request.ConstructionSiteId != incident.ConstructionSiteId);
 
         await EnsureProjectAccess(
             incident.CompanyId,
@@ -390,15 +395,19 @@ public sealed class SafetyIncidentService : ISafetyIncidentService
         User actor,
         Guid companyId,
         Guid constructionSiteId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireOperational = false)
     {
         var exists = await _dbContext.ConstructionSites
             .AnyAsync(
                 x =>
                     x.Id == constructionSiteId &&
                     x.CompanyId == companyId &&
-                    x.IsActive &&
-                    !x.IsDeleted,
+                    !x.IsDeleted &&
+                    (!requireOperational ||
+                     (x.IsActive &&
+                      x.Status != SiteStatus.Completed &&
+                      x.Status != SiteStatus.Closed)),
                 cancellationToken);
 
         if (!exists)

@@ -721,7 +721,9 @@ if (siteId.HasValue)
             x => x.Id == siteId &&
                  x.CompanyId == companyId &&
                  x.IsActive &&
-                 !x.IsDeleted,
+                 !x.IsDeleted &&
+                 x.Status != SiteStatus.Completed &&
+                 x.Status != SiteStatus.Closed,
             cancellationToken);
 
         if (!siteExists)

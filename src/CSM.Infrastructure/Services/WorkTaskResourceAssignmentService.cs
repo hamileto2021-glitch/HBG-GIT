@@ -74,6 +74,15 @@ public sealed class WorkTaskResourceAssignmentService : IWorkTaskResourceAssignm
 
         var task = await GetWorkTaskAsync(request.WorkTaskId, actor, cancellationToken);
         await EnsureProjectAccessAsync(actor, task.Project, cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _dbContext, task.Project.ConstructionSiteId, cancellationToken))
+        {
+            throw new WorkTaskManagementException(
+                "Cannot create work task resource assignments for an inactive, completed, or closed construction site.",
+                ManagementErrorType.Conflict);
+        }
+
         EnsureProjectCanBeModified(task.Project);
 
         var employee = await GetEmployeeAsync(request.EmployeeId, actor, cancellationToken);

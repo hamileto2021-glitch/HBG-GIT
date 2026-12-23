@@ -110,6 +110,13 @@ public sealed class TaskResourceAssignmentService : ITaskResourceAssignmentServi
 
         await EnsureProjectAccessAsync(actor, task.Project, cancellationToken);
 
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _context, task.Project.ConstructionSiteId, cancellationToken))
+        {
+            throw new InvalidOperationException(
+                "Cannot create task resource assignments for an inactive, completed, or closed construction site.");
+        }
+
         var employeeQuery = _context.Employees
             .Include(x => x.SiteAssignments)
             .AsQueryable();

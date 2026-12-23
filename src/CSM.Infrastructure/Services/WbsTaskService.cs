@@ -99,7 +99,8 @@ public sealed class WbsTaskService : IWbsTaskService
             _context,
             scope,
             request.ProjectId,
-            cancellationToken);
+            cancellationToken,
+            requireOperationalSite: true);
 
         if (request.MilestoneId != Guid.Empty &&
             !await _context.Milestones.AnyAsync(

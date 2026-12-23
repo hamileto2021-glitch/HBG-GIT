@@ -137,7 +137,8 @@ public sealed class InspectionService : IInspectionService
             actor,
             companyId,
             request.ConstructionSiteId,
-            cancellationToken);
+            cancellationToken,
+            requireOperational: true);
 
         await EnsureProjectAccess(
             companyId,
@@ -481,14 +482,19 @@ public sealed class InspectionService : IInspectionService
         User actor,
         Guid companyId,
         Guid constructionSiteId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool requireOperational = false)
     {
         var exists = await _dbContext.ConstructionSites
             .AnyAsync(
                 x =>
                     x.Id == constructionSiteId &&
                     x.CompanyId == companyId &&
-                    !x.IsDeleted,
+                    !x.IsDeleted &&
+                    (!requireOperational ||
+                     (x.IsActive &&
+                      x.Status != SiteStatus.Completed &&
+                      x.Status != SiteStatus.Closed)),
                 cancellationToken);
 
         if (!exists)

@@ -97,11 +97,12 @@ public sealed class ProjectMilestoneService : IProjectMilestoneService
             _context,
             currentUserId,
             cancellationToken);
-        await ProjectDataAccess.EnsureProjectAccessAsync(
+        await ProjectDataAccess.GetProjectAccessAsync(
             _context,
             scope,
             request.ProjectId,
-            cancellationToken);
+            cancellationToken,
+            requireOperationalSite: true);
 
         var project = await _context.Projects
             .FirstOrDefaultAsync(

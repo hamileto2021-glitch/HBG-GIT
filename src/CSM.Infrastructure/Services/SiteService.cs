@@ -116,9 +116,15 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsyn
     if (IsSuperAdmin(actor) ||
         !HasRole(actor, AppRoles.SiteManager))
     {
-        return await GetAllAsync(
+        var allSites = await GetAllAsync(
             currentUserId,
             cancellationToken);
+
+        return allSites
+            .Where(site =>
+                site.IsActive &&
+                site.Status is not SiteStatus.Completed and not SiteStatus.Closed)
+            .ToArray();
     }
 
     await EnsurePermissionAsync(
@@ -153,7 +159,9 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsyn
         .Where(site =>
             site.CompanyId == companyId &&
             site.IsActive &&
-            !site.IsDeleted);
+            !site.IsDeleted &&
+            site.Status != SiteStatus.Completed &&
+            site.Status != SiteStatus.Closed);
 
     if (hasSiteAssignments)
     {
@@ -190,7 +198,9 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(
         .Where(site =>
             site.CompanyId == companyId &&
             site.IsActive &&
-            !site.IsDeleted);
+            !site.IsDeleted &&
+            site.Status != SiteStatus.Completed &&
+            site.Status != SiteStatus.Closed);
 
     if (HasRole(actor, AppRoles.Employee))
     {
@@ -478,6 +488,11 @@ public async Task<SiteResponse> GetByIdAsync(
 
         site.Status = request.Status;
 
+        if (request.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            site.IsActive = false;
+        }
+
         await _dbContext.SaveChangesAsync(
             cancellationToken);
 
@@ -503,6 +518,14 @@ public async Task<SiteResponse> GetByIdAsync(
             site,
             currentUserId,
             cancellationToken);
+
+        if (isActive &&
+            (site.Status is SiteStatus.Completed or SiteStatus.Closed))
+        {
+            throw new SiteManagementException(
+                "Completed or closed construction sites cannot be reactivated.",
+                ManagementErrorType.Conflict);
+        }
 
         site.IsActive = isActive;
 
@@ -537,7 +560,11 @@ public async Task<SiteResponse> GetByIdAsync(
 
     var query = _dbContext.ConstructionSites
         .AsNoTracking()
-        .Where(x => x.IsActive);
+        .Where(x =>
+            x.IsActive &&
+            !x.IsDeleted &&
+            x.Status != SiteStatus.Completed &&
+            x.Status != SiteStatus.Closed);
 
     if (!IsSuperAdmin(actor))
     {

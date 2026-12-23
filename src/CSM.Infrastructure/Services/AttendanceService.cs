@@ -242,9 +242,10 @@ public sealed class AttendanceService : IAttendanceService
 
             await EnsureSiteScopeAccessAsync(actor, site.Id, cancellationToken);
 
-            if (!site.IsActive)
+            if (!site.IsActive ||
+                site.Status is SiteStatus.Completed or SiteStatus.Closed)
                 throw new AttendanceManagementException(
-                    "Attendance cannot be recorded for an inactive construction site.");
+                    "Attendance cannot be recorded at inactive, completed, or closed construction sites.");
 
             var hasAssignment = await _dbContext.SiteAssignments.AnyAsync(
                 x => x.CompanyId == companyId &&

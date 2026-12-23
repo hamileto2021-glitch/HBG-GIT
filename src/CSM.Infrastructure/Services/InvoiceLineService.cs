@@ -121,6 +121,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
 
         await EnsureCostCodeAsync(
             invoice.CompanyId,
+            invoice.ConstructionSiteId,
             request.CostCodeId,
             cancellationToken);
 
@@ -211,6 +212,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
 
         await EnsureCostCodeAsync(
             invoice.CompanyId,
+            invoice.ConstructionSiteId,
             request.CostCodeId,
             cancellationToken);
 
@@ -444,6 +446,7 @@ public sealed class InvoiceLineService : IInvoiceLineService
 
     private async Task EnsureCostCodeAsync(
         Guid companyId,
+        Guid? constructionSiteId,
         Guid? costCodeId,
         CancellationToken cancellationToken)
     {
@@ -457,6 +460,8 @@ public sealed class InvoiceLineService : IInvoiceLineService
                 x =>
                     x.Id == costCodeId.Value &&
                     x.CompanyId == companyId &&
+                    x.IsActive &&
+                    (x.ConstructionSiteId == null || x.ConstructionSiteId == constructionSiteId) &&
                     !x.IsDeleted,
                 cancellationToken);
 

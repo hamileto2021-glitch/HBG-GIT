@@ -149,6 +149,12 @@ public class EquipmentHourLogService
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the selected company.");
 
+        if (site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment hour logs cannot be recorded at completed or closed construction sites.");
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
             _dbContext,
             actor,

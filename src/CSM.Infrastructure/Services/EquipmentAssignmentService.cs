@@ -236,6 +236,13 @@ public sealed class EquipmentAssignmentService :
                 "Equipment and construction site must belong to the same company.");
         }
 
+        if (!site.IsActive ||
+            site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentAssignmentManagementException(
+                "Equipment cannot be assigned to inactive, completed or closed construction sites.");
+        }
+
         if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,
                 actor,
@@ -348,6 +355,14 @@ public sealed class EquipmentAssignmentService :
         EnsureCompanyAccess(
             actor,
             assignment.CompanyId);
+
+        if (assignment.ConstructionSite is { } site &&
+            (!site.IsActive ||
+             site.Status is SiteStatus.Completed or SiteStatus.Closed))
+        {
+            throw new EquipmentAssignmentManagementException(
+                "Equipment assignments cannot be modified at inactive, completed or closed construction sites.");
+        }
 
         if (!await HasAssignmentSiteAccessAsync(
                 _dbContext,

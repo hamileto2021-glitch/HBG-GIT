@@ -109,6 +109,9 @@ public sealed class MissedCheckInNotifier : BackgroundService
                       && (!a.EndDate.HasValue || a.EndDate.Value >= today)
                       && e.Status == EmployeeStatus.Active
                       && s.IsActive
+                      && !s.IsDeleted
+                      && s.Status != SiteStatus.Completed
+                      && s.Status != SiteStatus.Closed
                       && !db.Attendances.Any(t =>
                           t.EmployeeId == a.EmployeeId
                           && t.ConstructionSiteId == a.ConstructionSiteId

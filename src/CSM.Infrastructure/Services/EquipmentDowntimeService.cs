@@ -322,6 +322,14 @@ public sealed class EquipmentDowntimeService
             actor,
             downtime.CompanyId);
 
+        if (downtime.ConstructionSiteId.HasValue)
+        {
+            await EnsureConstructionSiteAccess(
+                downtime.CompanyId,
+                downtime.ConstructionSiteId.Value,
+                cancellationToken);
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,
@@ -462,17 +470,25 @@ public sealed class EquipmentDowntimeService
         Guid constructionSiteId,
         CancellationToken cancellationToken)
     {
-        var exists = await _dbContext.ConstructionSites
-            .AnyAsync(
+        var site = await _dbContext.ConstructionSites
+            .SingleOrDefaultAsync(
                 x =>
                     x.Id == constructionSiteId &&
                     x.CompanyId == companyId,
                 cancellationToken);
 
-        if (!exists)
+        if (site is null)
         {
             throw new EquipmentDowntimeManagementException(
                 "Construction site was not found in the equipment company.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
+        }
+
+        if (!site.IsActive ||
+            site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentDowntimeManagementException(
+                "Equipment downtime cannot be recorded or modified at inactive, completed or closed construction sites.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
     }
 

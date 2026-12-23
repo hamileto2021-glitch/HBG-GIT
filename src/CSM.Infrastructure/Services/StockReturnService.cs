@@ -216,6 +216,14 @@ var strategy =
                             "The stock item does not belong to the original issue company.");
                     }
 
+                    if (!stockItem.ConstructionSite.IsActive ||
+                        stockItem.ConstructionSite.Status is
+                            SiteStatus.Completed or SiteStatus.Closed)
+                    {
+                        throw new StockReturnManagementException(
+                            "Stock cannot be returned to inactive, completed or closed construction sites.");
+                    }
+
                     var directReturnsQuery = _dbContext.StockMovements.AsQueryable();
                     var allocationsQuery = _dbContext.DailyMaterialUsages.AsQueryable();
 

@@ -136,6 +136,15 @@ public sealed class DailyProgressLogService : IDailyProgressLogService
             cancellationToken);
 
         await EnsureProjectAccessAsync(actor, project, cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _dbContext, project.ConstructionSiteId, cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "Cannot create daily progress logs for an inactive, completed, or closed construction site.",
+                ManagementErrorType.Conflict);
+        }
+
         EnsureProjectAllowsDailyReporting(project);
 
         var log = new DailyProgressLog

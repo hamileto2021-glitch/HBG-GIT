@@ -156,16 +156,25 @@ decimal quantityAfter = 0m;
                     actor,
                     stockItem.CompanyId);
 
-        if (!await UserSiteScope.HasAccessToSiteAsync(
-                _dbContext,
-                actor,
-                stockItem.CompanyId,
-                stockItem.ConstructionSiteId,
-                cancellationToken))
-        {
-            throw new StockAdjustmentManagementException(
-                "You are not assigned to this construction site's stock scope.");
-        }
+                if (!stockItem.ConstructionSite.IsActive ||
+                    stockItem.ConstructionSite.Status is
+                        SiteStatus.Completed or SiteStatus.Closed)
+                {
+                    throw new StockAdjustmentManagementException(
+                        "Stock cannot be adjusted at inactive, completed or closed construction sites.");
+                }
+
+                if (!await UserSiteScope.HasAccessToSiteAsync(
+                        _dbContext,
+                        actor,
+                        stockItem.CompanyId,
+                        stockItem.ConstructionSiteId,
+                        cancellationToken))
+                {
+                    throw new StockAdjustmentManagementException(
+                        "You are not assigned to this construction site's stock scope.");
+                }
+
                 var adjustmentDateUtc = DateTime.SpecifyKind(
                     request.AdjustmentDateUtc,
                     DateTimeKind.Utc);

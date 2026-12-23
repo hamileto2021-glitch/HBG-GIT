@@ -80,6 +80,14 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 
         await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
 
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _db, log.Project.ConstructionSiteId, cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "Cannot add daily progress entries or equipment to an inactive, completed, or closed construction site.",
+                ManagementErrorType.Conflict);
+        }
+
         if (request.ProgressPercentage < 0m ||
             request.ProgressPercentage > 100m)
         {
@@ -216,6 +224,14 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
                 "The task must belong to the same project and company as the daily log.");
 
         await EnsureProjectAccessAsync(actor, log.Project, cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _db, log.Project.ConstructionSiteId, cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "Cannot add daily progress entries or equipment to an inactive, completed, or closed construction site.",
+                ManagementErrorType.Conflict);
+        }
 
         if (taskRequest.ProgressPercentage < 0m ||
             taskRequest.ProgressPercentage > 100m)
@@ -389,6 +405,15 @@ public class DailyProgressTaskEntryService : IDailyProgressTaskEntryService
 
         await EnsureProjectAccessAsync(
             actor, taskEntry.DailyProgressLog.Project, cancellationToken);
+
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _db, taskEntry.DailyProgressLog.Project.ConstructionSiteId,
+                cancellationToken))
+        {
+            throw new DailyProgressLogManagementException(
+                "Cannot add equipment to an inactive, completed, or closed construction site.",
+                ManagementErrorType.Conflict);
+        }
 
         if (request.EquipmentId == Guid.Empty)
             throw new DailyProgressLogManagementException(

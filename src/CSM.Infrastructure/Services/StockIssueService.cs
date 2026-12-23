@@ -215,6 +215,13 @@ public sealed class StockIssueService : IStockIssueService
             actor,
             site.CompanyId);
 
+        if (!site.IsActive ||
+            site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new StockIssueManagementException(
+                "Stock cannot be issued to or from inactive, completed or closed construction sites.");
+        }
+
         await EnsureSiteAccessAsync(
             actor,
             site.Id,

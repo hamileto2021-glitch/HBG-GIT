@@ -770,6 +770,8 @@ public sealed class ExpenseService : IExpenseService
                 x =>
                     x.Id == costCodeId &&
                     x.CompanyId == companyId &&
+                    x.IsActive &&
+                    (x.ConstructionSiteId == null || x.ConstructionSiteId == constructionSiteId) &&
                     !x.IsDeleted,
                 cancellationToken);
 

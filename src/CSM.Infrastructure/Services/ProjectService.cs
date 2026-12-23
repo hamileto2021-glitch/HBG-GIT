@@ -151,10 +151,13 @@ public sealed class ProjectService : IProjectService
                 "Construction site was not found.", CSM.Application.Common.Exceptions.ManagementErrorType.NotFound);
         }
 
-        if (!site.IsActive)
+        if (!site.IsActive ||
+            site.Status == CSM.Domain.Enums.SiteStatus.Completed ||
+            site.Status == CSM.Domain.Enums.SiteStatus.Closed)
         {
             throw new ProjectManagementException(
-                "Cannot create a project for an inactive construction site.", CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+                "Cannot create a project for an inactive, completed, or closed construction site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
         }
 
         if (!IsSuperAdmin(actor))

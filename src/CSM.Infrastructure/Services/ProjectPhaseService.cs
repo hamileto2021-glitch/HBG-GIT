@@ -107,6 +107,14 @@ public sealed class ProjectPhaseService : IProjectPhaseService
 
         await EnsureProjectAccessAsync(actor, project, cancellationToken);
 
+        if (!await ProjectDataAccess.IsOperationalSiteAsync(
+                _dbContext, project.ConstructionSiteId, cancellationToken))
+        {
+            throw new ProjectPhaseManagementException(
+                "Cannot create project phases for an inactive, completed, or closed construction site.",
+                CSM.Application.Common.Exceptions.ManagementErrorType.Conflict);
+        }
+
         EnsureProjectCanBeModified(project);
 
         var sequenceExists = await _dbContext.ProjectPhases

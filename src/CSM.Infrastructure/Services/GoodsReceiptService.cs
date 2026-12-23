@@ -282,6 +282,23 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                         }
                     }
 
+                    var operationalSiteExists =
+                        await _dbContext.ConstructionSites.AnyAsync(
+                            x =>
+                                x.Id == purchaseOrder.ConstructionSiteId &&
+                                x.CompanyId == purchaseOrder.CompanyId &&
+                                x.IsActive &&
+                                !x.IsDeleted &&
+                                x.Status != SiteStatus.Completed &&
+                                x.Status != SiteStatus.Closed,
+                            cancellationToken);
+
+                    if (!operationalSiteExists)
+                    {
+                        throw new GoodsReceiptManagementException(
+                            "Goods cannot be received for inactive, completed or closed construction sites.");
+                    }
+
                     if (purchaseOrder.Status is not
                         PurchaseOrderStatus.SentToVendor and not
                         PurchaseOrderStatus.PartiallyDelivered)

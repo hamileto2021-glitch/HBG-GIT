@@ -109,6 +109,12 @@ public class EquipmentFuelLogService
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the selected company.");
 
+        if (site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Fuel logs cannot be recorded at completed or closed construction sites.");
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,
@@ -182,6 +188,22 @@ public class EquipmentFuelLogService
             ?? throw new EquipmentManagementException("Fuel log was not found.", ManagementErrorType.NotFound);
 
         EnsureCompanyAccess(actor, log.CompanyId);
+
+        var existingSite = await _dbContext.ConstructionSites
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(
+                x => x.Id == log.SiteId &&
+                     x.CompanyId == log.CompanyId,
+                cancellationToken);
+
+        if (existingSite is null ||
+            existingSite.IsDeleted ||
+            !existingSite.IsActive ||
+            existingSite.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Fuel logs cannot be updated for inactive, completed, or closed construction sites.");
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,

@@ -117,6 +117,12 @@ public sealed class EquipmentTimesheetService
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the selected company.");
 
+        if (site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment timesheets cannot be recorded at completed or closed construction sites.");
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _db,
                 actor,
@@ -245,6 +251,22 @@ public sealed class EquipmentTimesheetService
 
         EnsureCompanyAccess(actor, item.CompanyId);
 
+        var existingSite = await _db.ConstructionSites
+            .IgnoreQueryFilters()
+            .SingleOrDefaultAsync(
+                x => x.Id == item.SiteId &&
+                     x.CompanyId == item.CompanyId,
+                cancellationToken);
+
+        if (existingSite is null ||
+            existingSite.IsDeleted ||
+            !existingSite.IsActive ||
+            existingSite.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment timesheets cannot be updated for inactive, completed, or closed construction sites.");
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _db,
                 actor,
@@ -266,6 +288,12 @@ public sealed class EquipmentTimesheetService
                 cancellationToken)
             ?? throw new EquipmentManagementException(
                 "Construction site was not found in the current company.");
+
+        if (site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        {
+            throw new EquipmentManagementException(
+                "Equipment timesheets cannot be moved to completed or closed construction sites.");
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _db,

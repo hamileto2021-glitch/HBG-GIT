@@ -175,6 +175,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             actor,
             site.CompanyId);
 
+        await EnsureOperationalSiteAsync(
+            site.CompanyId,
+            site.Id,
+            cancellationToken);
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,
@@ -407,6 +412,11 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             throw new PurchaseOrderManagementException(
                 "The selected construction site does not belong to this company.");
         }
+
+        await EnsureOperationalSiteAsync(
+            site.CompanyId,
+            site.Id,
+            cancellationToken);
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
@@ -1008,6 +1018,28 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
                 return await GetResponseAsync(record.Id, cancellationToken);
             });
+    }
+
+    private async Task EnsureOperationalSiteAsync(
+        Guid companyId,
+        Guid constructionSiteId,
+        CancellationToken cancellationToken)
+    {
+        var isOperational = await _dbContext.ConstructionSites.AnyAsync(
+            x =>
+                x.Id == constructionSiteId &&
+                x.CompanyId == companyId &&
+                x.IsActive &&
+                !x.IsDeleted &&
+                x.Status != SiteStatus.Completed &&
+                x.Status != SiteStatus.Closed,
+            cancellationToken);
+
+        if (!isOperational)
+        {
+            throw new PurchaseOrderManagementException(
+                "Purchase orders cannot be created or updated for inactive, completed or closed construction sites.");
+        }
     }
 
     private async Task LockMaterialRequestAsync(
