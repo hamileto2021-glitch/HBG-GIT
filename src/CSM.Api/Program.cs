@@ -322,6 +322,10 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+app.MapGet("/health/live", () =>
+    Results.Ok(new { status = "healthy" }))
+    .AllowAnonymous();
+
 app.MapGet("/health", async (
     ApplicationDbContext dbContext,
     CancellationToken cancellationToken) =>
