@@ -1,0 +1,333 @@
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components
+@using Microsoft.JSInterop
+@using System.Net.Http.Headers
+@using System.Text.Json
+@using CSM.Web.Services
+
+@inject IHttpClientFactory HttpClientFactory
+@inject IAuthService AuthService
+@inject IJSRuntime JS
+@inject ILogger<BackupRestorePanel> Logger
+
+<div class="settings-section">
+    <div class="section-heading">
+        <div>
+            <h3>Backup &amp; Restore</h3>
+            <p class="text-muted">
+                Create a database backup or restore the connected database from a backup archive.
+            </p>
+        </div>
+    </div>
+
+    <div class="settings-card mb-4">
+        <div class="settings-card-heading">
+            <div>
+                <h4>Create database backup</h4>
+                <p>Download a PostgreSQL custom-format backup of the connected database.</p>
+            </div>
+        </div>
+
+        <button type="button"
+                class="btn btn-primary"
+                disabled="@_creatingBackup"
+                @onclick="CreateBackupAsync">
+            @if (_creatingBackup)
+            {
+                <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                <span>Creating backup...</span>
+            }
+            else
+            {
+                <span> <i class="bi bi-download me-2"></i> Create &amp; Download Backup</span>
+            }
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(_backupMessage))
+        {
+            <div class="alert @(_backupSucceeded ? "alert-success" : "alert-danger") mt-3 mb-0"
+                 role="alert">
+                @_backupMessage
+            </div>
+        }
+    </div>
+
+    <div class="settings-card">
+        <div class="settings-card-heading">
+            <div>
+                <h4>Restore database</h4>
+                <p>Restore the connected database from a PostgreSQL custom-format .dump file.</p>
+            </div>
+        </div>
+
+        <div class="alert alert-danger" role="alert">
+            <strong>Destructive operation.</strong>
+            Restoring a backup can drop and replace existing database objects and data.
+            Make sure you have a recent backup before continuing.
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="backupFile">Backup archive (.dump)</label>
+            <InputFile id="backupFile"
+                       OnChange="OnBackupFileSelected"
+                       accept=".dump,application/octet-stream"
+                       class="form-control" />
+            @if (_selectedFile is not null)
+            {
+                <div class="form-text">
+                    Selected: @_selectedFile.Name
+                    (@FormatFileSize(_selectedFile.Size))
+                </div>
+            }
+            <div class="form-text">
+                Maximum file size: 1 GB.
+            </div>
+        </div>
+
+        <div class="form-check mb-3">
+            <input id="restoreAcknowledgement"
+                   class="form-check-input"
+                   type="checkbox"
+                   @bind="_restoreAcknowledged" />
+            <label class="form-check-label" for="restoreAcknowledgement">
+                I understand that restoring this backup can replace existing database data.
+            </label>
+        </div>
+
+        <button type="button"
+                class="btn btn-danger"
+                disabled="@(!_restoreAcknowledged || _selectedFile is null || _restoring)"
+                @onclick="RestoreBackupAsync">
+            @if (_restoring)
+            {
+                <span class="spinner-border spinner-border-sm me-2" role="status"></span>
+                <span>Restoring database...</span>
+            }
+            else
+            {
+                <span><i class="bi bi-database-down me-2"></i> Restore Database</span>
+            }
+        </button>
+
+        @if (!string.IsNullOrWhiteSpace(_restoreMessage))
+        {
+            <div class="alert @(_restoreSucceeded ? "alert-success" : "alert-danger") mt-3 mb-0"
+                 role="alert">
+                @_restoreMessage
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private const long MaxBackupSizeBytes = 1024L * 1024L * 1024L;
+
+    private IBrowserFile? _selectedFile;
+    private bool _creatingBackup;
+    private bool _restoring;
+    private bool _restoreAcknowledged;
+    private bool _backupSucceeded;
+    private bool _restoreSucceeded;
+    private string? _backupMessage;
+    private string? _restoreMessage;
+
+    private async Task CreateBackupAsync()
+    {
+        if (_creatingBackup)
+            return;
+
+        _creatingBackup = true;
+        _backupMessage = null;
+
+        try
+        {
+            using var client = HttpClientFactory.CreateClient("CSM.Api");
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            await AuthService.ApplyAuthenticationAsync(client);
+
+            using var response = await client.PostAsync(
+                "backup/create",
+                content: null);
+
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException(
+                    await ReadApiErrorAsync(response));
+
+            var fileName =
+                response.Content.Headers.ContentDisposition?.FileNameStar ??
+                response.Content.Headers.ContentDisposition?.FileName ??
+                $"CSM_{DateTime.UtcNow:yyyyMMdd_HHmmss}.dump";
+
+            fileName = Path.GetFileName(fileName.Trim('"'));
+
+            await using var stream =
+                await response.Content.ReadAsStreamAsync();
+
+            using var streamReference = new DotNetStreamReference(stream);
+
+            await JS.InvokeVoidAsync(
+                "downloadFileFromStream",
+                fileName,
+                response.Content.Headers.ContentType?.MediaType ??
+                    "application/octet-stream",
+                streamReference);
+
+            _backupSucceeded = true;
+            _backupMessage = $"Backup created successfully: {fileName}";
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Database backup failed.");
+            _backupSucceeded = false;
+            _backupMessage = $"Backup failed: {ex.Message}";
+        }
+        finally
+        {
+            _creatingBackup = false;
+        }
+    }
+
+    private void OnBackupFileSelected(InputFileChangeEventArgs args)
+    {
+        _selectedFile = args.File;
+        _restoreAcknowledged = false;
+        _restoreMessage = null;
+
+        if (_selectedFile.Size <= 0)
+        {
+            _restoreMessage = "The selected file is empty.";
+            _selectedFile = null;
+        }
+        else if (_selectedFile.Size > MaxBackupSizeBytes)
+        {
+            _restoreMessage = "The selected file exceeds the 1 GB limit.";
+            _selectedFile = null;
+        }
+        else if (!string.Equals(
+                     Path.GetExtension(_selectedFile.Name),
+                     ".dump",
+                     StringComparison.OrdinalIgnoreCase))
+        {
+            _restoreMessage = "Select a PostgreSQL .dump backup file.";
+            _selectedFile = null;
+        }
+    }
+
+    private async Task RestoreBackupAsync()
+    {
+        if (_restoring || !_restoreAcknowledged || _selectedFile is null)
+            return;
+
+        var confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            "This will replace database objects and data in the connected database. Continue with restore?");
+
+        if (!confirmed)
+            return;
+
+        _restoring = true;
+        _restoreMessage = null;
+
+        try
+        {
+            using var client = HttpClientFactory.CreateClient("CSM.Api");
+            client.Timeout = Timeout.InfiniteTimeSpan;
+            await AuthService.ApplyAuthenticationAsync(client);
+
+            await using var fileStream =
+                _selectedFile.OpenReadStream(MaxBackupSizeBytes);
+
+            using var multipart = new MultipartFormDataContent();
+            using var fileContent = new StreamContent(fileStream);
+
+            fileContent.Headers.ContentType =
+                new MediaTypeHeaderValue("application/octet-stream");
+
+            multipart.Add(
+                fileContent,
+                "backupFile",
+                Path.GetFileName(_selectedFile.Name));
+
+            using var response = await client.PostAsync(
+                "backup/restore",
+                multipart);
+
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException(
+                    await ReadApiErrorAsync(response));
+
+            _restoreSucceeded = true;
+            _restoreMessage =
+                "Database restore completed successfully. Refresh the application before continuing.";
+            _selectedFile = null;
+            _restoreAcknowledged = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Database restore failed.");
+            _restoreSucceeded = false;
+            _restoreMessage = $"Restore failed: {ex.Message}";
+        }
+        finally
+        {
+            _restoring = false;
+        }
+    }
+
+    private static async Task<string> ReadApiErrorAsync(
+        HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync();
+
+        if (string.IsNullOrWhiteSpace(body))
+            return $"API request failed with status {(int)response.StatusCode}.";
+
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+
+            if (document.RootElement.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var propertyName in new[]
+                         {
+                             "message",
+                             "detail",
+                             "title"
+                         })
+                {
+                    if (document.RootElement.TryGetProperty(
+                            propertyName,
+                            out var property) &&
+                        property.ValueKind == JsonValueKind.String)
+                    {
+                        var value = property.GetString();
+                        if (!string.IsNullOrWhiteSpace(value))
+                            return value;
+                    }
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Return the original response text below.
+        }
+
+        return body.Length > 1000
+            ? body[..1000]
+            : body;
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        if (bytes >= 1024L * 1024L * 1024L)
+            return $"{bytes / (1024d * 1024d * 1024d):0.##} GB";
+
+        if (bytes >= 1024L * 1024L)
+            return $"{bytes / (1024d * 1024d):0.##} MB";
+
+        if (bytes >= 1024L)
+            return $"{bytes / 1024d:0.##} KB";
+
+        return $"{bytes} bytes";
+    }
+}

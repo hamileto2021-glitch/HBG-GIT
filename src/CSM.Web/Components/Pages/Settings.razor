@@ -10,6 +10,7 @@
 @inject IStringLocalizer<SharedResource> L
 @inject ILogger<Settings> Logger
 @inject NavigationManager Navigation
+@inject IAuthService AuthService
 
 @inject UserSessionsService SessionsService
 @inject LoginHistoryService LoginHistory
@@ -116,6 +117,19 @@
                 <span>Data Management</span>
                 <i class="bi bi-chevron-right nav-chevron"></i>
             </button>
+
+            @if (_isSuperAdmin)
+            {
+                <div class="settings-sidebar-title mt-4">SYSTEM ADMINISTRATION</div>
+
+                <button class="@TabClass("backup")"
+                        aria-current="@(_activeTab == "backup" ? "page" : null)"
+                        @onclick='() => SelectTab("backup")'>
+                    <i class="bi bi-database-gear"></i>
+                    <span>Backup &amp; Restore</span>
+                    <i class="bi bi-chevron-right nav-chevron"></i>
+                </button>
+            }
 
             <div class="settings-sidebar-footer">
                 <i class="bi bi-shield-check"></i>
@@ -1374,6 +1388,11 @@ else if (_activeTab == "privacy")
                 </section>
             }
 
+            else if (_activeTab == "backup" && _isSuperAdmin)
+            {
+                <BackupRestorePanel />
+            }
+
             <!-- Footer actions -->
 
 <div class="settings-footer">
@@ -1449,6 +1468,7 @@ else if (_activeTab == "privacy")
     private IJSRuntime JS { get; set; } = default!;
 
     private string _activeTab = "general";
+    private bool _isSuperAdmin;
     private string _theme = "light";
     private string _language = "en";
     private string _dateFormat = "dd/MM/yyyy";
@@ -1535,8 +1555,25 @@ else if (_activeTab == "privacy")
             ? "settings-status-unsaved"
             : "settings-status-saved";
 
-    protected override Task OnInitializedAsync() =>
-        LoadPreferencesAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var userScope = await AuthService.GetCurrentUserScopeAsync();
+
+            _isSuperAdmin = userScope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(
+                ex,
+                "Unable to determine whether the current user can access database backups.");
+        }
+
+        await LoadPreferencesAsync();
+    }
 
     private async Task LoadPreferencesAsync()
     {
