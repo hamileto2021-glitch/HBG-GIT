@@ -161,7 +161,8 @@ public sealed class UserService : IUserService
         {
             var employeeExists =
                 await _dbContext.Employees.AnyAsync(
-                    x => x.Id == request.EmployeeId.Value,
+                    x => x.Id == request.EmployeeId.Value &&
+                         x.CompanyId == request.CompanyId,
                     cancellationToken);
 
             if (!employeeExists)
@@ -237,7 +238,8 @@ public sealed class UserService : IUserService
         {
             var employeeExists =
                 await _dbContext.Employees.AnyAsync(
-                    x => x.Id == request.EmployeeId.Value,
+                    x => x.Id == request.EmployeeId.Value &&
+                         x.CompanyId == target.CompanyId,
                     cancellationToken);
 
             if (!employeeExists)
