@@ -18,10 +18,7 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services
     .AddDataProtection()
-    .PersistKeysToFileSystem(
-        new DirectoryInfo(
-            builder.Configuration["DataProtection:KeysPath"]
-            ?? "/app/DataProtection-Keys"));
+    .PersistKeysToDbContext<ApplicationDbContext>();
 
 // Infrastructure
 builder.Services.AddInfrastructure(builder.Configuration);
