@@ -1,5 +1,4 @@
 using CSM.Application.Common.Backup;
-using CSM.Application.Common.Security;
 using CSM.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,6 +10,9 @@ namespace CSM.Api.Controllers;
 [Authorize(Roles = AppRoles.SuperAdmin)]
 public sealed class BackupController : ControllerBase
 {
+    private const long MaxBackupSizeBytes =
+        1024L * 1024 * 1024;
+
     private readonly IBackupService _backupService;
 
     public BackupController(IBackupService backupService)
@@ -18,70 +20,114 @@ public sealed class BackupController : ControllerBase
         _backupService = backupService;
     }
 
-    [HttpGet]
-    public async Task<ActionResult<IReadOnlyCollection<BackupInfoDto>>> GetBackups(
-        CancellationToken cancellationToken)
-    {
-        var backups = await _backupService.GetBackupsAsync(cancellationToken);
-        return Ok(backups);
-    }
-
     [HttpPost("create")]
-    public async Task<ActionResult<object>> CreateBackup(
+    public async Task<IActionResult> CreateBackup(
         CancellationToken cancellationToken)
     {
-        var fileName = await _backupService.CreateBackupAsync(cancellationToken);
-
-        return Ok(new
-        {
-            message = "Backup created successfully.",
-            fileName
-        });
-    }
-
-    [HttpPost("restore")]
-    [RequestSizeLimit(1024L * 1024 * 1024)]
-    public async Task<IActionResult> RestoreBackup(
-        IFormFile backupFile,
-        CancellationToken cancellationToken)
-    {
-        if (backupFile == null || backupFile.Length == 0)
-        {
-            return BadRequest(new
-            {
-                message = "Please select a valid backup file."
-            });
-        }
-
-        var backupFolder = Path.Combine(
-            AppContext.BaseDirectory,
-            "Backups");
-
-        Directory.CreateDirectory(backupFolder);
-
-        var fileName = $"restore-{Guid.NewGuid():N}.bak";
-        var filePath = Path.Combine(backupFolder, fileName);
+        var backupPath = await _backupService.CreateBackupAsync(
+            cancellationToken);
 
         try
         {
-            await using (var stream = System.IO.File.Create(filePath))
+            var fileName = Path.GetFileName(backupPath);
+
+            var stream = new FileStream(
+                backupPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 81920,
+                options: FileOptions.Asynchronous |
+                         FileOptions.SequentialScan);
+
+            Response.OnCompleted(() =>
             {
-                await backupFile.CopyToAsync(stream, cancellationToken);
+                TryDeleteTemporaryFile(backupPath);
+                return Task.CompletedTask;
+            });
+
+            return File(
+                stream,
+                "application/octet-stream",
+                fileName);
+        }
+        catch
+        {
+            TryDeleteTemporaryFile(backupPath);
+            throw;
+        }
+    }
+
+    [HttpPost("restore")]
+    [RequestSizeLimit(MaxBackupSizeBytes)]
+    [RequestFormLimits(
+        MultipartBodyLengthLimit = MaxBackupSizeBytes)]
+    public async Task<IActionResult> RestoreBackup(
+        IFormFile? backupFile,
+        CancellationToken cancellationToken)
+    {
+        if (backupFile == null ||
+            backupFile.Length == 0 ||
+            backupFile.Length > MaxBackupSizeBytes ||
+            !string.Equals(
+                Path.GetExtension(backupFile.FileName),
+                ".dump",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return BadRequest(new
+            {
+                message = "Select a valid PostgreSQL .dump backup file (maximum 1 GB)."
+            });
+        }
+
+        var temporaryPath = Path.Combine(
+            Path.GetTempPath(),
+            $"CSM_Restore_{Guid.NewGuid():N}.dump");
+
+        try
+        {
+            await using (var stream = new FileStream(
+                temporaryPath,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None,
+                bufferSize: 81920,
+                options: FileOptions.Asynchronous |
+                         FileOptions.SequentialScan))
+            {
+                await backupFile.CopyToAsync(
+                    stream,
+                    cancellationToken);
             }
 
             await _backupService.RestoreBackupAsync(
-                filePath,
+                temporaryPath,
                 cancellationToken);
+
+            return Ok(new
+            {
+                message = "Database restore completed successfully."
+            });
         }
         finally
         {
-            if (System.IO.File.Exists(filePath))
-                System.IO.File.Delete(filePath);
+            TryDeleteTemporaryFile(temporaryPath);
         }
+    }
 
-        return Ok(new
+    private static void TryDeleteTemporaryFile(string filePath)
+    {
+        try
         {
-            message = "Database restored successfully."
-        });
+            System.IO.File.Delete(filePath);
+        }
+        catch (IOException)
+        {
+            // Cleanup is best-effort; do not mask the original result.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Cleanup is best-effort; do not mask the original result.
+        }
     }
 }

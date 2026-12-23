@@ -1,32 +1,25 @@
-import '../../../../../core/network/api_client.dart';
-import '../models/backup_info.dart';
-import '../models/backup_summary.dart';
+import 'dart:io';
 
+import '../../../../../core/network/api_client.dart';
+import '../models/backup_summary.dart';
 
 class BackupRepository {
   BackupRepository(this._apiClient);
 
   final ApiClient _apiClient;
 
-  Future<List<BackupInfo>> getBackups() async {
-    final json = await _apiClient.get('/backup');
-
-    return (json as List)
-        .map((e) => BackupInfo.fromJson(e))
-        .toList();
+  Future<File> createBackup() async {
+    return _apiClient.postToTempFile('/backup/create');
   }
 
-  Future<String> createBackup() async {
-    final json = await _apiClient.post('/backup/create');
-
-    return json['fileName'] as String;
-  }
-
-  Future<void> restoreBackup() async {
-    throw UnimplementedError(
-      'Restore upload will be enabled after backend build.',
+  Future<void> restoreBackup(File file) async {
+    await _apiClient.postMultipart(
+      endpoint: '/backup/restore',
+      file: file,
+      fieldName: 'backupFile',
     );
   }
+
   Future<BackupSummary> getSummary() async {
     final json = await _apiClient.get('/dashboard/statistics');
 

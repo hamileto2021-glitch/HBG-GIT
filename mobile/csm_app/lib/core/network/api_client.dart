@@ -112,6 +112,23 @@ class ApiClient {
     return response.bodyBytes;
   }
 
+  Future<Uint8List> postBytes(
+    String path, {
+    bool authenticated = true,
+  }) async {
+    final response = await _sendRaw(
+      'POST',
+      path,
+      authenticated: authenticated,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw _buildException(response);
+    }
+
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
@@ -313,6 +330,77 @@ class ApiClient {
       throw ApiException(
         'Unable to connect to the server: $ex',
       );
+    }
+  }
+
+  Future<File> postToTempFile(
+    String path, {
+    bool authenticated = true,
+  }) async {
+    Future<http.StreamedResponse> sendRequest() async {
+      final request = http.Request(
+        'POST',
+        Uri.parse(ApiConfig.endpoint(path)),
+      );
+
+      request.headers['Accept'] = 'application/octet-stream';
+
+      if (authenticated) {
+        final token = await _storage.getAccessToken();
+
+        if (token != null && token.isNotEmpty) {
+          request.headers['Authorization'] = 'Bearer $token';
+        }
+      }
+
+      return _client
+          .send(request)
+          .timeout(const Duration(minutes: 30));
+    }
+
+    var response = await sendRequest();
+
+    if (response.statusCode == 401 && authenticated) {
+      await response.stream.drain();
+
+      final refreshed = await _refreshAccessToken();
+
+      if (refreshed) {
+        response = await sendRequest();
+      }
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = await response.stream.bytesToString();
+
+      throw _buildException(
+        http.Response(
+          body,
+          response.statusCode,
+          headers: response.headers,
+        ),
+      );
+    }
+
+    final directory = await Directory.systemTemp.createTemp(
+      'csm-backup-',
+    );
+
+    final file = File(
+      '${directory.path}/CSM_${DateTime.now().millisecondsSinceEpoch}.dump',
+    );
+
+    try {
+      await response.stream.pipe(file.openWrite());
+      return file;
+    } catch (_) {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+      rethrow;
     }
   }
 

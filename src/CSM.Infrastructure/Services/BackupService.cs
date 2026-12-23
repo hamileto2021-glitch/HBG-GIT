@@ -1,8 +1,8 @@
+using System.Diagnostics;
+using System.Text;
 using CSM.Application.Common.Backup;
-using CSM.Infrastructure.Persistence;
-using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
-using System.Data;
+using Npgsql;
 
 namespace CSM.Infrastructure.Services;
 
@@ -15,150 +15,345 @@ public sealed class BackupService : IBackupService
         _configuration = configuration;
     }
 
-    private string BackupFolder =>
-        Path.Combine(AppContext.BaseDirectory, "Backups");
-
-    public async Task<IReadOnlyCollection<BackupInfoDto>> GetBackupsAsync(
-        CancellationToken cancellationToken)
-    {
-        Directory.CreateDirectory(BackupFolder);
-
-        var files = Directory.GetFiles(BackupFolder, "*.bak")
-            .Select(x => new FileInfo(x))
-            .OrderByDescending(x => x.CreationTimeUtc)
-            .Select(x => new BackupInfoDto
-            {
-                FileName = x.Name,
-                CreatedAtUtc = x.CreationTimeUtc,
-                FileSizeBytes = x.Length
-            })
-            .ToList();
-
-        return await Task.FromResult(files);
-    }
-
     public async Task<string> CreateBackupAsync(
         CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(BackupFolder);
-
-        var builder = new SqlConnectionStringBuilder(
-            _configuration.GetConnectionString("DefaultConnection"));
-
-        var database = builder.InitialCatalog;
+        var connection = GetConnectionSettings();
 
         var fileName =
-            $"CSM_{DateTime.UtcNow:yyyyMMdd_HHmmss}.bak";
+            $"CSM_{DateTime.UtcNow:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.dump";
 
-        var path = Path.Combine(BackupFolder, fileName);
+        var backupPath = Path.Combine(
+            Path.GetTempPath(),
+            fileName);
 
-        var databaseIdentifier =
-            new SqlCommandBuilder().QuoteIdentifier(database);
-        var sql = $"""
-BACKUP DATABASE {databaseIdentifier}
-TO DISK = @backupPath
-WITH INIT, COMPRESSION;
-""";
+        var arguments = new List<string>
+        {
+            "--no-password",
+            "--no-owner",
+            "--no-acl",
+            "--format=custom",
+            $"--file={backupPath}",
+            $"--host={connection.Host}",
+            $"--port={connection.Port}",
+            $"--dbname={connection.Database}"
+        };
 
-        await ExecuteSqlAsync(
-            sql,
-            new SqlParameter("@backupPath", SqlDbType.NVarChar, 4000)
+        if (!string.IsNullOrWhiteSpace(connection.Username))
+        {
+            arguments.Add($"--username={connection.Username}");
+        }
+
+        try
+        {
+            await RunPostgresToolAsync(
+                "pg_dump",
+                arguments,
+                connection,
+                cancellationToken);
+
+            if (!File.Exists(backupPath) ||
+                new FileInfo(backupPath).Length == 0)
             {
-                Value = path
-            },
-            cancellationToken);
+                throw new InvalidOperationException(
+                    "PostgreSQL did not produce a valid backup archive.");
+            }
 
-        return fileName;
+            return backupPath;
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(backupPath))
+                {
+                    File.Delete(backupPath);
+                }
+            }
+            catch (IOException)
+            {
+                // Cleanup must not mask the original backup failure.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Cleanup must not mask the original backup failure.
+            }
+
+            throw;
+        }
     }
 
     public async Task RestoreBackupAsync(
         string backupFilePath,
         CancellationToken cancellationToken)
     {
-        var builder = new SqlConnectionStringBuilder(
-            _configuration.GetConnectionString("DefaultConnection"));
-
-        var database = builder.InitialCatalog;
-        var databaseIdentifier =
-            new SqlCommandBuilder().QuoteIdentifier(database);
-
-        var backupFolder = Path.GetFullPath(BackupFolder);
-        var fullBackupPath = Path.GetFullPath(backupFilePath);
-        var backupFolderPrefix = backupFolder.EndsWith(
-            Path.DirectorySeparatorChar)
-            ? backupFolder
-            : backupFolder + Path.DirectorySeparatorChar;
-
-        if (!fullBackupPath.StartsWith(
-                backupFolderPrefix,
-                StringComparison.OrdinalIgnoreCase) ||
+        if (string.IsNullOrWhiteSpace(backupFilePath) ||
+            !File.Exists(backupFilePath) ||
             !string.Equals(
-                Path.GetExtension(fullBackupPath),
-                ".bak",
-                StringComparison.OrdinalIgnoreCase) ||
-            !File.Exists(fullBackupPath))
+                Path.GetExtension(backupFilePath),
+                ".dump",
+                StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "The backup file path is invalid.");
+                "The PostgreSQL backup file path is invalid.");
         }
 
-        builder.InitialCatalog = "master";
+        await using (var stream = File.OpenRead(backupFilePath))
+        {
+            var header = new byte[5];
 
-        var sql = $"""
-ALTER DATABASE {databaseIdentifier}
-SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-
-BEGIN TRY
-RESTORE DATABASE {databaseIdentifier}
-FROM DISK = @backupPath
-WITH REPLACE;
-
-ALTER DATABASE {databaseIdentifier}
-SET MULTI_USER;
-END TRY
-BEGIN CATCH
-    ALTER DATABASE {databaseIdentifier}
-    SET MULTI_USER;
-    THROW;
-END CATCH;
-""";
-
-        await using var connection =
-            new SqlConnection(builder.ConnectionString);
-
-        await connection.OpenAsync(cancellationToken);
-
-        await using var command =
-            new SqlCommand(sql, connection);
-
-        command.Parameters.Add(
-            new SqlParameter("@backupPath", SqlDbType.NVarChar, 4000)
+            if (stream.Length < header.Length)
             {
-                Value = fullBackupPath
-            });
+                throw new InvalidOperationException(
+                    "The backup archive is invalid or incomplete.");
+            }
 
-        command.CommandTimeout = 0;
+            await stream.ReadExactlyAsync(
+                header.AsMemory(),
+                cancellationToken);
 
-        await command.ExecuteNonQueryAsync(cancellationToken);
+            if (Encoding.ASCII.GetString(header) != "PGDMP")
+            {
+                throw new InvalidOperationException(
+                    "The selected file is not a PostgreSQL custom-format backup.");
+            }
+        }
+
+        var connection = GetConnectionSettings();
+
+        var arguments = new List<string>
+        {
+            "--no-password",
+            "--clean",
+            "--if-exists",
+            "--no-owner",
+            "--no-acl",
+            "--exit-on-error",
+            $"--host={connection.Host}",
+            $"--port={connection.Port}",
+            $"--dbname={connection.Database}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(connection.Username))
+        {
+            arguments.Add($"--username={connection.Username}");
+        }
+
+        arguments.Add(backupFilePath);
+
+        await RunPostgresToolAsync(
+            "pg_restore",
+            arguments,
+            connection,
+            cancellationToken);
     }
 
-    private async Task ExecuteSqlAsync(
-        string sql,
-        SqlParameter parameter,
+    private PostgresConnectionSettings GetConnectionSettings()
+    {
+        var connectionString =
+            _configuration.GetConnectionString("DefaultConnection");
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            connectionString = _configuration["DATABASE_URL"];
+        }
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "Configure ConnectionStrings:DefaultConnection or DATABASE_URL.");
+        }
+
+        NpgsqlConnectionStringBuilder builder;
+
+        if (Uri.TryCreate(
+                connectionString,
+                UriKind.Absolute,
+                out var databaseUri) &&
+            (databaseUri.Scheme == "postgres" ||
+             databaseUri.Scheme == "postgresql"))
+        {
+            var credentials = databaseUri.UserInfo.Split(
+                ':',
+                2,
+                StringSplitOptions.None);
+
+            if (credentials.Length != 2 ||
+                string.IsNullOrWhiteSpace(credentials[0]) ||
+                string.IsNullOrWhiteSpace(credentials[1]) ||
+                string.IsNullOrWhiteSpace(
+                    databaseUri.AbsolutePath.Trim('/')))
+            {
+                throw new InvalidOperationException(
+                    "DATABASE_URL must include a database name, username, and password.");
+            }
+
+            var sslMode = Npgsql.SslMode.Require;
+
+            foreach (var parameter in databaseUri.Query
+                .TrimStart('?')
+                .Split('&', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = parameter.Split('=', 2);
+
+                if (parts.Length != 2 ||
+                    !string.Equals(
+                        Uri.UnescapeDataString(parts[0]),
+                        "sslmode",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var requestedSslMode = Uri.UnescapeDataString(
+                    parts[1].Replace('+', ' '));
+
+                sslMode = requestedSslMode.ToLowerInvariant() switch
+                {
+                    "disable" => Npgsql.SslMode.Disable,
+                    "allow" => Npgsql.SslMode.Allow,
+                    "prefer" => Npgsql.SslMode.Prefer,
+                    "require" => Npgsql.SslMode.Require,
+                    "verify-ca" => Npgsql.SslMode.VerifyCA,
+                    "verify-full" => Npgsql.SslMode.VerifyFull,
+                    _ => throw new InvalidOperationException(
+                        "DATABASE_URL contains an unsupported sslmode value.")
+                };
+
+                break;
+            }
+
+            builder = new NpgsqlConnectionStringBuilder
+            {
+                Host = databaseUri.Host,
+                Port = databaseUri.IsDefaultPort || databaseUri.Port < 1
+                    ? 5432
+                    : databaseUri.Port,
+                Database = Uri.UnescapeDataString(
+                    databaseUri.AbsolutePath.Trim('/')),
+                Username = Uri.UnescapeDataString(credentials[0]),
+                Password = Uri.UnescapeDataString(credentials[1]),
+                SslMode = sslMode
+            };
+        }
+        else
+        {
+            builder = new NpgsqlConnectionStringBuilder(
+                connectionString);
+        }
+
+        if (string.IsNullOrWhiteSpace(builder.Host) ||
+            string.IsNullOrWhiteSpace(builder.Database))
+        {
+            throw new InvalidOperationException(
+                "The PostgreSQL connection configuration must include a host and database.");
+        }
+
+        return new PostgresConnectionSettings(
+            builder.Host,
+            builder.Port,
+            builder.Database,
+            builder.Username ?? string.Empty,
+            builder.Password ?? string.Empty,
+            GetPostgresSslMode(builder.SslMode));
+    }
+
+    private static string GetPostgresSslMode(Npgsql.SslMode sslMode)
+    {
+        return sslMode switch
+        {
+            Npgsql.SslMode.Disable => "disable",
+            Npgsql.SslMode.Allow => "allow",
+            Npgsql.SslMode.Prefer => "prefer",
+            Npgsql.SslMode.Require => "require",
+            Npgsql.SslMode.VerifyCA => "verify-ca",
+            Npgsql.SslMode.VerifyFull => "verify-full",
+            _ => throw new InvalidOperationException(
+                "Unsupported PostgreSQL SSL mode.")
+        };
+    }
+
+    private static async Task RunPostgresToolAsync(
+        string executable,
+        IReadOnlyCollection<string> arguments,
+        PostgresConnectionSettings connection,
         CancellationToken cancellationToken)
     {
-        await using var connection =
-            new SqlConnection(
-                _configuration.GetConnectionString("DefaultConnection"));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executable,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
 
-        await connection.OpenAsync(cancellationToken);
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
 
-        await using var command =
-            new SqlCommand(sql, connection);
+        if (!string.IsNullOrWhiteSpace(connection.Password))
+        {
+            startInfo.Environment["PGPASSWORD"] =
+                connection.Password;
+        }
 
-        command.Parameters.Add(parameter);
-        command.CommandTimeout = 0;
+        startInfo.Environment["PGSSLMODE"] =
+            connection.SslMode;
 
-        await command.ExecuteNonQueryAsync(cancellationToken);
+        using var process = new Process
+        {
+            StartInfo = startInfo
+        };
+
+        try
+        {
+            if (!process.Start())
+            {
+                throw new InvalidOperationException(
+                    $"Could not start {executable}.");
+            }
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            throw new InvalidOperationException(
+                $"{executable} is not installed or is not available on the API PATH.",
+                ex);
+        }
+
+        var errorTask = process.StandardError.ReadToEndAsync();
+
+        try
+        {
+            await process.WaitForExitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+
+            await process.WaitForExitAsync(
+                CancellationToken.None);
+
+            throw;
+        }
+
+        var error = await errorTask;
+
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"{executable} failed with exit code {process.ExitCode}: {error}");
+        }
     }
+
+    private sealed record PostgresConnectionSettings(
+        string Host,
+        int Port,
+        string Database,
+        string Username,
+        string Password,
+        string SslMode);
 }
