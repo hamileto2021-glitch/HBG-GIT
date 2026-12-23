@@ -455,7 +455,7 @@ public static class PermissionRoutePolicy
                 : ["Notifications_View"];
         }
 
-        if (path == "companies")
+        if (path is "companies" or "provision-customer")
         {
             return ["__CompanyManagement"];
         }
