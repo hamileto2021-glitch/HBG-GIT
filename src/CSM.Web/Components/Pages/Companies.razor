@@ -38,64 +38,120 @@ else if (_companies.Count == 0)
 }
 else
 {
-    <div class="table-responsive">
-        <table class="table table-hover align-middle">
-            <thead class="table-light">
-                <tr>
-                    <th>Company</th>
-                    <th class="d-none d-md-table-cell">Code</th>
-                    <th class="d-none d-md-table-cell">Country</th>
-                    <th class="d-none d-md-table-cell">Currency</th>
-                    <th>Status</th>
-                    <th class="d-none d-md-table-cell">Created</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var company in _companies)
-                {
-                    <tr>
-                        <td>
-                            <strong>@company.Name</strong>
+    @* Mobile layout: show every company field without horizontal scrolling. *@
+    <div class="d-md-none">
+        @foreach (var company in _companies)
+        {
+            <div class="card mb-3">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-3">
+                        <div class="min-w-0">
+                            <h5 class="card-title mb-1 text-break">@company.Name</h5>
                             @if (!string.IsNullOrWhiteSpace(company.LegalName))
                             {
-                                <br />
-                                <small class="text-muted">@company.LegalName</small>
+                                <small class="text-muted text-break">@company.LegalName</small>
                             }
-                        </td>
-                        <td class="d-none d-md-table-cell">@company.Code</td>
-                        <td class="d-none d-md-table-cell">@(company.Country ?? "—")</td>
-                        <td class="d-none d-md-table-cell">@company.BaseCurrencyCode</td>
-                        <td>
-                            @if (company.IsActive)
-                            {
-                                <span class="badge bg-success">Active</span>
-                            }
-                            else
-                            {
-                                <span class="badge bg-secondary">Inactive</span>
-                            }
-                        </td>
-                        <td class="d-none d-md-table-cell">@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
-                        <td>
-                            <button class="btn btn-sm @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
-                                    disabled="@(_changingCompanyId.HasValue)"
-                                    @onclick="() => ChangeCompanyStatusAsync(company)">
-                                @if (_changingCompanyId == company.Id)
+                        </div>
+                        @if (company.IsActive)
+                        {
+                            <span class="badge bg-success flex-shrink-0">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary flex-shrink-0">Inactive</span>
+                        }
+                    </div>
+
+                    <dl class="row mb-3">
+                        <dt class="col-5">Code</dt>
+                        <dd class="col-7 text-break">@company.Code</dd>
+                        <dt class="col-5">Country</dt>
+                        <dd class="col-7 text-break">@(company.Country ?? "—")</dd>
+                        <dt class="col-5">Currency</dt>
+                        <dd class="col-7">@company.BaseCurrencyCode</dd>
+                        <dt class="col-5">Created</dt>
+                        <dd class="col-7">@company.CreatedAtUtc.ToString("yyyy-MM-dd")</dd>
+                    </dl>
+
+                    <button class="btn btn-sm w-100 @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
+                            disabled="@(_changingCompanyId.HasValue)"
+                            @onclick="() => ChangeCompanyStatusAsync(company)">
+                        @if (_changingCompanyId == company.Id)
+                        {
+                            <span class="spinner-border spinner-border-sm me-1"></span>
+                            <span>Saving...</span>
+                        }
+                        else
+                        {
+                            @(company.IsActive ? "Deactivate" : "Reactivate")
+                        }
+                    </button>
+                </div>
+            </div>
+        }
+    </div>
+
+    @* Desktop layout: retain the complete seven-column table. *@
+    <div class="d-none d-md-block">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead class="table-light">
+                    <tr>
+                        <th>Company</th>
+                        <th>Code</th>
+                        <th>Country</th>
+                        <th>Currency</th>
+                        <th>Status</th>
+                        <th>Created</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var company in _companies)
+                    {
+                        <tr>
+                            <td>
+                                <strong>@company.Name</strong>
+                                @if (!string.IsNullOrWhiteSpace(company.LegalName))
                                 {
-                                    <span class="spinner-border spinner-border-sm me-1"></span>
-                                    <span>Saving...</span>
+                                    <br />
+                                    <small class="text-muted">@company.LegalName</small>
+                                }
+                            </td>
+                            <td>@company.Code</td>
+                            <td>@(company.Country ?? "—")</td>
+                            <td>@company.BaseCurrencyCode</td>
+                            <td>
+                                @if (company.IsActive)
+                                {
+                                    <span class="badge bg-success">Active</span>
                                 }
                                 else
                                 {
-                                    @(company.IsActive ? "Deactivate" : "Reactivate")
+                                    <span class="badge bg-secondary">Inactive</span>
                                 }
-                            </button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
+                            </td>
+                            <td>@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
+                            <td>
+                                <button class="btn btn-sm @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
+                                        disabled="@(_changingCompanyId.HasValue)"
+                                        @onclick="() => ChangeCompanyStatusAsync(company)">
+                                    @if (_changingCompanyId == company.Id)
+                                    {
+                                        <span class="spinner-border spinner-border-sm me-1"></span>
+                                        <span>Saving...</span>
+                                    }
+                                    else
+                                    {
+                                        @(company.IsActive ? "Deactivate" : "Reactivate")
+                                    }
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
 }
 
