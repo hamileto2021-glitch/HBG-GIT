@@ -51,6 +51,7 @@ public sealed class AuthService : IAuthService
         var normalizedEmail = NormalizeEmail(request.Email);
 
         var user = await _dbContext.Users
+            .Include(x => x.Company)
             .Include(x => x.UserRoles)
                 .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
@@ -65,10 +66,12 @@ public sealed class AuthService : IAuthService
 
         var utcNow = DateTime.UtcNow;
 
-        if (!user.IsActive)
+        if (!user.IsActive ||
+            (user.CompanyId.HasValue &&
+             (user.Company is null || !user.Company.IsActive)))
         {
             throw new AuthenticationException(
-                "This account is inactive.");
+                "This account or its company is inactive.");
         }
 
         if (user.LockedUntilUtc.HasValue &&
@@ -147,6 +150,8 @@ public sealed class AuthService : IAuthService
         var storedToken = await _dbContext.RefreshTokens
             .IgnoreQueryFilters()
             .Include(x => x.User)
+                .ThenInclude(x => x.Company)
+            .Include(x => x.User)
                 .ThenInclude(x => x.UserRoles)
                     .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
@@ -181,10 +186,12 @@ public sealed class AuthService : IAuthService
 
         var user = storedToken.User;
 
-        if (!user.IsActive || user.IsDeleted)
+        if (!user.IsActive || user.IsDeleted ||
+            (user.CompanyId.HasValue &&
+             (user.Company is null || !user.Company.IsActive)))
         {
             throw new AuthenticationException(
-                "This account is inactive.");
+                "This account or its company is inactive.");
         }
 
         var roles = GetRoles(user);

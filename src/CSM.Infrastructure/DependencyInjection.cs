@@ -446,7 +446,10 @@ services.AddScoped<IBudgetAlertService, BudgetAlertService>();
                                     x.ExpiresAtUtc > utcNow &&
                                     x.User != null &&
                                     !x.User.IsDeleted &&
-                                    x.User.IsActive,
+                                    x.User.IsActive &&
+                                    (!x.User.CompanyId.HasValue ||
+                                     (x.User.Company != null &&
+                                      x.User.Company.IsActive)),
                                     context.HttpContext.RequestAborted);
 
                             if (!isSessionActive)

@@ -158,7 +158,31 @@ public sealed class CompanyService : ICompanyService
             companyId,
             cancellationToken);
 
+        if (company.IsActive == isActive)
+        {
+            return;
+        }
+
         company.IsActive = isActive;
+
+        if (!isActive)
+        {
+            var utcNow = DateTime.UtcNow;
+
+            var activeTokens = await _dbContext.RefreshTokens
+                .Where(x =>
+                    !x.IsDeleted &&
+                    x.RevokedAtUtc == null &&
+                    x.ExpiresAtUtc > utcNow &&
+                    x.User.CompanyId == companyId)
+                .ToListAsync(cancellationToken);
+
+            foreach (var token in activeTokens)
+            {
+                token.RevokedAtUtc = utcNow;
+                token.RevocationReason = "Company deactivated.";
+            }
+        }
 
         await _dbContext.SaveChangesAsync(
             cancellationToken);
