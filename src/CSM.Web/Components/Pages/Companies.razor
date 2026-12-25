@@ -73,6 +73,11 @@ else
                         <dd class="col-7">@company.CreatedAtUtc.ToString("yyyy-MM-dd")</dd>
                     </dl>
 
+                    <a href="@($"/companies/{company.Id}")"
+                       class="btn btn-sm btn-outline-primary w-100 mb-2">
+                        Details / Edit
+                    </a>
+
                     <button class="btn btn-sm w-100 @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
                             disabled="@(_changingCompanyId.HasValue)"
                             @onclick="() => ChangeCompanyStatusAsync(company)">
@@ -133,6 +138,10 @@ else
                             </td>
                             <td>@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
                             <td>
+                                <a href="@($"/companies/{company.Id}")"
+                                   class="btn btn-sm btn-outline-primary me-2">
+                                    Details / Edit
+                                </a>
                                 <button class="btn btn-sm @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
                                         disabled="@(_changingCompanyId.HasValue)"
                                         @onclick="() => ChangeCompanyStatusAsync(company)">

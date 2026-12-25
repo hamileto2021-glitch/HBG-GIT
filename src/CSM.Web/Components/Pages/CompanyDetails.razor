@@ -1,0 +1,250 @@
+@page "/companies/{CompanyId:guid}"
+@using System.ComponentModel.DataAnnotations
+@using CSM.Web.Services
+@inject CompanyWebService CompanyService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Company Details</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3>Company Details</h3>
+            @if (_company is not null)
+            {
+                <p class="text-muted mb-0">@_company.Name (@_company.Code)</p>
+            }
+        </div>
+        <a href="/companies" class="btn btn-outline-secondary">Back to Companies</a>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border"></div>
+            <p class="text-muted mt-2">Loading company...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger">@_error</div>
+    }
+    else if (_company is not null)
+    {
+        @if (!string.IsNullOrWhiteSpace(_success))
+        {
+            <div class="alert alert-success" role="status">@_success</div>
+        }
+
+        <div class="mb-3">
+            @if (_company.IsActive)
+            {
+                <span class="badge bg-success">Active</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary">Inactive</span>
+            }
+            <span class="text-muted ms-2">
+                Created @_company.CreatedAtUtc.ToString("yyyy-MM-dd")
+            </span>
+        </div>
+
+        <EditForm Model="_model" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <div class="card shadow-sm mb-4">
+                <div class="card-header"><strong>Company information</strong></div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Company code</label>
+                            <input class="form-control" value="@_company.Code" readonly />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company name *</label>
+                            <InputText class="form-control" @bind-Value="_model.Name" />
+                            <ValidationMessage For="@(() => _model.Name)" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Legal name</label>
+                            <InputText class="form-control" @bind-Value="_model.LegalName" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Tax identification number</label>
+                            <InputText class="form-control" @bind-Value="_model.TaxIdentificationNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Registration number</label>
+                            <InputText class="form-control" @bind-Value="_model.RegistrationNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Base currency</label>
+                            <input class="form-control" value="@_company.BaseCurrencyCode" readonly />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company phone</label>
+                            <InputText class="form-control" @bind-Value="_model.PhoneNumber" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Company email</label>
+                            <InputText class="form-control" type="email" @bind-Value="_model.Email" />
+                            <ValidationMessage For="@(() => _model.Email)" />
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label">Address</label>
+                            <InputText class="form-control" @bind-Value="_model.Address" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">City</label>
+                            <InputText class="form-control" @bind-Value="_model.City" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Country</label>
+                            <InputText class="form-control" @bind-Value="_model.Country" />
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex justify-content-end gap-2 mb-4">
+                <a href="/companies" class="btn btn-outline-secondary">Cancel</a>
+                <button type="submit" class="btn btn-primary" disabled="@_saving">
+                    @if (_saving)
+                    {
+                        <span class="spinner-border spinner-border-sm me-1"></span>
+                        <span>Saving...</span>
+                    }
+                    else
+                    {
+                        <span>Save Changes</span>
+                    }
+                </button>
+            </div>
+        </EditForm>
+    }
+</div>
+
+@code {
+    [Parameter] public Guid CompanyId { get; set; }
+
+    private CompanyApiResponse? _company;
+    private readonly CompanyDetailsFormModel _model = new();
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string? _success;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+
+            if (!scope.Roles.Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/dashboard", replace: true);
+                return;
+            }
+
+            await LoadCompanyAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadCompanyAsync()
+    {
+        _company = await CompanyService.GetCompanyByIdAsync(CompanyId);
+
+        _model.Name = _company.Name;
+        _model.LegalName = _company.LegalName;
+        _model.TaxIdentificationNumber = _company.TaxIdentificationNumber;
+        _model.RegistrationNumber = _company.RegistrationNumber;
+        _model.PhoneNumber = _company.PhoneNumber;
+        _model.Email = _company.Email;
+        _model.Address = _company.Address;
+        _model.City = _company.City;
+        _model.Country = _company.Country;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving || _company is null)
+            return;
+
+        _saving = true;
+        _error = null;
+        _success = null;
+
+        try
+        {
+            var request = new UpdateCompanyApiRequest(
+                _model.Name.Trim(),
+                Clean(_model.LegalName),
+                Clean(_model.TaxIdentificationNumber),
+                Clean(_model.RegistrationNumber),
+                Clean(_model.PhoneNumber),
+                Clean(_model.Email),
+                Clean(_model.Address),
+                Clean(_model.City),
+                Clean(_model.Country),
+                _company.BaseCurrencyCode);
+
+            _company = await CompanyService.UpdateCompanyAsync(CompanyId, request);
+            await LoadCompanyAsync();
+            _success = "Company details updated successfully.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string? Clean(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private sealed class CompanyDetailsFormModel
+    {
+        [Required]
+        [MaxLength(200)]
+        public string Name { get; set; } = string.Empty;
+
+        [MaxLength(250)]
+        public string? LegalName { get; set; }
+
+        [MaxLength(50)]
+        public string? TaxIdentificationNumber { get; set; }
+
+        [MaxLength(100)]
+        public string? RegistrationNumber { get; set; }
+
+        [MaxLength(50)]
+        public string? PhoneNumber { get; set; }
+
+        [EmailAddress]
+        [MaxLength(200)]
+        public string? Email { get; set; }
+
+        [MaxLength(500)]
+        public string? Address { get; set; }
+
+        [MaxLength(100)]
+        public string? City { get; set; }
+
+        [MaxLength(100)]
+        public string? Country { get; set; }
+    }
+}

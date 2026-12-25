@@ -54,6 +54,18 @@ public sealed record CompanyApiResponse(
     bool IsActive,
     DateTime CreatedAtUtc);
 
+public sealed record UpdateCompanyApiRequest(
+    string Name,
+    string? LegalName,
+    string? TaxIdentificationNumber,
+    string? RegistrationNumber,
+    string? PhoneNumber,
+    string? Email,
+    string? Address,
+    string? City,
+    string? Country,
+    string BaseCurrencyCode);
+
 public sealed record CompanyLookupApiResponse(
     Guid Id,
     string Name);
@@ -127,6 +139,58 @@ public sealed class CompanyWebService
         return await response.Content.ReadFromJsonAsync<ProvisionCustomerApiResponse>()
             ?? throw new InvalidOperationException(
                 "The API returned an empty provisioning response.");
+    }
+
+    public async Task<CompanyApiResponse> GetCompanyByIdAsync(Guid companyId)
+    {
+        var token = await _authService.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException(
+                "Your session has expired. Please sign in again.");
+
+        var client = _factory.CreateClient("CSM.Api");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        using var response = await client.GetAsync($"companies/{companyId}");
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"Company details failed ({(int)response.StatusCode}): {error}");
+        }
+
+        return await response.Content.ReadFromJsonAsync<CompanyApiResponse>()
+            ?? throw new InvalidOperationException(
+                "The API returned an empty company response.");
+    }
+
+    public async Task<CompanyApiResponse> UpdateCompanyAsync(
+        Guid companyId,
+        UpdateCompanyApiRequest request)
+    {
+        var token = await _authService.GetTokenAsync();
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException(
+                "Your session has expired. Please sign in again.");
+
+        var client = _factory.CreateClient("CSM.Api");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        using var response = await client.PutAsJsonAsync(
+            $"companies/{companyId}", request);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+            throw new HttpRequestException(
+                $"Company update failed ({(int)response.StatusCode}): {error}");
+        }
+
+        return await response.Content.ReadFromJsonAsync<CompanyApiResponse>()
+            ?? throw new InvalidOperationException(
+                "The API returned an empty company response.");
     }
 
     public async Task<IReadOnlyList<CompanyApiResponse>> GetAllCompaniesAsync()
