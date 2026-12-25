@@ -154,6 +154,41 @@ public sealed class CompanyWebService
             ?? [];
     }
 
+    public Task DeactivateCompanyAsync(Guid companyId) =>
+        SetCompanyActiveStatusAsync(companyId, false);
+
+    public Task ActivateCompanyAsync(Guid companyId) =>
+        SetCompanyActiveStatusAsync(companyId, true);
+
+    private async Task SetCompanyActiveStatusAsync(
+        Guid companyId,
+        bool isActive)
+    {
+        var token = await _authService.GetTokenAsync();
+
+        if (string.IsNullOrWhiteSpace(token))
+            throw new InvalidOperationException(
+                "Your session has expired. Please sign in again.");
+
+        var client = _factory.CreateClient("CSM.Api");
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        var action = isActive ? "activate" : "deactivate";
+
+        using var response = await client.PutAsync(
+            $"companies/{companyId}/{action}",
+            content: null);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync();
+
+            throw new HttpRequestException(
+                $"Company {action} failed ({(int)response.StatusCode}): {error}");
+        }
+    }
+
     public async Task<IReadOnlyList<CompanyLookupApiResponse>> GetCompaniesAsync()
     {
         var token = await _authService.GetTokenAsync();

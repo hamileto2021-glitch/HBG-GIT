@@ -3,6 +3,7 @@
 @inject CompanyWebService CompanyService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
+@inject IJSRuntime JS
 
 <PageTitle>Companies</PageTitle>
 
@@ -47,6 +48,7 @@ else
                     <th>Currency</th>
                     <th>Status</th>
                     <th>Created</th>
+                    <th>Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -75,6 +77,21 @@ else
                             }
                         </td>
                         <td>@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
+                        <td>
+                            <button class="btn btn-sm @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
+                                    disabled="@(_changingCompanyId.HasValue)"
+                                    @onclick="() => ChangeCompanyStatusAsync(company)">
+                                @if (_changingCompanyId == company.Id)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1"></span>
+                                    <span>Saving...</span>
+                                }
+                                else
+                                {
+                                    @(company.IsActive ? "Deactivate" : "Reactivate")
+                                }
+                            </button>
+                        </td>
                     </tr>
                 }
             </tbody>
@@ -86,6 +103,45 @@ else
     private List<CompanyApiResponse> _companies = [];
     private bool _loading = true;
     private string? _error;
+    private Guid? _changingCompanyId;
+
+    private async Task ChangeCompanyStatusAsync(CompanyApiResponse company)
+    {
+        var action = company.IsActive ? "deactivate" : "reactivate";
+        var confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Are you sure you want to {action} {company.Name}?");
+
+        if (!confirmed)
+        {
+            return;
+        }
+
+        _error = null;
+        _changingCompanyId = company.Id;
+
+        try
+        {
+            if (company.IsActive)
+            {
+                await CompanyService.DeactivateCompanyAsync(company.Id);
+            }
+            else
+            {
+                await CompanyService.ActivateCompanyAsync(company.Id);
+            }
+
+            _companies = (await CompanyService.GetAllCompaniesAsync()).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _changingCompanyId = null;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
