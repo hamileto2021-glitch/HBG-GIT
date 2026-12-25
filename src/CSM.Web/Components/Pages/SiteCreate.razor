@@ -33,7 +33,7 @@
                 {
                     <div class="col-md-6">
                         <label class="form-label">Company *</label>
-                        <select class="form-select" @bind="SelectedCompanyId">
+                        <select class="form-select" @bind="SelectedCompanyId" @bind:after="LoadBusinessUnitsAsync">
                             <option value="">-- Select Company --</option>
                             @foreach (var company in Companies)
                             {
@@ -212,7 +212,29 @@
                 SelectedCompanyId = CurrentCompanyId.Value;
             }
 
-            BusinessUnits = await ProjectService.GetBusinessUnitsAsync();
+            await LoadBusinessUnitsAsync();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+    }
+
+    private async Task LoadBusinessUnitsAsync()
+    {
+        BusinessUnits = [];
+        BusinessUnitId = null;
+
+        if (!SelectedCompanyId.HasValue ||
+            SelectedCompanyId.Value == Guid.Empty)
+        {
+            return;
+        }
+
+        try
+        {
+            BusinessUnits = await ProjectService.GetBusinessUnitsAsync(
+                SelectedCompanyId.Value);
         }
         catch (Exception ex)
         {

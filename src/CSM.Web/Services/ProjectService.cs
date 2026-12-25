@@ -516,20 +516,15 @@ public class ProjectService : IProjectService
         await InvalidateSitesCacheAsync();
     }
 
-    public async Task<List<BusinessUnitModel>> GetBusinessUnitsAsync()
+    public async Task<List<BusinessUnitModel>> GetBusinessUnitsAsync(Guid companyId)
     {
-        var client = _factory.CreateClient("CSM.Api");
+        if (companyId == Guid.Empty)
+            return [];
 
-        var token = await _authService.GetTokenAsync();
-
-        if (!string.IsNullOrWhiteSpace(token))
-        {
-            client.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", token);
-        }
+        var client = await CreateAuthorizedClientAsync();
 
         return await client.GetFromJsonAsync<List<BusinessUnitModel>>(
-                   "businessunits")
+                   $"sites/business-units?companyId={companyId}")
                ?? [];
     }
 

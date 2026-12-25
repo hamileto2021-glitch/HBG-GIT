@@ -44,7 +44,7 @@ Task<List<DailyProgressLogResponse>> GetDailyProgressLogsAsync(Guid projectId);
 
 Task CreateSiteAsync(CreateSiteRequest request);
 
-Task<List<BusinessUnitModel>> GetBusinessUnitsAsync();
+Task<List<BusinessUnitModel>> GetBusinessUnitsAsync(Guid companyId);
 
 Task<SiteResponse> GetSiteAsync(Guid siteId);
 

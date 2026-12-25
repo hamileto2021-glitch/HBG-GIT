@@ -233,6 +233,27 @@ public sealed class SitesController : ControllerBase
 
 
 
+    [HttpGet("business-units")]
+    [Authorize(Policy = "Sites.View")]
+    public async Task<ActionResult<IReadOnlyCollection<BusinessUnitOptionResponse>>> GetBusinessUnits(
+        [FromQuery] Guid companyId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var units = await _siteService.GetBusinessUnitsAsync(
+                GetCurrentUserId(),
+                companyId,
+                cancellationToken);
+
+            return Ok(units);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
+    }
+
     private Guid GetCurrentUserId()
     {
         var value = User.FindFirstValue(

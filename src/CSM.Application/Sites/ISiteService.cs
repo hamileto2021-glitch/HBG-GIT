@@ -4,6 +4,11 @@ namespace CSM.Application.Sites;
 
 public interface ISiteService
 {
+    Task<IReadOnlyCollection<BusinessUnitOptionResponse>> GetBusinessUnitsAsync(
+        Guid currentUserId,
+        Guid companyId,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default);

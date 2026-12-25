@@ -25,6 +25,46 @@ public sealed class SiteService : ISiteService
     }
 
 
+public async Task<IReadOnlyCollection<BusinessUnitOptionResponse>> GetBusinessUnitsAsync(
+    Guid currentUserId,
+    Guid companyId,
+    CancellationToken cancellationToken = default)
+{
+    if (companyId == Guid.Empty)
+    {
+        throw new SiteManagementException(
+            "A valid company is required.",
+            ManagementErrorType.Validation);
+    }
+
+    var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+    if (!IsSuperAdmin(actor))
+    {
+        await EnsurePermissionAsync(
+            currentUserId,
+            actor,
+            GranularPermission.Sites_View,
+            "You do not have permission to view business units.",
+            cancellationToken);
+
+        if (!actor.CompanyId.HasValue || actor.CompanyId.Value != companyId)
+        {
+            throw new SiteManagementException(
+                "You cannot access business units outside your company.",
+                ManagementErrorType.Forbidden);
+        }
+    }
+
+    return await _dbContext.BusinessUnits
+        .AsNoTracking()
+        .Where(x => x.CompanyId == companyId && x.IsActive)
+        .OrderBy(x => x.Code)
+        .ThenBy(x => x.Name)
+        .Select(x => new BusinessUnitOptionResponse(x.Id, x.Code, x.Name))
+        .ToArrayAsync(cancellationToken);
+}
+
 public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
     Guid currentUserId,
     CancellationToken cancellationToken = default)
