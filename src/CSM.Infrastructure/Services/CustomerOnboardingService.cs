@@ -7,6 +7,8 @@ using CSM.Application.Users.Dtos;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Organization;
+using CSM.Domain.Entities.Subscriptions;
+using CSM.Domain.Enums;
 using CSM.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -78,6 +80,13 @@ public sealed class CustomerOnboardingService : ICustomerOnboardingService
                 "A user with this email already exists.");
         }
 
+        var professionalPlan = await _dbContext.SubscriptionPlans
+            .SingleOrDefaultAsync(
+                x => x.Code == "PROFESSIONAL" && x.IsActive,
+                cancellationToken)
+            ?? throw new CompanyManagementException(
+                "The active Professional subscription plan is not configured.");
+
         var companyAdminRole = await _dbContext.Roles
             .IgnoreQueryFilters()
             .SingleOrDefaultAsync(
@@ -104,6 +113,31 @@ public sealed class CustomerOnboardingService : ICustomerOnboardingService
             IsActive = true
         };
 
+        var trialStartedAtUtc = DateTime.UtcNow;
+        var trialEndsAtUtc = trialStartedAtUtc.AddDays(30);
+
+        var companySubscription = new CompanySubscription
+        {
+            CompanyId = company.Id,
+            Company = company,
+            SubscriptionPlanId = professionalPlan.Id,
+            SubscriptionPlan = professionalPlan,
+            Status = SubscriptionStatus.Trialing,
+            BillingCycle = SubscriptionBillingCycle.Monthly,
+            PaymentMethod = null,
+            CurrencyCode = company.BaseCurrencyCode,
+            PriceAmount = 0m,
+            StartedAtUtc = trialStartedAtUtc,
+            CurrentPeriodStartUtc = trialStartedAtUtc,
+            CurrentPeriodEndUtc = trialEndsAtUtc,
+            TrialStartedAtUtc = trialStartedAtUtc,
+            TrialEndsAtUtc = trialEndsAtUtc,
+            AutoRenew = false,
+            CancelAtPeriodEnd = false,
+            CreatedAtUtc = trialStartedAtUtc,
+            UpdatedAtUtc = trialStartedAtUtc
+        };
+
         var administrator = new User
         {
             CompanyId = company.Id,
@@ -126,6 +160,17 @@ public sealed class CustomerOnboardingService : ICustomerOnboardingService
 
         _dbContext.Companies.Add(company);
         _dbContext.Users.Add(administrator);
+        _dbContext.CompanySubscriptions.Add(companySubscription);
+        _dbContext.SubscriptionEvents.Add(new SubscriptionEvent
+        {
+            CompanyId = company.Id,
+            CompanySubscriptionId = companySubscription.Id,
+            EventType = SubscriptionEventType.TrialStarted,
+            ActorUserId = actor.Id,
+            Description = "Started a 30-day Professional subscription trial.",
+            DetailsJson = """{"planCode":"PROFESSIONAL","trialDays":30}""",
+            OccurredAtUtc = trialStartedAtUtc
+        });
         _dbContext.UserAudits.Add(new UserAudit
         {
             ActorUserId = actor.Id,
@@ -134,7 +179,7 @@ public sealed class CustomerOnboardingService : ICustomerOnboardingService
             Details = $"Provisioned company {company.Code} ({company.Name}) and its initial CompanyAdmin."
         });
 
-        // One SaveChanges call keeps company, administrator, role link and audit atomic.
+        // One SaveChanges call keeps company, administrator, role link, audit, trial and event atomic.
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var companyResponse = new CompanyResponse(

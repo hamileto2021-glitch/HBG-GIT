@@ -1,6 +1,7 @@
 using CSM.Application.Common.Security;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Identity;
+using CSM.Domain.Entities.Subscriptions;
 using CSM.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -47,6 +48,7 @@ public static class DatabaseInitializer
 
                 await SeedRolePermissionsAsync(dbContext, cancellationToken);
                 await SeedGranularRolePermissionsAsync(dbContext, cancellationToken);
+                await SeedSubscriptionCatalogAsync(dbContext, cancellationToken);
 
                 await transaction.CommitAsync(cancellationToken);
             });
@@ -61,6 +63,164 @@ public static class DatabaseInitializer
             logger.LogError(exception, "Database initialization failed during startup.");
             throw;
         }
+    }
+
+    private static async Task SeedSubscriptionCatalogAsync(
+        ApplicationDbContext dbContext,
+        CancellationToken cancellationToken)
+    {
+        var planDefinitions = new[]
+        {
+            (Code: "STARTER", Name: "Starter", Description: "Core construction management features.", SortOrder: 1),
+            (Code: "PROFESSIONAL", Name: "Professional", Description: "Advanced construction management features.", SortOrder: 2),
+            (Code: "ENTERPRISE", Name: "Enterprise", Description: "Advanced features, custom workflows, and priority support.", SortOrder: 3)
+        };
+
+        var featureDefinitions = new[]
+        {
+            (Code: "COMPANY_SITE_MANAGEMENT", Name: "Company and Site Management", Category: "Operations", Description: "Manage companies, business units, and construction sites.", SortOrder: 1),
+            (Code: "PROJECTS_DAILY_PROGRESS", Name: "Projects and Daily Progress", Category: "Operations", Description: "Manage projects, tasks, and daily progress.", SortOrder: 2),
+            (Code: "EMPLOYEES_ATTENDANCE", Name: "Employees and Attendance", Category: "Workforce", Description: "Manage employees, assignments, and attendance.", SortOrder: 3),
+            (Code: "MATERIALS_INVENTORY", Name: "Materials and Inventory", Category: "Operations", Description: "Manage materials, stock, and inventory movements.", SortOrder: 4),
+            (Code: "PROCUREMENT_PURCHASE_ORDERS", Name: "Procurement and Purchase Orders", Category: "Operations", Description: "Manage procurement and purchase orders.", SortOrder: 5),
+            (Code: "SAFETY_COMPLIANCE", Name: "Safety and Compliance", Category: "Compliance", Description: "Manage safety incidents, inspections, and permits.", SortOrder: 6),
+            (Code: "EQUIPMENT_MANAGEMENT", Name: "Equipment Management", Category: "Operations", Description: "Manage equipment, utilization, and maintenance.", SortOrder: 7),
+            (Code: "FINANCE_BUDGETING", Name: "Finance and Budgeting", Category: "Finance", Description: "Manage expenses, budgets, and financial reporting.", SortOrder: 8),
+            (Code: "PAYROLL", Name: "Payroll", Category: "Workforce", Description: "Manage payroll operations.", SortOrder: 9),
+            (Code: "REPORTS_DASHBOARDS", Name: "Reports and Dashboards", Category: "Reporting", Description: "Access operational reports and dashboards.", SortOrder: 10),
+            (Code: "AUDIT_COMPLIANCE_REPORTING", Name: "Audit and Compliance Reporting", Category: "Compliance", Description: "Access audit trails and compliance reporting.", SortOrder: 11),
+            (Code: "CUSTOM_WORKFLOWS_CONFIGURATION", Name: "Custom Workflows and Configuration", Category: "Administration", Description: "Configure custom workflows and enterprise settings.", SortOrder: 12),
+            (Code: "PRIORITY_SUPPORT", Name: "Priority Support", Category: "Support", Description: "Receive priority customer support.", SortOrder: 13)
+        };
+
+        var plans = await dbContext.SubscriptionPlans
+            .IgnoreQueryFilters()
+            .ToListAsync(cancellationToken);
+
+        foreach (var definition in planDefinitions)
+        {
+            if (plans.Any(x => x.Code == definition.Code))
+                continue;
+
+            var plan = new SubscriptionPlan
+            {
+                Code = definition.Code,
+                Name = definition.Name,
+                Description = definition.Description,
+                IsActive = true,
+                SortOrder = definition.SortOrder
+            };
+
+            dbContext.SubscriptionPlans.Add(plan);
+            plans.Add(plan);
+        }
+
+        var features = await dbContext.SubscriptionFeatures
+            .IgnoreQueryFilters()
+            .ToListAsync(cancellationToken);
+
+        foreach (var definition in featureDefinitions)
+        {
+            if (features.Any(x => x.Code == definition.Code))
+                continue;
+
+            var feature = new SubscriptionFeature
+            {
+                Code = definition.Code,
+                Name = definition.Name,
+                Description = definition.Description,
+                Category = definition.Category,
+                IsActive = true,
+                SortOrder = definition.SortOrder
+            };
+
+            dbContext.SubscriptionFeatures.Add(feature);
+            features.Add(feature);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        var planByCode = plans.ToDictionary(x => x.Code, StringComparer.Ordinal);
+        var featureByCode = features.ToDictionary(x => x.Code, StringComparer.Ordinal);
+
+        var mappings = new List<(string PlanCode, string FeatureCode, bool Enabled, string? Level)>();
+
+        var coreFeatures = new[]
+        {
+            "COMPANY_SITE_MANAGEMENT",
+            "PROJECTS_DAILY_PROGRESS",
+            "EMPLOYEES_ATTENDANCE",
+            "MATERIALS_INVENTORY",
+            "PROCUREMENT_PURCHASE_ORDERS",
+            "SAFETY_COMPLIANCE"
+        };
+
+        foreach (var planCode in new[] { "STARTER", "PROFESSIONAL", "ENTERPRISE" })
+        {
+            foreach (var featureCode in coreFeatures)
+                mappings.Add((planCode, featureCode, true, null));
+        }
+
+        var tieredFeatures = new[]
+        {
+            "EQUIPMENT_MANAGEMENT",
+            "FINANCE_BUDGETING",
+            "PAYROLL",
+            "REPORTS_DASHBOARDS"
+        };
+
+        foreach (var featureCode in tieredFeatures)
+        {
+            mappings.Add(("STARTER", featureCode, true, "basic"));
+            mappings.Add(("PROFESSIONAL", featureCode, true, "advanced"));
+            mappings.Add(("ENTERPRISE", featureCode, true, "advanced"));
+        }
+
+        mappings.Add(("STARTER", "AUDIT_COMPLIANCE_REPORTING", false, null));
+        mappings.Add(("PROFESSIONAL", "AUDIT_COMPLIANCE_REPORTING", true, "basic"));
+        mappings.Add(("ENTERPRISE", "AUDIT_COMPLIANCE_REPORTING", true, "advanced"));
+
+        mappings.Add(("STARTER", "CUSTOM_WORKFLOWS_CONFIGURATION", false, null));
+        mappings.Add(("PROFESSIONAL", "CUSTOM_WORKFLOWS_CONFIGURATION", false, null));
+        mappings.Add(("ENTERPRISE", "CUSTOM_WORKFLOWS_CONFIGURATION", true, null));
+
+        mappings.Add(("STARTER", "PRIORITY_SUPPORT", false, null));
+        mappings.Add(("PROFESSIONAL", "PRIORITY_SUPPORT", false, null));
+        mappings.Add(("ENTERPRISE", "PRIORITY_SUPPORT", true, null));
+
+        var existingMappings = await dbContext.SubscriptionPlanFeatures
+            .IgnoreQueryFilters()
+            .ToListAsync(cancellationToken);
+
+        foreach (var mapping in mappings)
+        {
+            var plan = planByCode[mapping.PlanCode];
+            var feature = featureByCode[mapping.FeatureCode];
+
+            if (existingMappings.Any(x =>
+                    x.SubscriptionPlanId == plan.Id &&
+                    x.SubscriptionFeatureId == feature.Id))
+            {
+                continue;
+            }
+
+            var configurationJson = mapping.Level switch
+            {
+                "basic" => """{"level":"basic"}""",
+                "advanced" => """{"level":"advanced"}""",
+                _ => null
+            };
+
+            dbContext.SubscriptionPlanFeatures.Add(new SubscriptionPlanFeature
+            {
+                SubscriptionPlanId = plan.Id,
+                SubscriptionFeatureId = feature.Id,
+                IsEnabled = mapping.Enabled,
+                ConfigurationJson = configurationJson
+            });
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
     }
 
     private static async Task SeedRolesAsync(

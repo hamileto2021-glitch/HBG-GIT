@@ -2,6 +2,7 @@ using CSM.Domain.Entities.Compliance;
 using CSM.Domain.Entities.Finance;
 using CSM.Domain.Entities.HRM;
 using CSM.Domain.Entities.Organization;
+using CSM.Domain.Entities.Subscriptions;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Entities.Projects;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -34,6 +35,17 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     // Organization
     public DbSet<DocumentNumberSequence> DocumentNumberSequences => Set<DocumentNumberSequence>();
     public DbSet<Company> Companies => Set<Company>();
+    public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
+    public DbSet<SubscriptionFeature> SubscriptionFeatures => Set<SubscriptionFeature>();
+    public DbSet<SubscriptionPlanFeature> SubscriptionPlanFeatures => Set<SubscriptionPlanFeature>();
+    public DbSet<SubscriptionPlanPrice> SubscriptionPlanPrices => Set<SubscriptionPlanPrice>();
+    public DbSet<CompanySubscription> CompanySubscriptions => Set<CompanySubscription>();
+    public DbSet<SubscriptionBillingPeriod> SubscriptionBillingPeriods => Set<SubscriptionBillingPeriod>();
+    public DbSet<SubscriptionPayment> SubscriptionPayments => Set<SubscriptionPayment>();
+    public DbSet<SubscriptionInvoice> SubscriptionInvoices => Set<SubscriptionInvoice>();
+    public DbSet<SubscriptionRefund> SubscriptionRefunds => Set<SubscriptionRefund>();
+    public DbSet<SubscriptionTaxRule> SubscriptionTaxRules => Set<SubscriptionTaxRule>();
+    public DbSet<SubscriptionEvent> SubscriptionEvents => Set<SubscriptionEvent>();
     public DbSet<BusinessUnit> BusinessUnits => Set<BusinessUnit>();
     public DbSet<ConstructionSite> ConstructionSites => Set<ConstructionSite>();
     public DbSet<UserSiteAccess> UserSiteAccesses => Set<UserSiteAccess>();
