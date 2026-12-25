@@ -112,6 +112,7 @@ builder.Services.AddScoped<CurrentUserProfileService>();
 builder.Services.AddScoped<MyProfileService>();
 builder.Services.AddScoped<OrganizationMembershipService>();
 builder.Services.AddScoped<CompanyWebService>();
+builder.Services.AddScoped<SubscriptionCatalogDiagnosticsService>();
 builder.Services.AddScoped<IExecutiveDashboardService,
     ExecutiveDashboardService>();
 

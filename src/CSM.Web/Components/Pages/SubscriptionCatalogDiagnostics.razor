@@ -1,0 +1,128 @@
+@page "/subscription-catalog-diagnostics"
+@using CSM.Web.Services
+@inject SubscriptionCatalogDiagnosticsService DiagnosticsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Subscription Catalog Diagnostics</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h3>Subscription Catalog Diagnostics</h3>
+    <button class="btn btn-outline-primary"
+            disabled="@_loading"
+            @onclick="LoadAsync">
+        Refresh
+    </button>
+</div>
+
+<p class="text-muted">
+    Read-only production verification of subscription plans, features,
+    plan-feature mappings, and configured prices.
+</p>
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border" role="status"></div>
+        <p class="mt-2 text-muted">Loading catalog diagnostics...</p>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_result is not null)
+{
+    <div class="alert @(_result.Status == "catalog_seeded" ? "alert-success" : "alert-warning")">
+        <strong>@_result.Status</strong>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Expected catalog</div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-7">Plans</dt>
+                <dd class="col-5">@_result.Expected.Plans</dd>
+                <dt class="col-7">Features</dt>
+                <dd class="col-5">@_result.Expected.Features</dd>
+                <dt class="col-7">Plan-feature mappings</dt>
+                <dd class="col-5">@_result.Expected.PlanFeatureMappings</dd>
+            </dl>
+        </div>
+    </div>
+
+    <div class="card mb-3">
+        <div class="card-header">Production database counts</div>
+        <div class="card-body">
+            <dl class="row mb-0">
+                <dt class="col-7">All plans</dt>
+                <dd class="col-5">@_result.Actual.Plans</dd>
+                <dt class="col-7">Active plans</dt>
+                <dd class="col-5">@_result.Actual.ActivePlans</dd>
+                <dt class="col-7">All features</dt>
+                <dd class="col-5">@_result.Actual.Features</dd>
+                <dt class="col-7">Active features</dt>
+                <dd class="col-5">@_result.Actual.ActiveFeatures</dd>
+                <dt class="col-7">Plan-feature mappings</dt>
+                <dd class="col-5">@_result.Actual.PlanFeatureMappings</dd>
+                <dt class="col-7">Configured prices</dt>
+                <dd class="col-5">@_result.Actual.ConfiguredPrices</dd>
+            </dl>
+        </div>
+    </div>
+
+    <p class="text-muted small">
+        Checked at UTC: @_result.CheckedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")
+    </p>
+}
+
+@code {
+    private SubscriptionCatalogDiagnosticsResponse? _result;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+
+            if (!scope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/dashboard", replace: true);
+                return;
+            }
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _result = await DiagnosticsService.GetDiagnosticsAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+}
