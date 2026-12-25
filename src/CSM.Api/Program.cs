@@ -1,4 +1,6 @@
+using CSM.Api.Middleware;
 using CSM.Application.Common.Exceptions;
+using CSM.Application.Subscriptions;
 using CSM.Infrastructure;
 using CSM.Infrastructure.Persistence;
 using System.Text.Json.Serialization;
@@ -315,6 +317,9 @@ app.Use(async (context, next) =>
 
     await next();
 });
+
+app.UseMiddleware<SubscriptionAccessMiddleware>();
+
 app.UseAuthorization();
 
 app.MapControllers();

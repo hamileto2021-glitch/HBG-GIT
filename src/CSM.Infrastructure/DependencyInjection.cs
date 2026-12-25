@@ -47,6 +47,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
+using CSM.Application.Subscriptions;
 using CSM.Application.Auth;
 using CSM.Application.Users;
 using CSM.Application.UserPreferences;
@@ -275,6 +276,7 @@ public static class DependencyInjection
             UserPreferencesService>();
         services.AddScoped<ICompanyService, CompanyService>();
         services.AddScoped<ICustomerOnboardingService, CustomerOnboardingService>();
+        services.AddScoped<ISubscriptionAccessEvaluator, SubscriptionAccessEvaluator>();
         services.AddScoped<ISiteService, SiteService>();
         services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<

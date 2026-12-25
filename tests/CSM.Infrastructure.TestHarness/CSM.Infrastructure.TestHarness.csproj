@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../CSM.Infrastructure.Tests/CSM.Infrastructure.Tests.csproj" />
+    <ProjectReference Include="../../src/CSM.Api/CSM.Api.csproj" />
+  </ItemGroup>
+</Project>
