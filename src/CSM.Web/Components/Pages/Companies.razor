@@ -43,11 +43,11 @@ else
             <thead class="table-light">
                 <tr>
                     <th>Company</th>
-                    <th>Code</th>
-                    <th>Country</th>
-                    <th>Currency</th>
+                    <th class="d-none d-md-table-cell">Code</th>
+                    <th class="d-none d-md-table-cell">Country</th>
+                    <th class="d-none d-md-table-cell">Currency</th>
                     <th>Status</th>
-                    <th>Created</th>
+                    <th class="d-none d-md-table-cell">Created</th>
                     <th>Actions</th>
                 </tr>
             </thead>
@@ -63,9 +63,9 @@ else
                                 <small class="text-muted">@company.LegalName</small>
                             }
                         </td>
-                        <td>@company.Code</td>
-                        <td>@(company.Country ?? "—")</td>
-                        <td>@company.BaseCurrencyCode</td>
+                        <td class="d-none d-md-table-cell">@company.Code</td>
+                        <td class="d-none d-md-table-cell">@(company.Country ?? "—")</td>
+                        <td class="d-none d-md-table-cell">@company.BaseCurrencyCode</td>
                         <td>
                             @if (company.IsActive)
                             {
@@ -76,7 +76,7 @@ else
                                 <span class="badge bg-secondary">Inactive</span>
                             }
                         </td>
-                        <td>@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
+                        <td class="d-none d-md-table-cell">@company.CreatedAtUtc.ToString("yyyy-MM-dd")</td>
                         <td>
                             <button class="btn btn-sm @(company.IsActive ? "btn-outline-danger" : "btn-outline-success")"
                                     disabled="@(_changingCompanyId.HasValue)"
