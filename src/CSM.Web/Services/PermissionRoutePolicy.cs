@@ -64,6 +64,12 @@ public static class PermissionRoutePolicy
             .Trim('/')
             .ToLowerInvariant();
 
+        if (path == "my-subscription")
+        {
+            // Authenticated company users may view their own subscription.
+            return [];
+        }
+
         if (path == "login" || path == "logout")
         {
             return [];

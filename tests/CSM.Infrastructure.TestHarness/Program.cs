@@ -5,7 +5,9 @@ var assembly = Assembly.Load("CSM.Infrastructure.Tests");
 var testClassNames = new[]
 {
     "SubscriptionAccessEvaluatorTests",
-    "SubscriptionAccessMiddlewareTests"
+    "SubscriptionAccessMiddlewareTests",
+    "SubscriptionsControllerTests",
+    "AvailableSubscriptionPlansControllerTests"
 };
 
 var testClasses = assembly.GetTypes()

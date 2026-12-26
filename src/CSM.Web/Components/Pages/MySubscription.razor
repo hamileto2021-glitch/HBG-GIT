@@ -1,0 +1,179 @@
+@page "/my-subscription"
+@using CSM.Web.Services
+@inject CustomerSubscriptionService SubscriptionService
+@inject NavigationManager Navigation
+
+<PageTitle>My Subscription</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <h3>My Subscription</h3>
+        <button class="btn btn-outline-primary"
+                @onclick="LoadAsync"
+                disabled="@_loading">
+            Refresh
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status"></div>
+            <p class="text-muted mt-2">Loading subscription...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    else if (_overview is not null && !_overview.HasSubscription)
+    {
+        <div class="alert alert-warning" role="status">
+            No subscription is currently associated with this company.
+            Contact your administrator for assistance.
+        </div>
+    }
+    else if (_overview?.Subscription is not null)
+    {
+        var subscription = _overview.Subscription;
+        var access = _overview.Access;
+
+        <div class="row g-3 mb-4">
+            <div class="col-12 col-lg-6">
+                <section class="card h-100">
+                    <div class="card-header"><strong>Plan</strong></div>
+                    <div class="card-body">
+                        <h4>@subscription.PlanName</h4>
+                        <p class="text-muted mb-2">@subscription.PlanCode</p>
+                        <div class="fs-5 fw-semibold">
+                            @subscription.PriceAmount.ToString("N2")
+                            @subscription.CurrencyCode
+                        </div>
+                        <p class="text-muted mb-0">@subscription.BillingCycle billing</p>
+                    </div>
+                </section>
+            </div>
+            <div class="col-12 col-lg-6">
+                <section class="card h-100">
+                    <div class="card-header"><strong>Subscription status</strong></div>
+                    <div class="card-body">
+                        <p>
+                            <span class="badge @StatusClass(subscription.Status)">
+                                @subscription.Status
+                            </span>
+                        </p>
+                        <p class="mb-1">
+                            <strong>Full access:</strong>
+                            @(access?.HasFullAccess == true ? "Yes" : "No")
+                        </p>
+                        <p class="mb-1">
+                            <strong>Access reason:</strong>
+                            @(access?.ReasonCode ?? "Not available")
+                        </p>
+                        <p class="mb-0">
+                            <strong>Access until:</strong>
+                            @FormatDate(access?.AccessUntilUtc)
+                        </p>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <section class="card mb-4">
+            <div class="card-header"><strong>Subscription period</strong></div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">Started</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.StartedAtUtc)</dd>
+
+                    <dt class="col-sm-5">Current period starts</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.CurrentPeriodStartUtc)</dd>
+
+                    <dt class="col-sm-5">Current period ends</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.CurrentPeriodEndUtc)</dd>
+
+                    <dt class="col-sm-5">Trial started</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.TrialStartedAtUtc)</dd>
+
+                    <dt class="col-sm-5">Trial ends</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.TrialEndsAtUtc)</dd>
+
+                    <dt class="col-sm-5">Grace period ends</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.GracePeriodEndsAtUtc)</dd>
+                </dl>
+            </div>
+        </section>
+
+        <section class="card mb-4">
+            <div class="card-header"><strong>Renewal and cancellation</strong></div>
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-5">Automatic renewal</dt>
+                    <dd class="col-sm-7">@(subscription.AutoRenew ? "Enabled" : "Disabled")</dd>
+
+                    <dt class="col-sm-5">Cancel at period end</dt>
+                    <dd class="col-sm-7">@(subscription.CancelAtPeriodEnd ? "Yes" : "No")</dd>
+
+                    <dt class="col-sm-5">Cancelled at</dt>
+                    <dd class="col-sm-7">@FormatDate(subscription.CancelledAtUtc)</dd>
+
+                    <dt class="col-sm-5">Payment method</dt>
+                    <dd class="col-sm-7">@(subscription.PaymentMethod ?? "Not assigned")</dd>
+                </dl>
+            </div>
+        </section>
+
+        <p class="text-muted small">
+            This page is read-only. Payment and subscription changes are not available here yet.
+        </p>
+    }
+</div>
+
+@code {
+    private CustomerSubscriptionOverview? _overview;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _overview = await SubscriptionService.GetMySubscriptionAsync();
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (Exception)
+        {
+            _error = "Subscription information is temporarily unavailable. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string FormatDate(DateTime? value) =>
+        value.HasValue
+            ? value.Value.ToUniversalTime().ToString("yyyy-MM-dd HH:mm 'UTC'")
+            : "—";
+
+    private static string StatusClass(string status) =>
+        status.Equals("Active", StringComparison.OrdinalIgnoreCase) ||
+        status.Equals("Trialing", StringComparison.OrdinalIgnoreCase)
+            ? "bg-success"
+            : status.Equals("PastDue", StringComparison.OrdinalIgnoreCase) ||
+              status.Equals("GracePeriod", StringComparison.OrdinalIgnoreCase)
+                ? "bg-warning text-dark"
+                : "bg-secondary";
+}

@@ -114,6 +114,7 @@ builder.Services.AddScoped<OrganizationMembershipService>();
 builder.Services.AddScoped<CompanyWebService>();
 builder.Services.AddScoped<SubscriptionCatalogDiagnosticsService>();
 builder.Services.AddScoped<SubscriptionCatalogService>();
+builder.Services.AddScoped<CustomerSubscriptionService>();
 builder.Services.AddScoped<IExecutiveDashboardService,
     ExecutiveDashboardService>();
 

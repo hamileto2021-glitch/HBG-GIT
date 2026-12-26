@@ -250,6 +250,16 @@
                 </div>
             }
 
+            @if (_hasCompanySubscriptionAccess)
+            {
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="/my-subscription">
+                        <span class="bi bi-credit-card nav-icon" aria-hidden="true"></span>
+                        <span class="nav-label">My Subscription</span>
+                    </NavLink>
+                </div>
+            }
+
             <div class="nav-item">
                 <NavLink class="nav-link" href="/settings">
                     <span class="bi bi-gear nav-icon" aria-hidden="true"></span>
@@ -320,6 +330,7 @@
     private int _unreadNotificationCount;
     private bool _permissionsLoaded;
     private bool _isSuperAdmin;
+    private bool _hasCompanySubscriptionAccess;
     private bool _rememberNavigation;
     private bool _navigationPreferenceLoaded;
     private string? _navigationStorageKey;
@@ -376,6 +387,14 @@
             }
 
             var token = await AuthService.GetTokenAsync();
+
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                var companyId = await AuthService.GetCurrentCompanyIdAsync();
+                _hasCompanySubscriptionAccess =
+                    companyId.HasValue && companyId.Value != Guid.Empty;
+            }
+
             var unreadCountTask = RefreshUnreadCountAsync();
 
             if (string.IsNullOrWhiteSpace(token))
