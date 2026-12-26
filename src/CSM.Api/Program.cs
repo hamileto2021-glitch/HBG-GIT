@@ -318,7 +318,6 @@ app.Use(async (context, next) =>
     await next();
 });
 
-app.UseMiddleware<SubscriptionAccessMiddleware>();
 
 app.UseAuthorization();
 
