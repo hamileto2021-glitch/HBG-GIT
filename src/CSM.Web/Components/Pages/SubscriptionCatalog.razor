@@ -1,0 +1,531 @@
+@page "/subscription-catalog"
+@using CSM.Web.Services
+@inject SubscriptionCatalogService CatalogService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<PageTitle>Subscription Catalog</PageTitle>
+
+<h3 class="mb-3">Subscription Catalog Management</h3>
+<p class="text-muted">Manage plans, features, entitlements, prices, and optional taxes.</p>
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border" role="status"></div>
+        <p class="mt-2">Loading subscription catalog...</p>
+    </div>
+}
+else if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+else if (_catalog is not null)
+{
+    @if (!string.IsNullOrWhiteSpace(_message))
+    {
+        <div class="alert alert-success">@_message</div>
+    }
+
+    <div class="d-flex flex-wrap gap-2 mb-4">
+        <button class="btn btn-outline-primary" @onclick="LoadAsync" disabled="@_saving">Refresh</button>
+        <a class="btn btn-outline-secondary" href="/subscription-catalog-diagnostics">Catalog diagnostics</a>
+    </div>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Plans</strong></div>
+        <div class="card-body">
+            @foreach (var plan in _plans)
+            {
+                <div class="border rounded p-3 mb-3">
+                    <div class="d-flex justify-content-between flex-wrap gap-2">
+                        <strong>@plan.Code</strong>
+                        <span class="badge @(plan.IsActive ? "bg-success" : "bg-secondary")">
+                            @(plan.IsActive ? "Active" : "Disabled")
+                        </span>
+                    </div>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-5">
+                            <label class="form-label">Name</label>
+                            <input class="form-control" @bind="plan.Name" maxlength="120" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Sort order</label>
+                            <input class="form-control" type="number" min="0" @bind="plan.SortOrder" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">Description</label>
+                            <input class="form-control" @bind="plan.Description" maxlength="1000" />
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="plan.IsActive" />
+                                <label class="form-check-label">Plan active</label>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-sm mt-2" disabled="@_saving"
+                            @onclick="() => SavePlanAsync(plan)">Save plan</button>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Features</strong></div>
+        <div class="card-body">
+            @foreach (var feature in _features)
+            {
+                <div class="border rounded p-3 mb-3">
+                    <strong>@feature.Code</strong>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-4">
+                            <label class="form-label">Name</label>
+                            <input class="form-control" @bind="feature.Name" maxlength="160" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Category</label>
+                            <input class="form-control" @bind="feature.Category" maxlength="80" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Sort order</label>
+                            <input class="form-control" type="number" min="0" @bind="feature.SortOrder" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Description</label>
+                            <input class="form-control" @bind="feature.Description" maxlength="1000" />
+                        </div>
+                        <div class="col-12">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="feature.IsActive" />
+                                <label class="form-check-label">Feature active</label>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn btn-primary btn-sm mt-2" disabled="@_saving"
+                            @onclick="() => SaveFeatureAsync(feature)">Save feature</button>
+                </div>
+            }
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Plan feature access</strong></div>
+        <div class="card-body">
+            <p class="text-muted small">Toggle each feature for each plan. Changes are saved immediately.</p>
+            @foreach (var plan in _plans)
+            {
+                <h5 class="mt-3">@plan.Name</h5>
+                @foreach (var feature in _features)
+                {
+                    var mapping = FindMapping(plan.Id, feature.Id);
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox"
+                               checked="@(mapping?.IsEnabled ?? false)"
+                               disabled="@(_saving || !feature.IsActive || !plan.IsActive)"
+                               @onchange="args => ToggleMappingAsync(plan.Id, feature.Id, args)" />
+                        <label class="form-check-label">
+                            @feature.Category — @feature.Name
+                        </label>
+                    </div>
+                }
+            }
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Subscription prices</strong></div>
+        <div class="card-body">
+            <p class="text-muted small">
+                ETB manual payments and USD online payments have separate prices.
+                New prices are effective-dated; existing price history is preserved.
+            </p>
+            <div class="row g-2">
+                <div class="col-md-3">
+                    <label class="form-label">Plan</label>
+                    <select class="form-select" @bind="_pricePlanId">
+                        <option value="">Select plan</option>
+                        @foreach (var plan in _plans)
+                        {
+                            <option value="@plan.Id">@plan.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Billing cycle</label>
+                    <select class="form-select" @bind="_billingCycle">
+                        <option value="Monthly">Monthly</option>
+                        <option value="Annual">Annual</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Payment method</label>
+                    <select class="form-select" @bind="_paymentMethod">
+                        <option value="ManualEtb">Manual ETB</option>
+                        <option value="OnlineUsd">Online USD</option>
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Amount</label>
+                    <input class="form-control" type="number" min="0.01" step="0.01" @bind="_priceAmount" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Effective date (UTC)</label>
+                    <input class="form-control" type="datetime-local" @bind="_priceEffectiveFrom" />
+                </div>
+            </div>
+            <p class="small text-muted mt-2">Currency is determined by payment method: Manual ETB = ETB; Online USD = USD.</p>
+            <button class="btn btn-primary" disabled="@_saving" @onclick="CreatePriceAsync">Add price</button>
+
+            <div class="table-responsive mt-3">
+                <table class="table table-sm table-striped">
+                    <thead><tr><th>Plan</th><th>Cycle</th><th>Method</th><th>Amount</th><th>Effective from</th><th>Effective to</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var price in _catalog.Prices.OrderByDescending(x => x.EffectiveFromUtc))
+                        {
+                            <tr>
+                                <td>@PlanName(price.SubscriptionPlanId)</td>
+                                <td>@price.BillingCycle</td>
+                                <td>@price.PaymentMethod</td>
+                                <td>@price.Amount.ToString("N2") @price.CurrencyCode</td>
+                                <td>@price.EffectiveFromUtc.ToString("yyyy-MM-dd")</td>
+                                <td>@(price.EffectiveToUtc?.ToString("yyyy-MM-dd") ?? "—")</td>
+                                <td>@(price.IsActive ? "Active" : "Historical")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section class="card mb-4">
+        <div class="card-header"><strong>Optional tax rules</strong></div>
+        <div class="card-body">
+            <p class="text-muted small">
+                Tax is optional. Enter rates as percentages: 15 means 15%.
+                Disabled rules are not eligible for invoice tax calculations.
+            </p>
+            <h5>Add tax rule</h5>
+            <div class="row g-2 mb-2">
+                <div class="col-md-3">
+                    <label class="form-label">Name</label>
+                    <input class="form-control" @bind="_taxName" maxlength="120" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Tax code</label>
+                    <input class="form-control" @bind="_taxCode" maxlength="40" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Rate (%)</label>
+                    <input class="form-control" type="number" min="0" max="100" step="0.01" @bind="_taxRate" />
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label">Effective from (UTC)</label>
+                    <input class="form-control" type="datetime-local" @bind="_taxEffectiveFrom" />
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label">Effective to (optional UTC)</label>
+                    <input class="form-control" type="datetime-local" @bind="_taxEffectiveTo" />
+                </div>
+                <div class="col-md-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="_taxEnabled" />
+                        <label class="form-check-label">Enabled</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" @bind="_taxInclusive" />
+                        <label class="form-check-label">Tax inclusive</label>
+                    </div>
+                </div>
+            </div>
+            <button class="btn btn-primary mb-4" disabled="@_saving" @onclick="CreateTaxAsync">Add tax rule</button>
+
+            @foreach (var tax in _taxRules)
+            {
+                <div class="border rounded p-3 mb-3">
+                    <strong>@tax.TaxCode</strong>
+                    <span class="text-muted ms-2">@tax.Rate.ToString("0.####")%</span>
+                    <div class="row g-2 mt-1">
+                        <div class="col-md-4">
+                            <label class="form-label">Name</label>
+                            <input class="form-control" @bind="tax.Name" maxlength="120" />
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label">Rate (%)</label>
+                            <input class="form-control" type="number" min="0" max="100" step="0.01" @bind="tax.Rate" />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Effective from (UTC)</label>
+                            <input class="form-control" value="@tax.EffectiveFrom.ToString("yyyy-MM-ddTHH:mm")" readonly />
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Effective to (optional UTC)</label>
+                            <input class="form-control" type="datetime-local" @bind="tax.EffectiveTo" />
+                        </div>
+                        <div class="col-md-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="tax.IsEnabled" />
+                                <label class="form-check-label">Enabled</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" @bind="tax.IsInclusive" />
+                                <label class="form-check-label">Tax inclusive</label>
+                            </div>
+                        </div>
+                    </div>
+                    <button class="btn btn-outline-primary btn-sm mt-2" disabled="@_saving"
+                            @onclick="() => SaveTaxAsync(tax)">Save tax rule</button>
+                </div>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private SubscriptionCatalogResponse? _catalog;
+    private readonly List<PlanEdit> _plans = [];
+    private readonly List<FeatureEdit> _features = [];
+    private readonly List<TaxEdit> _taxRules = [];
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private string? _message;
+
+    private string _pricePlanId = "";
+    private string _billingCycle = "Monthly";
+    private string _paymentMethod = "ManualEtb";
+    private decimal _priceAmount;
+    private DateTime _priceEffectiveFrom = DateTime.UtcNow;
+
+    private string _taxName = "";
+    private string _taxCode = "";
+    private decimal _taxRate;
+    private bool _taxEnabled = true;
+    private bool _taxInclusive;
+    private DateTime _taxEffectiveFrom = DateTime.UtcNow;
+    private DateTime? _taxEffectiveTo;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+            if (!scope.Roles.Contains("SuperAdmin", StringComparer.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/dashboard", replace: true);
+                return;
+            }
+
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        _message = null;
+        try
+        {
+            _catalog = await CatalogService.GetCatalogAsync();
+            _plans.Clear();
+            _plans.AddRange(_catalog.Plans.Select(x => new PlanEdit
+            {
+                Id = x.Id, Code = x.Code, Name = x.Name, Description = x.Description,
+                IsActive = x.IsActive, SortOrder = x.SortOrder
+            }));
+            _features.Clear();
+            _features.AddRange(_catalog.Features.Select(x => new FeatureEdit
+            {
+                Id = x.Id, Code = x.Code, Name = x.Name, Description = x.Description,
+                Category = x.Category, IsActive = x.IsActive, SortOrder = x.SortOrder
+            }));
+            _taxRules.Clear();
+            _taxRules.AddRange(_catalog.TaxRules.Select(x => new TaxEdit
+            {
+                Id = x.Id, Name = x.Name, TaxCode = x.TaxCode, Rate = x.Rate,
+                IsEnabled = x.IsEnabled, IsInclusive = x.IsInclusive,
+                EffectiveFrom = x.EffectiveFromUtc,
+                EffectiveTo = x.EffectiveToUtc
+            }));
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task SavePlanAsync(PlanEdit plan) =>
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.UpdatePlanAsync(plan.Id,
+                new(plan.Name, plan.Description, plan.IsActive, plan.SortOrder));
+        }, "Plan saved.");
+
+    private async Task SaveFeatureAsync(FeatureEdit feature) =>
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.UpdateFeatureAsync(feature.Id,
+                new(feature.Name, feature.Description, feature.Category,
+                    feature.IsActive, feature.SortOrder));
+        }, "Feature saved.");
+
+    private CatalogMapping? FindMapping(Guid planId, Guid featureId) =>
+        _catalog?.Mappings.FirstOrDefault(x =>
+            x.SubscriptionPlanId == planId && x.SubscriptionFeatureId == featureId);
+
+    private async Task ToggleMappingAsync(Guid planId, Guid featureId, ChangeEventArgs args)
+    {
+        var enabled = args.Value is bool value && value;
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.SetMappingAsync(
+                new(planId, featureId, enabled, null));
+            await LoadAsync();
+        }, "Feature access updated.");
+    }
+
+    private async Task CreatePriceAsync()
+    {
+        if (!Guid.TryParse(_pricePlanId, out var planId) ||
+            _priceAmount <= 0 ||
+            _priceEffectiveFrom == default)
+        {
+            _error = "Select a plan, enter a positive amount, and provide a valid effective date.";
+            return;
+        }
+
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.CreatePriceAsync(new(
+                planId, _billingCycle, _paymentMethod, _priceAmount,
+                _paymentMethod == "ManualEtb" ? "ETB" : "USD",
+                DateTime.SpecifyKind(_priceEffectiveFrom, DateTimeKind.Utc)));
+            await LoadAsync();
+        }, "Price added. Previous price history was preserved.");
+    }
+
+    private async Task CreateTaxAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_taxName) ||
+            string.IsNullOrWhiteSpace(_taxCode) ||
+            _taxRate < 0 || _taxRate > 100 ||
+            _taxEffectiveFrom == default)
+        {
+            _error = "Enter a tax name, unique code, rate between 0 and 100, and valid effective date.";
+            return;
+        }
+
+        DateTime? to = _taxEffectiveTo.HasValue
+            ? DateTime.SpecifyKind(_taxEffectiveTo.Value, DateTimeKind.Utc)
+            : null;
+
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.CreateTaxRuleAsync(new(
+                _taxName, _taxCode, _taxRate, _taxEnabled, _taxInclusive,
+                DateTime.SpecifyKind(_taxEffectiveFrom, DateTimeKind.Utc), to));
+            _taxName = "";
+            _taxCode = "";
+            _taxRate = 0;
+            _taxEnabled = true;
+            _taxInclusive = false;
+            _taxEffectiveTo = null;
+            await LoadAsync();
+        }, "Tax rule added.");
+    }
+
+    private async Task SaveTaxAsync(TaxEdit tax)
+    {
+        if (string.IsNullOrWhiteSpace(tax.Name) ||
+            tax.Rate < 0 || tax.Rate > 100 ||
+            tax.EffectiveFrom == default)
+        {
+            _error = "Tax name, rate, or effective date is invalid.";
+            return;
+        }
+
+        DateTime? to = tax.EffectiveTo.HasValue
+            ? DateTime.SpecifyKind(tax.EffectiveTo.Value, DateTimeKind.Utc)
+            : null;
+
+        await ExecuteAsync(async () =>
+        {
+            await CatalogService.UpdateTaxRuleAsync(tax.Id, new(
+                tax.Name, tax.Rate, tax.IsEnabled, tax.IsInclusive, to));
+            await LoadAsync();
+        }, "Tax rule saved.");
+    }
+
+    private async Task ExecuteAsync(Func<Task> action, string success)
+    {
+        _saving = true;
+        _error = null;
+        _message = null;
+        try
+        {
+            await action();
+            _message = success;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private string PlanName(Guid id) =>
+        _plans.FirstOrDefault(x => x.Id == id)?.Name ?? "Unknown plan";
+
+    private static string ToInputDate(DateTime value) =>
+        DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm");
+
+    private sealed class PlanEdit
+    {
+        public Guid Id { get; set; }
+        public string Code { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+        public bool IsActive { get; set; }
+        public int SortOrder { get; set; }
+    }
+
+    private sealed class FeatureEdit
+    {
+        public Guid Id { get; set; }
+        public string Code { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Description { get; set; }
+        public string Category { get; set; } = "";
+        public bool IsActive { get; set; }
+        public int SortOrder { get; set; }
+    }
+
+    private sealed class TaxEdit
+    {
+        public Guid Id { get; set; }
+        public string Name { get; set; } = "";
+        public string TaxCode { get; set; } = "";
+        public decimal Rate { get; set; }
+        public bool IsEnabled { get; set; }
+        public bool IsInclusive { get; set; }
+        public DateTime EffectiveFrom { get; set; }
+        public DateTime? EffectiveTo { get; set; }
+    }
+}

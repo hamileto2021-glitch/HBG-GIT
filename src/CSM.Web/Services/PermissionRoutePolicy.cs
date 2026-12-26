@@ -455,7 +455,7 @@ public static class PermissionRoutePolicy
                 : ["Notifications_View"];
         }
 
-        if (path is "companies" or "provision-customer" or "subscription-catalog-diagnostics" ||
+        if (path is "companies" or "provision-customer" or "subscription-catalog-diagnostics" or "subscription-catalog" ||
             path.StartsWith("companies/", StringComparison.Ordinal))
         {
             return ["__CompanyManagement"];
