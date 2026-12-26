@@ -248,45 +248,52 @@ public sealed class SubscriptionCatalogController : ControllerBase
         if (!planExists)
             return BadRequest("The selected subscription plan does not exist.");
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.Serializable, cancellationToken);
+        var executionStrategy = _db.Database.CreateExecutionStrategy();
 
-        var samePrices = await _db.SubscriptionPlanPrices
-            .IgnoreQueryFilters()
-            .Where(x =>
-                x.SubscriptionPlanId == request.SubscriptionPlanId &&
-                x.BillingCycle == request.BillingCycle &&
-                x.PaymentMethod == request.PaymentMethod)
-            .ToListAsync(cancellationToken);
-
-        if (samePrices.Any(x => x.EffectiveFromUtc >= request.EffectiveFromUtc))
-            return Conflict("A price already exists at or after this effective date. Choose a later date.");
-
-        foreach (var previous in samePrices.Where(x =>
-                     !x.IsDeleted && x.IsActive &&
-                     (!x.EffectiveToUtc.HasValue ||
-                      x.EffectiveToUtc.Value > request.EffectiveFromUtc)))
+        return await executionStrategy.ExecuteAsync<IActionResult>(async () =>
         {
-            previous.EffectiveToUtc = request.EffectiveFromUtc;
-            previous.IsActive = false;
-        }
+            _db.ChangeTracker.Clear();
 
-        var price = new SubscriptionPlanPrice
-        {
-            SubscriptionPlanId = request.SubscriptionPlanId,
-            BillingCycle = request.BillingCycle,
-            PaymentMethod = request.PaymentMethod,
-            Amount = request.Amount,
-            CurrencyCode = currencyCode!,
-            IsActive = true,
-            EffectiveFromUtc = request.EffectiveFromUtc
-        };
+            await using var transaction = await _db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable, cancellationToken);
 
-        _db.SubscriptionPlanPrices.Add(price);
-        await _db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+            var samePrices = await _db.SubscriptionPlanPrices
+                .IgnoreQueryFilters()
+                .Where(x =>
+                    x.SubscriptionPlanId == request.SubscriptionPlanId &&
+                    x.BillingCycle == request.BillingCycle &&
+                    x.PaymentMethod == request.PaymentMethod)
+                .ToListAsync(cancellationToken);
 
-        return CreatedAtAction(nameof(GetCatalog), new { }, new { price.Id });
+            if (samePrices.Any(x => x.EffectiveFromUtc >= request.EffectiveFromUtc))
+                return Conflict("A price already exists at or after this effective date. Choose a later date.");
+
+            foreach (var previous in samePrices.Where(x =>
+                         !x.IsDeleted && x.IsActive &&
+                         (!x.EffectiveToUtc.HasValue ||
+                          x.EffectiveToUtc.Value > request.EffectiveFromUtc)))
+            {
+                previous.EffectiveToUtc = request.EffectiveFromUtc;
+                previous.IsActive = false;
+            }
+
+            var price = new SubscriptionPlanPrice
+            {
+                SubscriptionPlanId = request.SubscriptionPlanId,
+                BillingCycle = request.BillingCycle,
+                PaymentMethod = request.PaymentMethod,
+                Amount = request.Amount,
+                CurrencyCode = currencyCode!,
+                IsActive = true,
+                EffectiveFromUtc = request.EffectiveFromUtc
+            };
+
+            _db.SubscriptionPlanPrices.Add(price);
+            await _db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return CreatedAtAction(nameof(GetCatalog), new { }, new { price.Id });
+        });
     }
 
 
