@@ -1,0 +1,169 @@
+@page "/available-plans"
+@using CSM.Web.Services
+@inject CustomerAvailablePlansService PlansService
+@inject NavigationManager Navigation
+
+<PageTitle>Available Plans</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3>Available Subscription Plans</h3>
+            <p class="text-muted mb-0">
+                Compare available features and configured subscription prices.
+            </p>
+        </div>
+        <button class="btn btn-outline-primary"
+                @onclick="LoadAsync"
+                disabled="@_loading">
+            Refresh
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status"></div>
+            <p class="text-muted mt-2">Loading available plans...</p>
+        </div>
+    }
+    else if (!string.IsNullOrWhiteSpace(_error))
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    else if (_response is not null && _response.Plans.Count == 0)
+    {
+        <div class="alert alert-info" role="status">
+            No subscription plans are currently available.
+        </div>
+    }
+    else if (_response is not null)
+    {
+        <div class="row g-3">
+            @foreach (var plan in _response.Plans.OrderBy(x => x.SortOrder))
+            {
+                <div class="col-12 col-xl-4" @key="plan.Id">
+                    <section class="card h-100">
+                        <div class="card-header">
+                            <h4 class="mb-1">@plan.Name</h4>
+                            <span class="text-muted small">@plan.Code</span>
+                        </div>
+                        <div class="card-body">
+                            @if (!string.IsNullOrWhiteSpace(plan.Description))
+                            {
+                                <p>@plan.Description</p>
+                            }
+
+                            <h5 class="mt-3">Configured prices</h5>
+                            @if (plan.Prices.Count == 0)
+                            {
+                                <p class="text-muted">No prices configured.</p>
+                            }
+                            else
+                            {
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle">
+                                        <thead>
+                                            <tr>
+                                                <th>Billing</th>
+                                                <th>Payment method</th>
+                                                <th class="text-end">Price</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach (var price in plan.Prices.OrderBy(x => x.BillingCycle).ThenBy(x => x.PaymentMethod))
+                                            {
+                                                <tr>
+                                                    <td>@price.BillingCycle</td>
+                                                    <td>@PaymentMethodLabel(price.PaymentMethod)</td>
+                                                    <td class="text-end text-nowrap">
+                                                        @price.Amount.ToString("N2") @price.CurrencyCode
+                                                    </td>
+                                                </tr>
+                                            }
+                                        </tbody>
+                                    </table>
+                                </div>
+                            }
+
+                            <h5 class="mt-4">Included features</h5>
+                            @if (plan.Features.Count == 0)
+                            {
+                                <p class="text-muted">No features are currently listed.</p>
+                            }
+                            else
+                            {
+                                @foreach (var category in plan.Features
+                                    .GroupBy(x => x.Category)
+                                    .OrderBy(x => x.Key))
+                                {
+                                    <h6 class="mt-3">@category.Key</h6>
+                                    <ul class="list-group list-group-flush">
+                                        @foreach (var feature in category.OrderBy(x => x.Name))
+                                        {
+                                            <li class="list-group-item px-0">
+                                                <strong>@feature.Name</strong>
+                                                @if (!string.IsNullOrWhiteSpace(feature.Description))
+                                                {
+                                                    <div class="text-muted small">@feature.Description</div>
+                                                }
+                                            </li>
+                                        }
+                                    </ul>
+                                }
+                            }
+                        </div>
+                    </section>
+                </div>
+            }
+        </div>
+
+        <p class="text-muted small mt-4">
+            Prices are displayed in their configured currencies. ETB and USD prices are separate;
+            no currency conversion is applied. This page is read-only and does not accept payments
+            or change subscriptions.
+        </p>
+    }
+</div>
+
+@code {
+    private CustomerAvailablePlansResponse? _response;
+    private bool _loading = true;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _response = await PlansService.GetAvailablePlansAsync();
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (Exception)
+        {
+            _error = "Available plans are temporarily unavailable. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private static string PaymentMethodLabel(string method) =>
+        method.Equals("ManualEtb", StringComparison.OrdinalIgnoreCase)
+            ? "Manual ETB payment"
+            : method.Equals("OnlineUsd", StringComparison.OrdinalIgnoreCase)
+                ? "Online USD payment"
+                : method;
+}
