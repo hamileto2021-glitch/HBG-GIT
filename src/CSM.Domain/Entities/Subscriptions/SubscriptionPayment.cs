@@ -10,15 +10,22 @@ public sealed class SubscriptionPayment : BaseEntity
 
     public Guid? SubscriptionBillingPeriodId { get; set; }
 
+    public Guid SubscriptionPlanId { get; set; }
+    public SubscriptionBillingCycle BillingCycle { get; set; }
+    public string PlanCodeSnapshot { get; set; } = string.Empty;
+    public string PlanNameSnapshot { get; set; } = string.Empty;
+
     public SubscriptionPaymentMethod PaymentMethod { get; set; }
     public SubscriptionPaymentStatus Status { get; set; }
 
     public decimal Amount { get; set; }
+    public DateOnly PaymentDate { get; set; }
     public string CurrencyCode { get; set; } = string.Empty;
 
     public string? ProviderCode { get; set; }
     public string? ProviderTransactionId { get; set; }
     public string? IdempotencyKey { get; set; }
+    public string? ProofSha256 { get; set; }
     public string? PaymentReference { get; set; }
     public string? ProofDocumentUrl { get; set; }
 

@@ -42,7 +42,7 @@ public sealed class SubscriptionsControllerTests
         if (companyClaim is not null)
             claims.Add(new Claim("company_id", companyClaim));
 
-        var controller = new SubscriptionsController(db, evaluator)
+        var controller = new SubscriptionsController(db, evaluator, new FakePaymentService())
         {
             ControllerContext = new ControllerContext
             {
@@ -246,6 +246,28 @@ public sealed class SubscriptionsControllerTests
         Assert.Equal(3500m, Property(subscription, "priceAmount"));
         Assert.Equal(1, evaluator.CallCount);
         Assert.Equal(CompanyA, evaluator.LastCompanyId);
+    }
+
+    private sealed class FakePaymentService : ISubscriptionPaymentService
+    {
+        public Task<SubscriptionPaymentSubmissionResult> SubmitManualEtbAsync(
+            Guid companyId,
+            Guid userId,
+            Guid planId,
+            string idempotencyKey,
+            SubscriptionBillingCycle billingCycle,
+            DateOnly paymentDate,
+            string paymentReference,
+            Stream proofContent,
+            string proofContentType,
+            string proofFileName,
+            long proofLength,
+            string? ipAddress = null,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotImplementedException(
+                "Payment submission is not exercised by these controller tests.");
+        }
     }
 
     private sealed class FakeEvaluator : ISubscriptionAccessEvaluator

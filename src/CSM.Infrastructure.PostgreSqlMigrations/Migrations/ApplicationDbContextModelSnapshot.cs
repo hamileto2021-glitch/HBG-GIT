@@ -6868,6 +6868,11 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasPrecision(19, 4)
                         .HasColumnType("numeric(19,4)");
 
+                    b.Property<string>("BillingCycle")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<Guid>("CompanySubscriptionId")
                         .HasColumnType("uuid");
 
@@ -6884,6 +6889,9 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("PaymentMethod")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -6893,12 +6901,26 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("PlanCodeSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<string>("PlanNameSnapshot")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
                     b.Property<DateTime?>("ProcessedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("ProofDocumentUrl")
                         .HasMaxLength(1000)
                         .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("ProofSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("ProviderCode")
                         .HasMaxLength(60)
@@ -6929,6 +6951,9 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid?>("SubscriptionBillingPeriodId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("SubscriptionPlanId")
+                        .HasColumnType("uuid");
+
                     b.HasKey("Id");
 
                     b.HasIndex("IdempotencyKey")
@@ -6936,6 +6961,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("SubscriptionBillingPeriodId");
+
+                    b.HasIndex("SubscriptionPlanId");
 
                     b.HasIndex("CompanySubscriptionId", "Status");
 
@@ -8615,6 +8642,12 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .WithMany()
                         .HasForeignKey("SubscriptionBillingPeriodId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("CSM.Domain.Entities.Subscriptions.SubscriptionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
 
                     b.Navigation("CompanySubscription");
                 });

@@ -118,10 +118,15 @@ public sealed class SubscriptionPaymentConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.PaymentMethod).HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(30);
         b.Property(x => x.Amount).HasPrecision(19, 4);
+        b.Property(x => x.PaymentDate).HasColumnType("date");
+        b.Property(x => x.BillingCycle).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.PlanCodeSnapshot).HasMaxLength(40).IsRequired();
+        b.Property(x => x.PlanNameSnapshot).HasMaxLength(120).IsRequired();
         b.Property(x => x.CurrencyCode).HasMaxLength(3).IsRequired();
         b.Property(x => x.ProviderCode).HasMaxLength(60);
         b.Property(x => x.ProviderTransactionId).HasMaxLength(200);
         b.Property(x => x.IdempotencyKey).HasMaxLength(200);
+        b.Property(x => x.ProofSha256).HasMaxLength(64);
         b.Property(x => x.PaymentReference).HasMaxLength(200);
         b.Property(x => x.ProofDocumentUrl).HasMaxLength(1000);
         b.Property(x => x.RejectionReason).HasMaxLength(1000);
@@ -134,6 +139,8 @@ public sealed class SubscriptionPaymentConfiguration : IEntityTypeConfiguration<
             .HasFilter("\"IdempotencyKey\" IS NOT NULL");
         b.HasOne(x => x.CompanySubscription).WithMany()
             .HasForeignKey(x => x.CompanySubscriptionId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<SubscriptionPlan>().WithMany()
+            .HasForeignKey(x => x.SubscriptionPlanId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<SubscriptionBillingPeriod>().WithMany()
             .HasForeignKey(x => x.SubscriptionBillingPeriodId).OnDelete(DeleteBehavior.Restrict);
     }

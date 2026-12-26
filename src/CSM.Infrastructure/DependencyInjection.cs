@@ -1,3 +1,7 @@
+using CSM.Infrastructure.Storage;
+using CSM.Application.Common.Storage;
+using Amazon.S3;
+using Amazon.Runtime;
 using CSM.Application.Projects.WorkTaskResourceAssignments;
 using CSM.Application.Inventory.StockAdjustments;
 using CSM.Application.Procurement.RebarSpecs;
@@ -227,6 +231,40 @@ public static class DependencyInjection
     {
         AddApplicationDbContext(services, configuration);
 
+        services.AddSingleton<IAmazonS3>(_ =>
+        {
+            var serviceUrl = configuration["R2:ServiceUrl"];
+            var accessKeyId = configuration["R2:AccessKeyId"];
+            var secretAccessKey = configuration["R2:SecretAccessKey"];
+            var region = configuration["R2:Region"] ?? "auto";
+
+            if (!Uri.TryCreate(serviceUrl, UriKind.Absolute, out var endpoint) ||
+                endpoint.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new InvalidOperationException(
+                    "R2:ServiceUrl must be a valid HTTPS endpoint.");
+            }
+
+            if (string.IsNullOrWhiteSpace(accessKeyId) ||
+                string.IsNullOrWhiteSpace(secretAccessKey))
+            {
+                throw new InvalidOperationException(
+                    "R2 access key credentials are not configured.");
+            }
+
+            return new AmazonS3Client(
+                new BasicAWSCredentials(accessKeyId, secretAccessKey),
+                new AmazonS3Config
+                {
+                    ServiceURL = serviceUrl.TrimEnd('/'),
+                    ForcePathStyle = true,
+                    AuthenticationRegion = region
+                });
+        });
+
+        services.AddScoped<IPrivateObjectStorage, CloudflareR2ObjectStorage>();
+
+
         services.Configure<JwtSettings>(
             configuration.GetSection(JwtSettings.SectionName));
 
@@ -277,6 +315,8 @@ public static class DependencyInjection
         services.AddScoped<ICompanyService, CompanyService>();
         services.AddScoped<ICustomerOnboardingService, CustomerOnboardingService>();
         services.AddScoped<ISubscriptionAccessEvaluator, SubscriptionAccessEvaluator>();
+        services.AddScoped<ISubscriptionPaymentService, SubscriptionPaymentService>();
+        services.AddScoped<ISubscriptionPaymentReviewService, SubscriptionPaymentReviewService>();
         services.AddScoped<ISiteService, SiteService>();
         services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<
