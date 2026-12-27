@@ -17,6 +17,7 @@ public sealed class SubscriptionPaymentServiceTests
     {
         public int UploadCount { get; private set; }
         public int DeleteCount { get; private set; }
+        public Exception? UploadException { get; set; }
         public Dictionary<string, byte[]> Objects { get; } = new();
 
         public async Task UploadAsync(
@@ -25,6 +26,9 @@ public sealed class SubscriptionPaymentServiceTests
             string contentType,
             CancellationToken cancellationToken = default)
         {
+            if (UploadException is not null)
+                throw UploadException;
+
             using var buffer = new MemoryStream();
             await content.CopyToAsync(buffer, cancellationToken);
             Objects[objectKey] = buffer.ToArray();
@@ -389,5 +393,51 @@ public sealed class SubscriptionPaymentServiceTests
         Assert.Contains("not active", exception.Message);
         Assert.Empty(await db.SubscriptionPayments.ToListAsync());
         Assert.Equal(0, fixture.Storage.UploadCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbAsync_InvalidPdfSignature_RejectsBeforeUpload()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        using var proof = new MemoryStream("not a PDF file"u8.ToArray());
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => fixture.Service.SubmitManualEtbAsync(
+                fixture.CompanyId, fixture.UserId, fixture.PlanId,
+                Guid.NewGuid().ToString(),
+                SubscriptionBillingCycle.Monthly,
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                "BANK-REF-009", proof, "application/pdf",
+                "receipt.pdf", proof.Length));
+
+        Assert.Contains("content is invalid", exception.Message);
+        Assert.Empty(await db.SubscriptionPayments.ToListAsync());
+        Assert.Equal(0, fixture.Storage.UploadCount);
+        Assert.Equal(0, fixture.Storage.DeleteCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbAsync_WhenStorageUploadFails_CleansUpAndCreatesNoPayment()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        using var proof = CreatePdf();
+        fixture.Storage.UploadException = new IOException("Simulated storage failure.");
+
+        var exception = await Assert.ThrowsAsync<IOException>(
+            () => fixture.Service.SubmitManualEtbAsync(
+                fixture.CompanyId, fixture.UserId, fixture.PlanId,
+                Guid.NewGuid().ToString(),
+                SubscriptionBillingCycle.Monthly,
+                DateOnly.FromDateTime(DateTime.UtcNow),
+                "BANK-REF-010", proof, "application/pdf",
+                "receipt.pdf", proof.Length));
+
+        Assert.Contains("Simulated storage failure", exception.Message);
+        Assert.Empty(await db.SubscriptionPayments.ToListAsync());
+        Assert.Equal(0, fixture.Storage.UploadCount);
+        Assert.Equal(1, fixture.Storage.DeleteCount);
+        Assert.Empty(fixture.Storage.Objects);
     }
 }
