@@ -145,18 +145,6 @@ else
                         "SuperAdmin",
                         StringComparer.OrdinalIgnoreCase);
                 }
-                else if (string.Equals(
-                             normalizedPath,
-                             "create-hbg-company",
-                             StringComparison.OrdinalIgnoreCase))
-                {
-                    var scope = await AuthService.GetCurrentUserScopeAsync();
-
-                    _isAllowed = scope.Roles.Any(role =>
-                        role.Equals("SuperAdmin", StringComparison.OrdinalIgnoreCase) ||
-                        role.Equals("Administrator", StringComparison.OrdinalIgnoreCase) ||
-                        role.Equals("CompanyAdmin", StringComparison.OrdinalIgnoreCase));
-                }
                 else if (required.Count == 0)
                 {
                     _isAllowed = true;
