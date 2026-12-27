@@ -56,7 +56,7 @@
                 }
                 else
                 {
-                    <EditForm OnSubmit="SubmitAsync">
+                    <form @onsubmit="SubmitAsync" @onsubmit:preventDefault="true">
                         <div class="row g-3">
                             <div class="col-12 col-md-6">
                                 <label class="form-label" for="payment-plan">Plan</label>
@@ -146,7 +146,7 @@
                                 </button>
                             </div>
                         </div>
-                    </EditForm>
+                    </form>
                     <p class="text-muted small mt-3 mb-0">
                         Submission does not activate a subscription. Access changes only
                         after an authorized administrator approves the payment.
