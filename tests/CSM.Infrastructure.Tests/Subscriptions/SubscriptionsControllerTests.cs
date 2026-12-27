@@ -32,17 +32,29 @@ public sealed class SubscriptionsControllerTests
         return db;
     }
 
+    private static readonly Guid UserA =
+        Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
+
     private static SubscriptionsController CreateController(
         ApplicationDbContext db,
         string? companyClaim,
-        FakeEvaluator evaluator)
+        FakeEvaluator evaluator,
+        FakePaymentService? paymentService = null,
+        string? userIdClaim = null)
     {
         var claims = new List<Claim>();
 
         if (companyClaim is not null)
             claims.Add(new Claim("company_id", companyClaim));
 
-        var controller = new SubscriptionsController(db, evaluator, new FakePaymentService())
+        claims.Add(new Claim(
+            ClaimTypes.NameIdentifier,
+            userIdClaim ?? UserA.ToString()));
+
+        var controller = new SubscriptionsController(
+            db,
+            evaluator,
+            paymentService ?? new FakePaymentService())
         {
             ControllerContext = new ControllerContext
             {
@@ -419,8 +431,250 @@ public sealed class SubscriptionsControllerTests
                 "B-PRIVATE"));
     }
 
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenCompanyClaimIsMissing_ReturnsForbid()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, null, new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Theory]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task SubmitManualEtbPayment_WhenCompanyClaimIsInvalid_ReturnsForbid(
+        string companyClaim)
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, companyClaim, new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Theory]
+    [InlineData("Weekly")]
+    [InlineData("0")]
+    public async Task SubmitManualEtbPayment_WhenBillingCycleIsInvalid_ReturnsBadRequest(
+        string billingCycle)
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", billingCycle, "2026-12-27",
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Theory]
+    [InlineData("27-12-2026")]
+    [InlineData("2026/12/27")]
+    [InlineData("invalid")]
+    public async Task SubmitManualEtbPayment_WhenPaymentDateIsInvalid_ReturnsBadRequest(
+        string paymentDate)
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", paymentDate,
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenProofFileIsMissing_ReturnsBadRequest()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", null, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenProofFileIsEmpty_ReturnsBadRequest()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var emptyFile = new FormFile(
+            new MemoryStream(), 0, 0, "proofFile", "proof.pdf");
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", emptyFile, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenProofExceeds10Mb_ReturnsBadRequest()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService();
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var oversizedFile = new FormFile(
+            new MemoryStream(),
+            0,
+            10 * 1024 * 1024 + 1,
+            "proofFile",
+            "proof.pdf");
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", oversizedFile, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(0, paymentService.CallCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenValid_DelegatesAuthenticatedSubmission()
+    {
+        await using var db = await CreateDbAsync();
+
+        var planId = Guid.NewGuid();
+        var proof = CreateProofFile();
+        var paymentService = new FakePaymentService
+        {
+            Result = new SubscriptionPaymentSubmissionResult(
+                Guid.NewGuid(), "Pending", 3500m, "ETB",
+                "Starter", "Monthly")
+        };
+
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            planId,
+            "idempotency-key-123",
+            "Monthly",
+            "2026-12-27",
+            "BANK-REF-123",
+            proof,
+            CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(1, paymentService.CallCount);
+        Assert.Equal(CompanyA, paymentService.LastCompanyId);
+        Assert.Equal(UserA, paymentService.LastUserId);
+        Assert.Equal(planId, paymentService.LastPlanId);
+        Assert.Equal("idempotency-key-123", paymentService.LastIdempotencyKey);
+        Assert.Equal(SubscriptionBillingCycle.Monthly, paymentService.LastBillingCycle);
+        Assert.Equal(new DateOnly(2026, 12, 27), paymentService.LastPaymentDate);
+        Assert.Equal("BANK-REF-123", paymentService.LastPaymentReference);
+        Assert.Equal("application/pdf", paymentService.LastContentType);
+        Assert.Equal("proof.pdf", paymentService.LastFileName);
+        Assert.Equal(proof.Length, paymentService.LastProofLength);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenServiceThrowsArgumentException_ReturnsBadRequest()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService
+        {
+            ExceptionToThrow = new ArgumentException("Invalid payment details.")
+        };
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal(1, paymentService.CallCount);
+    }
+
+    [Fact]
+    public async Task SubmitManualEtbPayment_WhenServiceThrowsInvalidOperationException_ReturnsConflict()
+    {
+        await using var db = await CreateDbAsync();
+        var paymentService = new FakePaymentService
+        {
+            ExceptionToThrow = new InvalidOperationException("Payment already exists.")
+        };
+        var controller = CreateController(
+            db, CompanyA.ToString(), new FakeEvaluator(), paymentService);
+
+        var result = await controller.SubmitManualEtbPayment(
+            Guid.NewGuid(), "key", "Monthly", "2026-12-27",
+            "REF-1", CreateProofFile(), CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(1, paymentService.CallCount);
+    }
+
+    private static IFormFile CreateProofFile()
+    {
+        var content = new byte[] { 1, 2, 3, 4 };
+        var file = new FormFile(
+            new MemoryStream(content),
+            0,
+            content.Length,
+            "proofFile",
+            "proof.pdf")
+        {
+            Headers = new HeaderDictionary(),
+            ContentType = "application/pdf"
+        };
+
+        return file;
+    }
+
     private sealed class FakePaymentService : ISubscriptionPaymentService
     {
+        public int CallCount { get; private set; }
+        public Guid? LastCompanyId { get; private set; }
+        public Guid? LastUserId { get; private set; }
+        public Guid? LastPlanId { get; private set; }
+        public string? LastIdempotencyKey { get; private set; }
+        public SubscriptionBillingCycle? LastBillingCycle { get; private set; }
+        public DateOnly? LastPaymentDate { get; private set; }
+        public string? LastPaymentReference { get; private set; }
+        public string? LastContentType { get; private set; }
+        public string? LastFileName { get; private set; }
+        public long LastProofLength { get; private set; }
+        public SubscriptionPaymentSubmissionResult Result { get; set; } =
+            new(Guid.NewGuid(), "Pending", 3500m, "ETB", "Starter", "Monthly");
+        public Exception? ExceptionToThrow { get; set; }
+
         public Task<SubscriptionPaymentSubmissionResult> SubmitManualEtbAsync(
             Guid companyId,
             Guid userId,
@@ -436,8 +690,22 @@ public sealed class SubscriptionsControllerTests
             string? ipAddress = null,
             CancellationToken cancellationToken = default)
         {
-            throw new NotImplementedException(
-                "Payment submission is not exercised by these controller tests.");
+            CallCount++;
+            LastCompanyId = companyId;
+            LastUserId = userId;
+            LastPlanId = planId;
+            LastIdempotencyKey = idempotencyKey;
+            LastBillingCycle = billingCycle;
+            LastPaymentDate = paymentDate;
+            LastPaymentReference = paymentReference;
+            LastContentType = proofContentType;
+            LastFileName = proofFileName;
+            LastProofLength = proofLength;
+
+            if (ExceptionToThrow is not null)
+                throw ExceptionToThrow;
+
+            return Task.FromResult(Result);
         }
     }
 
