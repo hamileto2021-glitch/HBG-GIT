@@ -6782,6 +6782,91 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.ToTable("SubscriptionFeatures", (string)null);
                 });
 
+            modelBuilder.Entity("CSM.Domain.Entities.Subscriptions.SubscriptionGatewayEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("numeric(19,4)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CurrencyCode")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)");
+
+                    b.Property<DateTime?>("EventOccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FailureReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("MerchantReference")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PayloadSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTime?>("ProcessedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("ProcessingAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ProcessingStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ProviderCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("ProviderEventId")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ProviderStatus")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("ReceivedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("SubscriptionPaymentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ProcessingStatus", "ReceivedAtUtc");
+
+                    b.HasIndex("ProviderCode", "ProviderEventId")
+                        .IsUnique();
+
+                    b.HasIndex("SubscriptionPaymentId", "ReceivedAtUtc");
+
+                    b.ToTable("SubscriptionGatewayEvents", (string)null);
+                });
+
             modelBuilder.Entity("CSM.Domain.Entities.Subscriptions.SubscriptionInvoice", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6873,6 +6958,13 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateTime?>("CheckoutExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CheckoutUrl")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
                     b.Property<Guid>("CompanySubscriptionId")
                         .HasColumnType("uuid");
 
@@ -6921,6 +7013,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<string>("ProofSha256")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ProviderCheckoutId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("ProviderCode")
                         .HasMaxLength(60)
@@ -7158,6 +7254,9 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("character varying(3)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasColumnType("text");
 
                     b.Property<DateTime>("ProcessedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -8612,6 +8711,21 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .WithMany()
                         .HasForeignKey("CompanySubscriptionId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("CSM.Domain.Entities.Subscriptions.SubscriptionGatewayEvent", b =>
+                {
+                    b.HasOne("CSM.Domain.Entities.Organization.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CSM.Domain.Entities.Subscriptions.SubscriptionPayment", null)
+                        .WithMany()
+                        .HasForeignKey("SubscriptionPaymentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("CSM.Domain.Entities.Subscriptions.SubscriptionInvoice", b =>

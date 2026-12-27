@@ -1,3 +1,4 @@
+using CSM.Application.Subscriptions.Gateways;
 using System.Reflection;
 using System.Security.Claims;
 using CSM.Api.Controllers;
@@ -32,6 +33,15 @@ public sealed class SubscriptionsControllerTests
         return db;
     }
 
+    private static ApplicationDbContext CreateUnusedDb()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .Options;
+
+        return new ApplicationDbContext(options);
+    }
+
     private static readonly Guid UserA =
         Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc");
 
@@ -40,7 +50,8 @@ public sealed class SubscriptionsControllerTests
         string? companyClaim,
         FakeEvaluator evaluator,
         FakePaymentService? paymentService = null,
-        string? userIdClaim = null)
+        string? userIdClaim = null,
+        FakeCheckoutService? checkoutService = null)
     {
         var claims = new List<Claim>();
 
@@ -54,7 +65,8 @@ public sealed class SubscriptionsControllerTests
         var controller = new SubscriptionsController(
             db,
             evaluator,
-            paymentService ?? new FakePaymentService())
+            paymentService ?? new FakePaymentService(),
+            checkoutService ?? new FakeCheckoutService())
         {
             ControllerContext = new ControllerContext
             {
@@ -641,6 +653,126 @@ public sealed class SubscriptionsControllerTests
         Assert.Equal(1, paymentService.CallCount);
     }
 
+    [Fact]
+    public void GetOnlineUsdProviders_WhenCompanyClaimIsMissing_ReturnsForbid()
+    {
+        var controller = CreateController(
+            CreateUnusedDb(), null, new FakeEvaluator());
+
+        var result = controller.GetOnlineUsdProviders();
+
+        Assert.IsType<ForbidResult>(result);
+    }
+
+    [Fact]
+    public void GetOnlineUsdProviders_WhenAuthenticated_ReturnsConfiguredProviders()
+    {
+        var controller = CreateController(
+            CreateUnusedDb(), CompanyA.ToString(), new FakeEvaluator());
+
+        var result = controller.GetOnlineUsdProviders();
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Empty(Assert.IsAssignableFrom<
+            IReadOnlyList<SubscriptionPaymentGatewayDescriptor>>(ok.Value));
+    }
+
+    [Fact]
+    public async Task CreateOnlineUsdCheckout_WhenCompanyClaimIsMissing_ReturnsForbid()
+    {
+        var controller = CreateController(
+            CreateUnusedDb(), null, new FakeEvaluator());
+
+        var result = await controller.CreateOnlineUsdCheckout(
+            new CreateOnlineUsdCheckoutRequest(
+                Guid.NewGuid(), "Monthly", "provider-x"),
+            Guid.NewGuid().ToString(),
+            CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(result);
+    }
+
+    [Theory]
+    [InlineData("invalid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task CreateOnlineUsdCheckout_WhenIdempotencyKeyIsInvalid_ReturnsBadRequest(
+        string key)
+    {
+        var controller = CreateController(
+            CreateUnusedDb(), CompanyA.ToString(), new FakeEvaluator());
+
+        var result = await controller.CreateOnlineUsdCheckout(
+            new CreateOnlineUsdCheckoutRequest(
+                Guid.NewGuid(), "Monthly", "provider-x"),
+            key,
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task CreateOnlineUsdCheckout_WhenValid_DelegatesAuthenticatedRequest()
+    {
+        var planId = Guid.NewGuid();
+        var key = Guid.NewGuid().ToString();
+        var checkout = new FakeCheckoutService
+        {
+            Result = new SubscriptionCheckoutResult(
+                Guid.NewGuid(),
+                "Pending",
+                12.50m,
+                "USD",
+                "STARTER",
+                "Starter",
+                "Monthly",
+                "provider-x",
+                new Uri("https://payments.example/checkout/123"),
+                DateTime.UtcNow.AddMinutes(20))
+        };
+
+        var controller = CreateController(
+            CreateUnusedDb(), CompanyA.ToString(), new FakeEvaluator(),
+            checkoutService: checkout);
+
+        var result = await controller.CreateOnlineUsdCheckout(
+            new CreateOnlineUsdCheckoutRequest(
+                planId, "Monthly", "provider-x"),
+            key,
+            CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        Assert.Equal(1, checkout.CallCount);
+        Assert.Equal(CompanyA, checkout.LastCompanyId);
+        Assert.Equal(UserA, checkout.LastUserId);
+        Assert.Equal(planId, checkout.LastPlanId);
+        Assert.Equal(SubscriptionBillingCycle.Monthly, checkout.LastBillingCycle);
+        Assert.Equal("provider-x", checkout.LastProviderCode);
+        Assert.Equal(key, checkout.LastIdempotencyKey);
+    }
+
+    [Fact]
+    public async Task CreateOnlineUsdCheckout_WhenServiceRejectsRequest_ReturnsConflict()
+    {
+        var checkout = new FakeCheckoutService
+        {
+            ExceptionToThrow = new InvalidOperationException(
+                "No active USD online price is configured.")
+        };
+
+        var controller = CreateController(
+            CreateUnusedDb(), CompanyA.ToString(), new FakeEvaluator(),
+            checkoutService: checkout);
+
+        var result = await controller.CreateOnlineUsdCheckout(
+            new CreateOnlineUsdCheckoutRequest(
+                Guid.NewGuid(), "Monthly", "provider-x"),
+            Guid.NewGuid().ToString(),
+            CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
+        Assert.Equal(1, checkout.CallCount);
+    }
+
     private static IFormFile CreateProofFile()
     {
         var content = new byte[] { 1, 2, 3, 4 };
@@ -656,6 +788,59 @@ public sealed class SubscriptionsControllerTests
         };
 
         return file;
+    }
+
+    private sealed class FakeCheckoutService : ISubscriptionCheckoutService
+    {
+        public int CallCount { get; private set; }
+        public Guid? LastCompanyId { get; private set; }
+        public Guid? LastUserId { get; private set; }
+        public Guid? LastPlanId { get; private set; }
+        public SubscriptionBillingCycle? LastBillingCycle { get; private set; }
+        public string? LastProviderCode { get; private set; }
+        public string? LastIdempotencyKey { get; private set; }
+        public Exception? ExceptionToThrow { get; set; }
+
+        public SubscriptionCheckoutResult Result { get; set; } =
+            new(
+                Guid.NewGuid(),
+                "Pending",
+                12.50m,
+                "USD",
+                "STARTER",
+                "Starter",
+                "Monthly",
+                "provider-x",
+                new Uri("https://payments.example/checkout/default"),
+                null);
+
+        public IReadOnlyList<SubscriptionPaymentGatewayDescriptor>
+            GetAvailableProviders() =>
+                Array.Empty<SubscriptionPaymentGatewayDescriptor>();
+
+        public Task<SubscriptionCheckoutResult> CreateOnlineUsdCheckoutAsync(
+            Guid companyId,
+            Guid userId,
+            Guid planId,
+            SubscriptionBillingCycle billingCycle,
+            string providerCode,
+            string idempotencyKey,
+            string? ipAddress = null,
+            CancellationToken cancellationToken = default)
+        {
+            CallCount++;
+            LastCompanyId = companyId;
+            LastUserId = userId;
+            LastPlanId = planId;
+            LastBillingCycle = billingCycle;
+            LastProviderCode = providerCode;
+            LastIdempotencyKey = idempotencyKey;
+
+            if (ExceptionToThrow is not null)
+                throw ExceptionToThrow;
+
+            return Task.FromResult(Result);
+        }
     }
 
     private sealed class FakePaymentService : ISubscriptionPaymentService

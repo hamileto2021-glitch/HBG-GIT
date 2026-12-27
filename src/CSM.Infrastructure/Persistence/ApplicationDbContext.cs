@@ -42,6 +42,7 @@ public class ApplicationDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<CompanySubscription> CompanySubscriptions => Set<CompanySubscription>();
     public DbSet<SubscriptionBillingPeriod> SubscriptionBillingPeriods => Set<SubscriptionBillingPeriod>();
     public DbSet<SubscriptionPayment> SubscriptionPayments => Set<SubscriptionPayment>();
+    public DbSet<SubscriptionGatewayEvent> SubscriptionGatewayEvents => Set<SubscriptionGatewayEvent>();
     public DbSet<SubscriptionInvoice> SubscriptionInvoices => Set<SubscriptionInvoice>();
     public DbSet<SubscriptionRefund> SubscriptionRefunds => Set<SubscriptionRefund>();
     public DbSet<SubscriptionTaxRule> SubscriptionTaxRules => Set<SubscriptionTaxRule>();

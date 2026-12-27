@@ -1,4 +1,5 @@
 using CSM.Application.Subscriptions;
+using CSM.Application.Subscriptions.Gateways;
 using CSM.Domain.Enums;
 using System.Globalization;
 using CSM.Infrastructure.Persistence;
@@ -16,15 +17,18 @@ public sealed class SubscriptionsController : CurrentUserControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ISubscriptionAccessEvaluator _accessEvaluator;
     private readonly ISubscriptionPaymentService _paymentService;
+    private readonly ISubscriptionCheckoutService _checkoutService;
 
     public SubscriptionsController(
         ApplicationDbContext db,
         ISubscriptionAccessEvaluator accessEvaluator,
-        ISubscriptionPaymentService paymentService)
+        ISubscriptionPaymentService paymentService,
+        ISubscriptionCheckoutService checkoutService)
     {
         _db = db;
         _accessEvaluator = accessEvaluator;
         _paymentService = paymentService;
+        _checkoutService = checkoutService;
     }
 
     [HttpGet("me")]
@@ -145,6 +149,86 @@ public sealed class SubscriptionsController : CurrentUserControllerBase
         return Ok(payments);
     }
 
+    [HttpGet("payments/online-usd/providers")]
+    public IActionResult GetOnlineUsdProviders()
+    {
+        var companyIdValue = User.FindFirst("company_id")?.Value;
+
+        if (!Guid.TryParse(companyIdValue, out var companyId) ||
+            companyId == Guid.Empty)
+        {
+            return Forbid();
+        }
+
+        return Ok(_checkoutService.GetAvailableProviders());
+    }
+
+    [HttpPost("payments/online-usd/checkout")]
+    public async Task<IActionResult> CreateOnlineUsdCheckout(
+        [FromBody] CreateOnlineUsdCheckoutRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+        CancellationToken cancellationToken)
+    {
+        var companyIdValue = User.FindFirst("company_id")?.Value;
+
+        if (!Guid.TryParse(companyIdValue, out var companyId) ||
+            companyId == Guid.Empty)
+        {
+            return Forbid();
+        }
+
+        if (request is null || request.PlanId == Guid.Empty)
+            return BadRequest(new { message = "Select a valid subscription plan." });
+
+        if (!Enum.TryParse<SubscriptionBillingCycle>(
+                request.BillingCycle,
+                true,
+                out var billingCycle) ||
+            !Enum.IsDefined(billingCycle))
+        {
+            return BadRequest(new { message = "Select a valid billing cycle." });
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ProviderCode) ||
+            request.ProviderCode.Trim().Length > 60)
+        {
+            return BadRequest(new { message = "Select a valid payment provider." });
+        }
+
+        if (!Guid.TryParse(idempotencyKey, out var requestKey) ||
+            requestKey == Guid.Empty)
+        {
+            return BadRequest(new { message = "A valid Idempotency-Key UUID is required." });
+        }
+
+        try
+        {
+            var result = await _checkoutService.CreateOnlineUsdCheckoutAsync(
+                companyId,
+                CurrentUserId,
+                request.PlanId,
+                billingCycle,
+                request.ProviderCode,
+                idempotencyKey!,
+                HttpContext.Connection.RemoteIpAddress?.ToString(),
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (KeyNotFoundException ex)
+        {
+            return BadRequest(new { message = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
+    }
+
     [HttpPost("payments/manual-etb")]
     [RequestSizeLimit(10 * 1024 * 1024 + 256 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024 + 256 * 1024)]
@@ -223,3 +307,8 @@ public sealed class SubscriptionsController : CurrentUserControllerBase
     }
 
 }
+
+public sealed record CreateOnlineUsdCheckoutRequest(
+    Guid PlanId,
+    string BillingCycle,
+    string ProviderCode);

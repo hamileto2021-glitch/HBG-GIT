@@ -1,0 +1,310 @@
+@using CSM.Web.Services
+@using Microsoft.AspNetCore.WebUtilities
+@inject CustomerAvailablePlansService PlansService
+@inject CustomerOnlinePaymentService OnlinePaymentService
+@inject NavigationManager Navigation
+
+<section class="card mb-4">
+    <div class="card-header">
+        <strong>Online USD payment</strong>
+    </div>
+    <div class="card-body">
+        @if (_loading)
+        {
+            <p class="text-muted mb-0">Loading online payment options...</p>
+        }
+        else
+        {
+            @if (!string.IsNullOrWhiteSpace(_error))
+            {
+                <div class="alert alert-danger" role="alert">@_error</div>
+            }
+
+            @if (_verifiedPayment is not null)
+            {
+                <div class="alert @(_verifiedPayment.Status.Equals("Succeeded", StringComparison.OrdinalIgnoreCase) ? "alert-success" : "alert-info")"
+                     role="status">
+                    <strong>Payment status: @_verifiedPayment.Status</strong>
+                    <div>
+                        @_verifiedPayment.Amount.ToString("N2")
+                        @_verifiedPayment.CurrencyCode
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(_verifiedPayment.InvoiceNumber))
+                    {
+                        <div>Invoice: @_verifiedPayment.InvoiceNumber</div>
+                    }
+                    @if (_verifiedPayment.PeriodEndUtc.HasValue)
+                    {
+                        <div>
+                            Subscription period ends:
+                            @_verifiedPayment.PeriodEndUtc.Value.ToUniversalTime()
+                                .ToString("yyyy-MM-dd HH:mm 'UTC'")
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (_providers.Count == 0)
+            {
+                <div class="alert alert-info mb-0">
+                    No online USD payment providers are currently configured.
+                    Online checkout will become available after a payment provider
+                    has completed its merchant setup and server configuration.
+                </div>
+            }
+            else
+            {
+                <p class="text-muted">
+                    Pay in USD through an available online payment provider.
+                    USD payments are separate from manual ETB payments; no currency
+                    conversion is applied.
+                </p>
+
+                <form @onsubmit="CreateCheckoutAsync"
+                      @onsubmit:preventDefault="true">
+                    <div class="row g-3">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label" for="usd-plan">Plan</label>
+                            <select id="usd-plan"
+                                    class="form-select"
+                                    @bind="_planId"
+                                    disabled="@_working"
+                                    required>
+                                <option value="@Guid.Empty">Select a plan</option>
+                                @foreach (var plan in UsdPlans)
+                                {
+                                    <option value="@plan.Id">@plan.Name (@plan.Code)</option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-12 col-md-6">
+                            <label class="form-label" for="usd-cycle">Billing cycle</label>
+                            <select id="usd-cycle"
+                                    class="form-select"
+                                    @bind="_billingCycle"
+                                    disabled="@_working">
+                                <option value="Monthly">Monthly</option>
+                                <option value="Annual">Annual</option>
+                            </select>
+                        </div>
+
+                        @if (SelectedPrice is not null)
+                        {
+                            <div class="col-12">
+                                <div class="alert alert-light border mb-0">
+                                    Configured price:
+                                    <strong>
+                                        @SelectedPrice.Amount.ToString("N2")
+                                        @SelectedPrice.CurrencyCode
+                                    </strong>
+                                    / @_billingCycle
+                                </div>
+                            </div>
+                        }
+
+                        <div class="col-12">
+                            <label class="form-label" for="usd-provider">
+                                Payment provider
+                            </label>
+                            <select id="usd-provider"
+                                    class="form-select"
+                                    @bind="_providerCode"
+                                    disabled="@_working"
+                                    required>
+                                <option value="">Select a provider</option>
+                                @foreach (var provider in _providers)
+                                {
+                                    <option value="@provider.ProviderCode">
+                                        @provider.DisplayName
+                                    </option>
+                                }
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <button type="submit"
+                                    class="btn btn-primary"
+                                    disabled="@(_working || SelectedPrice is null ||
+                                        string.IsNullOrWhiteSpace(_providerCode))">
+                                @(_working ? "Preparing checkout..." : "Continue to secure payment")
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            }
+        }
+    </div>
+</section>
+
+@code {
+    private CustomerAvailablePlansResponse? _plans;
+    private IReadOnlyList<CustomerOnlinePaymentGateway> _providers = [];
+    private Guid _planId;
+    private string _billingCycle = "Monthly";
+    private string _providerCode = string.Empty;
+    private string? _idempotencyKey;
+    private string? _error;
+    private CustomerOnlinePaymentResult? _verifiedPayment;
+    private bool _loading = true;
+    private bool _working;
+
+    private IEnumerable<CustomerAvailablePlan> UsdPlans =>
+        _plans?.Plans.Where(plan =>
+            plan.Prices.Any(price =>
+                price.PaymentMethod.Equals(
+                    "OnlineUsd", StringComparison.OrdinalIgnoreCase) &&
+                price.CurrencyCode.Equals(
+                    "USD", StringComparison.OrdinalIgnoreCase)))
+        ?? [];
+
+    private CustomerAvailablePrice? SelectedPrice =>
+        _plans?.Plans.FirstOrDefault(plan => plan.Id == _planId)?
+            .Prices.FirstOrDefault(price =>
+                price.PaymentMethod.Equals(
+                    "OnlineUsd", StringComparison.OrdinalIgnoreCase) &&
+                price.CurrencyCode.Equals(
+                    "USD", StringComparison.OrdinalIgnoreCase) &&
+                price.BillingCycle.Equals(
+                    _billingCycle, StringComparison.OrdinalIgnoreCase));
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var plansTask = PlansService.GetAvailablePlansAsync();
+            var providersTask = OnlinePaymentService.GetAvailableProvidersAsync();
+
+            await Task.WhenAll(plansTask, providersTask);
+
+            _plans = await plansTask;
+            _providers = await providersTask;
+
+            _planId = UsdPlans.FirstOrDefault()?.Id ?? Guid.Empty;
+            _providerCode = _providers.FirstOrDefault()?.ProviderCode ?? string.Empty;
+
+            await VerifyReturnedPaymentAsync();
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch
+        {
+            _error = "Online payment options are temporarily unavailable. Please refresh and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task CreateCheckoutAsync()
+    {
+        _error = null;
+
+        if (_planId == Guid.Empty || SelectedPrice is null)
+        {
+            _error = "Select a plan and billing cycle with an active USD online price.";
+            return;
+        }
+
+        if (!_providers.Any(provider =>
+            provider.IsAvailable &&
+            provider.ProviderCode.Equals(
+                _providerCode, StringComparison.OrdinalIgnoreCase)))
+        {
+            _error = "Select an available payment provider.";
+            return;
+        }
+
+        _working = true;
+        _idempotencyKey ??= Guid.NewGuid().ToString("D");
+
+        try
+        {
+            var result = await OnlinePaymentService.CreateCheckoutAsync(
+                _planId,
+                _billingCycle,
+                _providerCode,
+                _idempotencyKey);
+
+            _idempotencyKey = null;
+
+            if (result.CheckoutUrl is null ||
+                !result.CheckoutUrl.IsAbsoluteUri ||
+                result.CheckoutUrl.Scheme != Uri.UriSchemeHttps ||
+                !string.IsNullOrEmpty(result.CheckoutUrl.UserInfo))
+            {
+                throw new InvalidOperationException(
+                    "The payment provider returned an invalid checkout URL.");
+            }
+
+            Navigation.NavigateTo(result.CheckoutUrl.AbsoluteUri, forceLoad: true);
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _working = false;
+        }
+    }
+
+    private async Task VerifyReturnedPaymentAsync()
+    {
+        var uri = new Uri(Navigation.Uri);
+        var query = QueryHelpers.ParseQuery(uri.Query);
+
+        if (query.TryGetValue("checkoutCancelled", out var cancelledValue) &&
+            string.Equals(
+                cancelledValue.ToString(),
+                "true",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            _error = "Checkout was cancelled. No payment verification was performed. You can start a new checkout when ready.";
+            return;
+        }
+
+        if (!query.TryGetValue("paymentId", out var paymentIdValue) ||
+            !Guid.TryParse(paymentIdValue.ToString(), out var paymentId) ||
+            paymentId == Guid.Empty)
+            return;
+
+        if (!query.TryGetValue("providerCode", out var providerValue) ||
+            string.IsNullOrWhiteSpace(providerValue.ToString()))
+        {
+            _error = "The payment return did not include a provider identifier. Contact support before retrying.";
+            return;
+        }
+
+        _working = true;
+
+        try
+        {
+            _verifiedPayment = await OnlinePaymentService.VerifyPaymentAsync(
+                paymentId,
+                providerValue.ToString());
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch
+        {
+            _error = "The payment return was received, but verification could not be completed. Refresh this page to retry verification.";
+        }
+        finally
+        {
+            _working = false;
+        }
+    }
+}

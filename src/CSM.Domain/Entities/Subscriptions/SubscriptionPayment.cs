@@ -24,6 +24,9 @@ public sealed class SubscriptionPayment : BaseEntity
 
     public string? ProviderCode { get; set; }
     public string? ProviderTransactionId { get; set; }
+    public string? ProviderCheckoutId { get; set; }
+    public string? CheckoutUrl { get; set; }
+    public DateTime? CheckoutExpiresAtUtc { get; set; }
     public string? IdempotencyKey { get; set; }
     public string? ProofSha256 { get; set; }
     public string? PaymentReference { get; set; }

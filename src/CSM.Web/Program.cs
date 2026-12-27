@@ -118,6 +118,7 @@ builder.Services.AddScoped<SubscriptionPaymentReviewWebService>();
 builder.Services.AddScoped<CustomerSubscriptionService>();
 builder.Services.AddScoped<CustomerAvailablePlansService>();
 builder.Services.AddScoped<CustomerManualPaymentService>();
+builder.Services.AddScoped<CustomerOnlinePaymentService>();
 builder.Services.AddScoped<IExecutiveDashboardService,
     ExecutiveDashboardService>();
 

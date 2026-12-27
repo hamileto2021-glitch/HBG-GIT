@@ -4,6 +4,9 @@ var assembly = Assembly.Load("CSM.Infrastructure.Tests");
 
 var testClassNames = new[]
 {
+    "SubscriptionPaymentGatewayRegistryTests",
+        "SubscriptionOnlinePaymentServiceTests",
+    "SubscriptionCheckoutServiceTests",
     "SubscriptionAccessEvaluatorTests",
     "SubscriptionAccessMiddlewareTests",
     "SubscriptionsControllerTests",

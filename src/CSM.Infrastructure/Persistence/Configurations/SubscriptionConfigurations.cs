@@ -125,6 +125,8 @@ public sealed class SubscriptionPaymentConfiguration : IEntityTypeConfiguration<
         b.Property(x => x.CurrencyCode).HasMaxLength(3).IsRequired();
         b.Property(x => x.ProviderCode).HasMaxLength(60);
         b.Property(x => x.ProviderTransactionId).HasMaxLength(200);
+        b.Property(x => x.ProviderCheckoutId).HasMaxLength(200);
+        b.Property(x => x.CheckoutUrl).HasMaxLength(2000);
         b.Property(x => x.IdempotencyKey).HasMaxLength(200);
         b.Property(x => x.ProofSha256).HasMaxLength(64);
         b.Property(x => x.PaymentReference).HasMaxLength(200);

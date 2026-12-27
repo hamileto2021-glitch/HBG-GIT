@@ -12,6 +12,7 @@ public sealed class SubscriptionRefund : BaseEntity
 
     public string Reason { get; set; } = string.Empty;
     public string? ProviderRefundReference { get; set; }
+    public string? IdempotencyKey { get; set; }
     public string? Status { get; set; }
 
     public Guid ProcessedByUserId { get; set; }

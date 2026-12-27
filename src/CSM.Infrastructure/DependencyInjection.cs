@@ -52,6 +52,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 
 using CSM.Application.Subscriptions;
+using CSM.Application.Subscriptions.Gateways;
+using CSM.Infrastructure.Subscriptions;
 using CSM.Application.Auth;
 using CSM.Application.Users;
 using CSM.Application.UserPreferences;
@@ -316,7 +318,13 @@ public static class DependencyInjection
         services.AddScoped<ICustomerOnboardingService, CustomerOnboardingService>();
         services.AddScoped<ISubscriptionAccessEvaluator, SubscriptionAccessEvaluator>();
         services.AddScoped<ISubscriptionPaymentService, SubscriptionPaymentService>();
+        services.AddSingleton<ISubscriptionPaymentGatewayRegistry, SubscriptionPaymentGatewayRegistry>();
+        services.AddSingleton<ISubscriptionPaymentRefundGatewayRegistry, SubscriptionPaymentRefundGatewayRegistry>();
+        services.Configure<SubscriptionGatewayOptions>(
+            configuration.GetSection(SubscriptionGatewayOptions.SectionName));
+        services.AddScoped<ISubscriptionCheckoutService, SubscriptionCheckoutService>();
         services.AddScoped<ISubscriptionPaymentReviewService, SubscriptionPaymentReviewService>();
+        services.AddScoped<ISubscriptionOnlinePaymentService, SubscriptionOnlinePaymentService>();
         services.AddScoped<ISiteService, SiteService>();
         services.AddScoped<IProjectService, ProjectService>();
         services.AddScoped<
