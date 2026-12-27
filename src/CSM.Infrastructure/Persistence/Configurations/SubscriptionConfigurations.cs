@@ -182,8 +182,12 @@ public sealed class SubscriptionRefundConfiguration : IEntityTypeConfiguration<S
         b.Property(x => x.CurrencyCode).HasMaxLength(3).IsRequired();
         b.Property(x => x.Reason).HasMaxLength(1000).IsRequired();
         b.Property(x => x.ProviderRefundReference).HasMaxLength(200);
-        b.Property(x => x.Status).HasMaxLength(40);
+        b.Property(x => x.IdempotencyKey).HasMaxLength(200);
+        b.Property(x => x.Status).HasMaxLength(40).IsConcurrencyToken();
         b.HasIndex(x => x.SubscriptionPaymentId);
+        b.HasIndex(x => new { x.SubscriptionPaymentId, x.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("\"IdempotencyKey\" IS NOT NULL");
         b.HasOne(x => x.SubscriptionPayment).WithMany(x => x.Refunds)
             .HasForeignKey(x => x.SubscriptionPaymentId).OnDelete(DeleteBehavior.Restrict);
     }

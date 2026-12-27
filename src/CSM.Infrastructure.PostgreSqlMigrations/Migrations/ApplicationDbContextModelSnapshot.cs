@@ -6821,6 +6821,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("ProcessingAttempts")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<string>("ProcessingStatus")
@@ -7256,7 +7257,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("character varying(3)");
 
                     b.Property<string>("IdempotencyKey")
-                        .HasColumnType("text");
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<DateTime>("ProcessedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -7274,6 +7276,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasColumnType("character varying(1000)");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
@@ -7283,6 +7286,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("SubscriptionPaymentId");
+
+                    b.HasIndex("SubscriptionPaymentId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.ToTable("SubscriptionRefunds", (string)null);
                 });

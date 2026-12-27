@@ -1,3 +1,4 @@
+using CSM.Application.Subscriptions;
 using CSM.Application.Subscriptions.Gateways;
 using CSM.Domain.Entities.Identity;
 using CSM.Domain.Entities.Organization;
@@ -63,23 +64,63 @@ public sealed class SubscriptionOnlinePaymentServiceTests
             GetAvailableProviders() => [];
     }
 
-    private sealed class FakeRefundRegistry
+    private sealed class FakeRefundGateway : ISubscriptionPaymentRefundGateway
+    {
+        public string ProviderCode => "test-gateway";
+        public int RefundCalls { get; private set; }
+        public int StatusCalls { get; private set; }
+        public Exception? RefundException { get; set; }
+
+        public SubscriptionGatewayRefundStatusResult StatusResult { get; set; } =
+            new(true, "test-gateway", SubscriptionGatewayRefundState.Pending,
+                string.Empty, 10m, "USD", "pending", null);
+
+        public Task<SubscriptionGatewayRefundResult> RefundAsync(
+            SubscriptionGatewayRefundRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            RefundCalls++;
+
+            if (RefundException is not null)
+                throw RefundException;
+
+            return Task.FromResult(new SubscriptionGatewayRefundResult(
+                true, ProviderCode, "refund-001", request.Amount,
+                request.CurrencyCode, "completed", true, DateTime.UtcNow));
+        }
+
+        public Task<SubscriptionGatewayRefundStatusResult> GetRefundStatusAsync(
+            SubscriptionGatewayRefundStatusRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            StatusCalls++;
+            return Task.FromResult(StatusResult);
+        }
+    }
+
+    private sealed class FakeRefundRegistry(FakeRefundGateway gateway)
         : ISubscriptionPaymentRefundGatewayRegistry
     {
         public ISubscriptionPaymentRefundGateway GetProvider(string providerCode) =>
-            throw new NotSupportedException();
+            string.Equals(providerCode, gateway.ProviderCode,
+                StringComparison.OrdinalIgnoreCase)
+                ? gateway
+                : throw new KeyNotFoundException("Refund provider not found.");
     }
 
     private sealed record Fixture(
         ApplicationDbContext Db,
         SubscriptionOnlinePaymentService Service,
         FakeGateway Gateway,
+        FakeRefundGateway RefundGateway,
         Guid CompanyId,
-        Guid PaymentId);
+        Guid PaymentId,
+        Guid ReviewerUserId);
 
     private static async Task<Fixture> CreateFixtureAsync(
         SubscriptionGatewayEventStatus? existingEventStatus = null,
-        int existingAttempts = 0)
+        int existingAttempts = 0,
+        SubscriptionPaymentStatus paymentStatus = SubscriptionPaymentStatus.Pending)
     {
         var options = new DbContextOptionsBuilder<ApplicationDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -137,15 +178,28 @@ public sealed class SubscriptionOnlinePaymentServiceTests
             PlanCodeSnapshot = plan.Code,
             PlanNameSnapshot = plan.Name,
             PaymentMethod = SubscriptionPaymentMethod.OnlineUsd,
-            Status = SubscriptionPaymentStatus.Pending,
+            Status = paymentStatus,
             Amount = 25m,
             PaymentDate = DateOnly.FromDateTime(now),
             CurrencyCode = "USD",
             ProviderCode = ProviderCode,
+            ProviderTransactionId = "transaction-001",
             PaymentReference = Reference,
             SubmittedAtUtc = now
         };
 
+        var reviewer = new User
+        {
+            Id = Guid.NewGuid(),
+            Email = "reviewer@example.test",
+            NormalizedEmail = "REVIEWER@EXAMPLE.TEST",
+            PasswordHash = "test-hash",
+            FirstName = "Test",
+            LastName = "Reviewer",
+            IsActive = true
+        };
+
+        db.Users.Add(reviewer);
         db.Companies.Add(company);
         db.SubscriptionPlans.Add(plan);
         db.CompanySubscriptions.Add(subscription);
@@ -175,18 +229,302 @@ public sealed class SubscriptionOnlinePaymentServiceTests
         await db.SaveChangesAsync();
 
         var gateway = new FakeGateway();
+        var refundGateway = new FakeRefundGateway();
         var service = new SubscriptionOnlinePaymentService(
             db,
             new FakeGatewayRegistry(gateway),
-            new FakeRefundRegistry(),
+            new FakeRefundRegistry(refundGateway),
             new AuditService(db));
 
-        return new Fixture(db, service, gateway, company.Id, payment.Id);
+        return new Fixture(
+            db, service, gateway, refundGateway,
+            company.Id, payment.Id, reviewer.Id);
     }
 
     private static SubscriptionGatewayWebhookRequest CreateRequest() =>
         new(new Dictionary<string, string>(),
             new ReadOnlyMemory<byte>([1, 2, 3]));
+
+
+    private static Task<SubscriptionOnlineRefundResult> CreateRefundAsync(
+        Fixture f) =>
+        f.Service.RefundAsync(
+            f.PaymentId,
+            f.ReviewerUserId,
+            10m,
+            "Test refund",
+            "refund-idempotency-001");
+
+    [Fact]
+    public async Task Refund_ProviderTimeoutLeavesRefundProcessing()
+    {
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.Succeeded);
+        await using var db = f.Db;
+
+        f.RefundGateway.RefundException =
+            new TimeoutException("Simulated provider timeout.");
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        Assert.Contains("remains in Processing", exception.Message);
+
+        var refund = await db.SubscriptionRefunds.SingleAsync();
+        Assert.Equal("Processing", refund.Status);
+        Assert.Equal("refund-idempotency-001", refund.IdempotencyKey);
+        Assert.Equal(1, f.RefundGateway.RefundCalls);
+    }
+
+    [Fact]
+    public async Task Refund_RetryReconcilesCompletedProviderRefundWithoutDuplicateCall()
+    {
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.Succeeded);
+        await using var db = f.Db;
+
+        f.RefundGateway.RefundException =
+            new TimeoutException("Simulated provider timeout.");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        f.RefundGateway.RefundException = null;
+        f.RefundGateway.StatusResult = new SubscriptionGatewayRefundStatusResult(
+            true,
+            ProviderCode,
+            SubscriptionGatewayRefundState.Completed,
+            "refund-recovered-001",
+            10m,
+            "USD",
+            "completed",
+            DateTime.UtcNow);
+
+        var result = await CreateRefundAsync(f);
+
+        var refund = await db.SubscriptionRefunds.SingleAsync();
+        var payment = await db.SubscriptionPayments.SingleAsync();
+
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal("Completed", refund.Status);
+        Assert.Equal("refund-recovered-001", refund.ProviderRefundReference);
+        Assert.Equal(SubscriptionPaymentStatus.PartiallyRefunded, payment.Status);
+        Assert.Equal(1, f.RefundGateway.RefundCalls);
+        Assert.Equal(1, f.RefundGateway.StatusCalls);
+    }
+
+    [Fact]
+    public async Task Refund_PendingProviderStatusKeepsRefundProcessing()
+    {
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.Succeeded);
+        await using var db = f.Db;
+
+        f.RefundGateway.RefundException =
+            new TimeoutException("Simulated provider timeout.");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        f.RefundGateway.RefundException = null;
+        f.RefundGateway.StatusResult = new SubscriptionGatewayRefundStatusResult(
+            true,
+            ProviderCode,
+            SubscriptionGatewayRefundState.Pending,
+            string.Empty,
+            10m,
+            "USD",
+            "pending",
+            null);
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        Assert.Contains("remains in Processing", exception.Message);
+        Assert.Equal("Processing",
+            (await db.SubscriptionRefunds.SingleAsync()).Status);
+        Assert.Equal(1, f.RefundGateway.RefundCalls);
+        Assert.Equal(1, f.RefundGateway.StatusCalls);
+    }
+
+    [Theory]
+    [InlineData("NotFound")]
+    [InlineData("Failed")]
+    public async Task Refund_FinalNegativeProviderStatusAllowsSafeRetry(
+        string providerStateName)
+    {
+        var providerState = Enum.Parse<SubscriptionGatewayRefundState>(
+            providerStateName);
+
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.Succeeded);
+        await using var db = f.Db;
+
+        f.RefundGateway.RefundException =
+            new TimeoutException("Simulated provider timeout.");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        f.RefundGateway.RefundException = null;
+        f.RefundGateway.StatusResult = new SubscriptionGatewayRefundStatusResult(
+            true,
+            ProviderCode,
+            providerState,
+            string.Empty,
+            10m,
+            "USD",
+            providerState.ToString(),
+            null);
+
+        var result = await CreateRefundAsync(f);
+
+        var refund = await db.SubscriptionRefunds.SingleAsync();
+
+        Assert.Equal("Completed", result.Status);
+        Assert.Equal("Completed", refund.Status);
+        Assert.Equal(2, f.RefundGateway.RefundCalls);
+        Assert.Equal(1, f.RefundGateway.StatusCalls);
+    }
+
+    [Theory]
+    [InlineData(false, 10)]
+    [InlineData(true, 11)]
+    public async Task Refund_UnauthenticatedOrMismatchedStatusKeepsRefundProcessing(
+        bool isAuthentic,
+        int reportedAmountValue)
+    {
+        decimal reportedAmount = reportedAmountValue;
+
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.Succeeded);
+        await using var db = f.Db;
+
+        f.RefundGateway.RefundException =
+            new TimeoutException("Simulated provider timeout.");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        f.RefundGateway.RefundException = null;
+        f.RefundGateway.StatusResult = new SubscriptionGatewayRefundStatusResult(
+            isAuthentic,
+            ProviderCode,
+            SubscriptionGatewayRefundState.Completed,
+            "refund-untrusted-001",
+            reportedAmount,
+            "USD",
+            "completed",
+            DateTime.UtcNow);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        Assert.Equal("Processing",
+            (await db.SubscriptionRefunds.SingleAsync()).Status);
+        Assert.Equal(1, f.RefundGateway.RefundCalls);
+        Assert.Equal(1, f.RefundGateway.StatusCalls);
+    }
+
+    [Fact]
+    public async Task Refund_FailedRefundRetryCannotExceedRemainingBalance()
+    {
+        var f = await CreateFixtureAsync(
+            paymentStatus: SubscriptionPaymentStatus.PartiallyRefunded);
+        await using var db = f.Db;
+
+        db.SubscriptionRefunds.AddRange(
+            new SubscriptionRefund
+            {
+                Id = Guid.NewGuid(),
+                SubscriptionPaymentId = f.PaymentId,
+                Amount = 10m,
+                CurrencyCode = "USD",
+                Reason = "Test refund",
+                IdempotencyKey = "refund-idempotency-001",
+                Status = "Failed",
+                ProcessedByUserId = f.ReviewerUserId,
+                ProcessedAtUtc = DateTime.UtcNow
+            },
+            new SubscriptionRefund
+            {
+                Id = Guid.NewGuid(),
+                SubscriptionPaymentId = f.PaymentId,
+                Amount = 20m,
+                CurrencyCode = "USD",
+                Reason = "Another completed refund",
+                IdempotencyKey = "refund-idempotency-002",
+                Status = "Completed",
+                ProviderRefundReference = "refund-completed-002",
+                ProcessedByUserId = f.ReviewerUserId,
+                ProcessedAtUtc = DateTime.UtcNow
+            });
+
+        await db.SaveChangesAsync();
+
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateRefundAsync(f));
+
+        Assert.Contains("remaining refundable payment amount", exception.Message);
+        Assert.Equal(0, f.RefundGateway.RefundCalls);
+
+        var failedRefund = await db.SubscriptionRefunds
+            .SingleAsync(x => x.IdempotencyKey == "refund-idempotency-001");
+
+        Assert.Equal("Failed", failedRefund.Status);
+        Assert.Equal(2, await db.SubscriptionRefunds.CountAsync());
+    }
+
+    [Fact]
+    public async Task Refund_ConcurrentStatusUpdateRejectsStaleContext()
+    {
+        var options = new DbContextOptionsBuilder<ApplicationDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString())
+            .ConfigureWarnings(w =>
+                w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
+            .Options;
+
+        var refundId = Guid.NewGuid();
+
+        await using (var seedDb = new ApplicationDbContext(options))
+        {
+            seedDb.SubscriptionRefunds.Add(new SubscriptionRefund
+            {
+                Id = refundId,
+                SubscriptionPaymentId = Guid.NewGuid(),
+                Amount = 10m,
+                CurrencyCode = "USD",
+                Reason = "Concurrency test",
+                Status = "Processing",
+                ProcessedByUserId = Guid.NewGuid(),
+                ProcessedAtUtc = DateTime.UtcNow
+            });
+
+            await seedDb.SaveChangesAsync();
+        }
+
+        await using var firstDb = new ApplicationDbContext(options);
+        await using var secondDb = new ApplicationDbContext(options);
+
+        var first = await firstDb.SubscriptionRefunds
+            .SingleAsync(x => x.Id == refundId);
+        var second = await secondDb.SubscriptionRefunds
+            .SingleAsync(x => x.Id == refundId);
+
+        first.Status = "Failed";
+        await firstDb.SaveChangesAsync();
+
+        second.Status = "Completed";
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(
+            () => secondDb.SaveChangesAsync());
+
+        await using var verifyDb = new ApplicationDbContext(options);
+        var persisted = await verifyDb.SubscriptionRefunds
+            .SingleAsync(x => x.Id == refundId);
+
+        Assert.Equal("Failed", persisted.Status);
+    }
 
     [Fact]
     public async Task ProcessWebhook_FailedEventCanBeRetried()

@@ -348,13 +348,32 @@ public sealed class SubscriptionOnlinePaymentService
                      x.IdempotencyKey == idempotencyKey,
                 cancellationToken);
 
+        if (existing is not null &&
+            (existing.Amount != amount ||
+             existing.CurrencyCode != "USD" ||
+             existing.Reason != reason))
+            throw new InvalidOperationException(
+                "The idempotency key was already used with different refund details.");
+
         if (existing?.Status == "Completed")
             return new SubscriptionOnlineRefundResult(
                 paymentId, existing.Status, existing.Amount,
                 existing.CurrencyCode, existing.ProviderRefundReference ?? string.Empty);
 
         if (existing?.Status == "Processing")
-            throw new InvalidOperationException("This refund request is already being processed.");
+        {
+            var recovered = await ReconcileProcessingRefundAsync(
+                paymentId,
+                existing.Id,
+                reviewerUserId,
+                reviewer.FirstName,
+                reviewer.LastName,
+                ipAddress,
+                cancellationToken);
+
+            if (recovered is not null)
+                return recovered;
+        }
 
         var strategy = _db.Database.CreateExecutionStrategy();
         Guid refundId = Guid.Empty;
@@ -407,6 +426,17 @@ public sealed class SubscriptionOnlinePaymentService
 
                 if (refund.Status == "Processing")
                     throw new InvalidOperationException("This refund request is already being processed.");
+
+                var reserved = await _db.SubscriptionRefunds
+                    .Where(x =>
+                        x.SubscriptionPaymentId == paymentId &&
+                        x.Id != refund.Id &&
+                        (x.Status == "Completed" || x.Status == "Processing"))
+                    .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+                if (amount > payment.Amount - reserved)
+                    throw new InvalidOperationException(
+                        "The refund exceeds the remaining refundable payment amount.");
 
                 refund.Status = "Processing";
                 refund.ProcessedByUserId = reviewerUserId;
@@ -467,6 +497,14 @@ public sealed class SubscriptionOnlinePaymentService
         try
         {
             var gateway = _refundGateways.GetProvider(providerCode);
+
+            if (!string.Equals(
+                    gateway.ProviderCode,
+                    providerCode,
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    "The resolved refund gateway does not match the payment provider. The refund remains in Processing.");
+
             providerResult = await gateway.RefundAsync(
                 new SubscriptionGatewayRefundRequest(
                     paymentId,
@@ -478,14 +516,18 @@ public sealed class SubscriptionOnlinePaymentService
                     idempotencyKey),
                 cancellationToken);
         }
-        catch
+        catch (OperationCanceledException)
         {
-            var failed = await _db.SubscriptionRefunds
-                .SingleAsync(x => x.Id == refundId, cancellationToken);
-            failed.Status = "Failed";
-            failed.ProcessedAtUtc = DateTime.UtcNow;
-            await _db.SaveChangesAsync(cancellationToken);
+            // The provider may have completed the refund before cancellation.
+            // Keep the refund in Processing for provider-side reconciliation.
             throw;
+        }
+        catch (Exception ex)
+        {
+            throw new InvalidOperationException(
+                "The refund provider call did not return a conclusive result. " +
+                "The refund remains in Processing and must be reconciled with the provider before retrying.",
+                ex);
         }
 
         if (!providerResult.IsAuthentic ||
@@ -495,14 +537,9 @@ public sealed class SubscriptionOnlinePaymentService
             string.IsNullOrWhiteSpace(providerResult.ProviderRefundReference) ||
             !providerResult.IsCompleted)
         {
-            var failed = await _db.SubscriptionRefunds
-                .SingleAsync(x => x.Id == refundId, cancellationToken);
-            failed.Status = "Failed";
-            failed.ProcessedAtUtc = DateTime.UtcNow;
-            await _db.SaveChangesAsync(cancellationToken);
-
             throw new InvalidOperationException(
-                "The provider did not return an authentic completed refund matching the requested amount and currency.");
+                "The provider response did not conclusively confirm this refund. " +
+                "The refund remains in Processing and must be reconciled before retrying.");
         }
 
         await strategy.ExecuteAsync(async () =>
@@ -517,6 +554,10 @@ public sealed class SubscriptionOnlinePaymentService
 
             if (refund.Status == "Completed")
                 return;
+
+            if (refund.Status != "Processing")
+                throw new InvalidOperationException(
+                    "The refund state changed before provider completion could be recorded. Reconcile the current provider status before retrying.");
 
             var payment = await _db.SubscriptionPayments
                 .Include(x => x.CompanySubscription)
@@ -582,6 +623,207 @@ public sealed class SubscriptionOnlinePaymentService
             amount,
             "USD",
             providerResult.ProviderRefundReference);
+    }
+
+    private async Task<SubscriptionOnlineRefundResult?> ReconcileProcessingRefundAsync(
+        Guid paymentId,
+        Guid refundId,
+        Guid reviewerUserId,
+        string reviewerFirstName,
+        string reviewerLastName,
+        string? ipAddress,
+        CancellationToken cancellationToken)
+    {
+        var refund = await _db.SubscriptionRefunds
+            .AsNoTracking()
+            .SingleAsync(x =>
+                x.Id == refundId &&
+                x.SubscriptionPaymentId == paymentId,
+                cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(refund.IdempotencyKey))
+            throw new InvalidOperationException(
+                "The processing refund has no idempotency key and requires manual reconciliation.");
+
+        var payment = await _db.SubscriptionPayments
+            .Include(x => x.CompanySubscription)
+            .ThenInclude(x => x.Company)
+            .SingleOrDefaultAsync(x => x.Id == paymentId, cancellationToken);
+
+        if (payment is null ||
+            string.IsNullOrWhiteSpace(payment.ProviderCode) ||
+            string.IsNullOrWhiteSpace(payment.ProviderTransactionId) ||
+            string.IsNullOrWhiteSpace(payment.PaymentReference))
+            throw new InvalidOperationException(
+                "The payment provider details are incomplete; the refund remains in Processing.");
+
+        var gateway = _refundGateways.GetProvider(payment.ProviderCode);
+
+        if (!string.Equals(
+                gateway.ProviderCode,
+                payment.ProviderCode,
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "The resolved refund gateway does not match the payment provider. The refund remains in Processing.");
+
+        var status = await gateway.GetRefundStatusAsync(
+            new SubscriptionGatewayRefundStatusRequest(
+                paymentId,
+                payment.ProviderTransactionId,
+                payment.PaymentReference,
+                refund.IdempotencyKey,
+                refund.ProviderRefundReference,
+                refund.Amount,
+                refund.CurrencyCode),
+            cancellationToken);
+
+        if (!status.IsAuthentic ||
+            !string.Equals(status.ProviderCode, payment.ProviderCode, StringComparison.OrdinalIgnoreCase) ||
+            status.Amount != refund.Amount ||
+            !string.Equals(status.CurrencyCode, refund.CurrencyCode, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                "The provider refund status could not be authenticated or did not match the reserved refund. It remains in Processing.");
+
+        if (status.State is SubscriptionGatewayRefundState.Unknown
+            or SubscriptionGatewayRefundState.Pending)
+            throw new InvalidOperationException(
+                $"The provider has not confirmed a final refund outcome. Provider status: {status.ProviderStatus}. The refund remains in Processing.");
+
+        if (status.State is SubscriptionGatewayRefundState.NotFound
+            or SubscriptionGatewayRefundState.Failed)
+        {
+            var failed = await _db.SubscriptionRefunds
+                .SingleAsync(x => x.Id == refundId, cancellationToken);
+
+            if (failed.Status == "Completed")
+                return new SubscriptionOnlineRefundResult(
+                    paymentId, failed.Status, failed.Amount,
+                    failed.CurrencyCode, failed.ProviderRefundReference ?? string.Empty);
+
+            if (failed.Status != "Processing")
+                throw new InvalidOperationException(
+                    "The refund state changed during provider reconciliation. Retry only after checking its current status.");
+
+            failed.Status = "Failed";
+            failed.ProcessedAtUtc = DateTime.UtcNow;
+
+            try
+            {
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException ex)
+            {
+                throw new InvalidOperationException(
+                    "Another request changed this refund during reconciliation. No retry was issued; check the current refund status.",
+                    ex);
+            }
+
+            return null;
+        }
+
+        if (status.State != SubscriptionGatewayRefundState.Completed ||
+            string.IsNullOrWhiteSpace(status.ProviderRefundReference))
+            throw new InvalidOperationException(
+                "The provider returned an unsupported refund status. The refund remains in Processing.");
+
+        SubscriptionOnlineRefundResult? reconciledResult = null;
+        var strategy = _db.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            reconciledResult = null;
+            _db.ChangeTracker.Clear();
+
+            await using var tx = await _db.Database.BeginTransactionAsync(
+                IsolationLevel.Serializable, cancellationToken);
+
+            var currentRefund = await _db.SubscriptionRefunds
+                .SingleAsync(x => x.Id == refundId, cancellationToken);
+
+            if (currentRefund.Status == "Completed")
+            {
+                reconciledResult = new SubscriptionOnlineRefundResult(
+                    paymentId,
+                    currentRefund.Status,
+                    currentRefund.Amount,
+                    currentRefund.CurrencyCode,
+                    currentRefund.ProviderRefundReference ?? string.Empty);
+                return;
+            }
+
+            if (currentRefund.Status != "Processing")
+                throw new InvalidOperationException(
+                    "The refund state changed during provider reconciliation.");
+
+            var currentPayment = await _db.SubscriptionPayments
+                .Include(x => x.CompanySubscription)
+                .SingleAsync(x => x.Id == paymentId, cancellationToken);
+
+            currentRefund.Status = "Completed";
+            currentRefund.ProviderRefundReference = status.ProviderRefundReference;
+            currentRefund.ProcessedAtUtc = status.ProcessedAtUtc ?? DateTime.UtcNow;
+
+            await _db.SaveChangesAsync(cancellationToken);
+
+            var completedTotal = await _db.SubscriptionRefunds
+                .Where(x =>
+                    x.SubscriptionPaymentId == paymentId &&
+                    x.Status == "Completed")
+                .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
+
+            if (completedTotal > currentPayment.Amount)
+                throw new InvalidOperationException(
+                    "Completed refunds exceed the original payment.");
+
+            currentPayment.Status = completedTotal == currentPayment.Amount
+                ? SubscriptionPaymentStatus.Refunded
+                : SubscriptionPaymentStatus.PartiallyRefunded;
+
+            _db.SubscriptionEvents.Add(new SubscriptionEvent
+            {
+                Id = Guid.NewGuid(),
+                CompanyId = currentPayment.CompanySubscription.CompanyId,
+                CompanySubscriptionId = currentPayment.CompanySubscriptionId,
+                EventType = SubscriptionEventType.RefundIssued,
+                ActorUserId = reviewerUserId,
+                Description = $"USD subscription payment refund reconciled as completed. Amount: {refund.Amount}.",
+                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    PaymentId = paymentId,
+                    RefundId = refundId,
+                    Amount = refund.Amount,
+                    CurrencyCode = refund.CurrencyCode,
+                    status.ProviderRefundReference,
+                    Reconciled = true
+                }),
+                OccurredAtUtc = DateTime.UtcNow
+            });
+
+            var reviewerName = $"{reviewerFirstName} {reviewerLastName}".Trim();
+            _audit.AddEvent(
+                reviewerUserId,
+                currentPayment.CompanySubscription.CompanyId,
+                reviewerName,
+                "Subscriptions",
+                "RefundReconciled",
+                "SubscriptionRefund",
+                refundId.ToString(),
+                $"Reconciled completed USD {refund.Amount} refund.",
+                ipAddress);
+
+            await _db.SaveChangesAsync(cancellationToken);
+            await tx.CommitAsync(cancellationToken);
+
+            reconciledResult = new SubscriptionOnlineRefundResult(
+                paymentId,
+                currentRefund.Status,
+                currentRefund.Amount,
+                currentRefund.CurrencyCode,
+                currentRefund.ProviderRefundReference ?? string.Empty);
+        });
+
+        return reconciledResult ?? throw new InvalidOperationException(
+            "Refund reconciliation completed without producing a result.");
     }
 
     private async Task<SubscriptionOnlinePaymentResult> SettleVerifiedPaymentAsync(
