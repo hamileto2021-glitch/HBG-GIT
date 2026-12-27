@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CSM.Api.Controllers;
 using CSM.Application.Common.Storage;
+using CSM.Application.Subscriptions;
 using CSM.Domain.Constants;
 using CSM.Domain.Entities.Organization;
 using CSM.Domain.Entities.Subscriptions;
@@ -42,12 +43,69 @@ public sealed class SubscriptionPaymentReviewControllerTests
             Task.CompletedTask;
     }
 
+    private sealed class FakeReviewService : ISubscriptionPaymentReviewService
+    {
+        public IReadOnlyList<PendingSubscriptionPaymentDto> PendingPayments { get; set; } =
+            Array.Empty<PendingSubscriptionPaymentDto>();
+
+        public Guid? ApprovedPaymentId { get; private set; }
+        public Guid? RejectedPaymentId { get; private set; }
+        public Guid? ReviewerUserId { get; private set; }
+        public string? IpAddress { get; private set; }
+        public string? RejectionReason { get; private set; }
+        public Exception? ApproveException { get; set; }
+        public Exception? RejectException { get; set; }
+        public SubscriptionPaymentApprovalResult ApprovalResult { get; set; } =
+            new(Guid.Empty, "Approved", "INV-TEST", DateTime.UtcNow,
+                DateTime.UtcNow.AddMonths(1), 3500m, "ETB");
+
+        public Task<IReadOnlyList<PendingSubscriptionPaymentDto>>
+            GetPendingManualEtbAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(PendingPayments);
+
+        public Task<SubscriptionPaymentApprovalResult> ApproveManualEtbAsync(
+            Guid paymentId,
+            Guid reviewerUserId,
+            string? ipAddress,
+            CancellationToken cancellationToken = default)
+        {
+            ApprovedPaymentId = paymentId;
+            ReviewerUserId = reviewerUserId;
+            IpAddress = ipAddress;
+
+            if (ApproveException is not null)
+                throw ApproveException;
+
+            return Task.FromResult(ApprovalResult);
+        }
+
+        public Task RejectManualEtbAsync(
+            Guid paymentId,
+            Guid reviewerUserId,
+            string reason,
+            string? ipAddress,
+            CancellationToken cancellationToken = default)
+        {
+            RejectedPaymentId = paymentId;
+            ReviewerUserId = reviewerUserId;
+            RejectionReason = reason;
+            IpAddress = ipAddress;
+
+            if (RejectException is not null)
+                throw RejectException;
+
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed record Fixture(
         ApplicationDbContext Db,
         FakeStorage Storage,
+        FakeReviewService ReviewService,
         SubscriptionPaymentReviewController Controller,
         Guid CompanyId,
-        Guid PaymentId);
+        Guid PaymentId,
+        Guid ReviewerId);
 
     private static async Task<Fixture> CreateFixtureAsync(
         string? proofKey = null,
@@ -121,9 +179,11 @@ public sealed class SubscriptionPaymentReviewControllerTests
         await db.SaveChangesAsync();
 
         var storage = new FakeStorage { Content = proofContent };
+        var reviewService = new FakeReviewService();
+        var reviewerId = Guid.NewGuid();
 
         var controller = new SubscriptionPaymentReviewController(
-            null!,
+            reviewService,
             storage,
             db)
         {
@@ -137,7 +197,7 @@ public sealed class SubscriptionPaymentReviewControllerTests
                             {
                                 new Claim(
                                     ClaimTypes.NameIdentifier,
-                                    Guid.NewGuid().ToString()),
+                                    reviewerId.ToString()),
                                 new Claim(ClaimTypes.Role, AppRoles.SuperAdmin)
                             },
                             "TestAuthentication"))
@@ -145,7 +205,12 @@ public sealed class SubscriptionPaymentReviewControllerTests
             }
         };
 
-        return new Fixture(db, storage, controller, company.Id, payment.Id);
+        controller.HttpContext.Connection.RemoteIpAddress =
+            System.Net.IPAddress.Parse("203.0.113.10");
+
+        return new Fixture(
+            db, storage, reviewService, controller,
+            company.Id, payment.Id, reviewerId);
     }
 
     [Fact]
@@ -235,6 +300,175 @@ public sealed class SubscriptionPaymentReviewControllerTests
 
         Assert.IsType<NotFoundResult>(result);
         Assert.Null(fixture.Storage.RequestedKey);
+    }
+
+    [Fact]
+    public async Task GetPending_DelegatesToReviewService()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var pending = new[]
+        {
+            new PendingSubscriptionPaymentDto(
+                fixture.PaymentId, fixture.CompanyId,
+                "REVIEWTEST", "Review Test Company",
+                Guid.NewGuid(), "STARTER", "Starter", "Monthly",
+                3500m, "ETB", DateOnly.FromDateTime(DateTime.UtcNow),
+                "REVIEW-TEST-001", DateTime.UtcNow)
+        };
+        fixture.ReviewService.PendingPayments = pending;
+
+        var result = await fixture.Controller.GetPending(CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(pending, ok.Value);
+    }
+
+    [Fact]
+    public async Task Approve_DelegatesReviewerPaymentAndIp_AndReturnsResult()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var expected = fixture.ReviewService.ApprovalResult with
+        {
+            PaymentId = fixture.PaymentId
+        };
+
+        fixture.ReviewService.ApprovalResult = expected;
+
+        var result = await fixture.Controller.Approve(
+            fixture.PaymentId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Same(expected, ok.Value);
+        Assert.Equal(fixture.PaymentId, fixture.ReviewService.ApprovedPaymentId);
+        Assert.Equal(fixture.ReviewerId, fixture.ReviewService.ReviewerUserId);
+        Assert.Equal("203.0.113.10", fixture.ReviewService.IpAddress);
+    }
+
+    [Fact]
+    public async Task Approve_WhenServiceThrowsArgumentException_ReturnsBadRequest()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        fixture.ReviewService.ApproveException =
+            new ArgumentException("Invalid payment.");
+
+        var result = await fixture.Controller.Approve(
+            fixture.PaymentId, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task Approve_WhenServiceThrowsInvalidOperationException_ReturnsConflict()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        fixture.ReviewService.ApproveException =
+            new InvalidOperationException("Payment is no longer pending.");
+
+        var result = await fixture.Controller.Approve(
+            fixture.PaymentId, CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task Reject_TrimsReasonAndDelegatesReviewerAndIp()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId,
+            new RejectSubscriptionPaymentRequest("  Proof is unclear.  "),
+            CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal(fixture.PaymentId, fixture.ReviewService.RejectedPaymentId);
+        Assert.Equal(fixture.ReviewerId, fixture.ReviewService.ReviewerUserId);
+        Assert.Equal("Proof is unclear.", fixture.ReviewService.RejectionReason);
+        Assert.Equal("203.0.113.10", fixture.ReviewService.IpAddress);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Reject_WhenReasonIsEmpty_ReturnsBadRequest(string reason)
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId,
+            new RejectSubscriptionPaymentRequest(reason),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(fixture.ReviewService.RejectedPaymentId);
+    }
+
+    [Fact]
+    public async Task Reject_WhenReasonExceeds1000Characters_ReturnsBadRequest()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId,
+            new RejectSubscriptionPaymentRequest(new string('x', 1001)),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(fixture.ReviewService.RejectedPaymentId);
+    }
+
+    [Fact]
+    public async Task Reject_WhenRequestIsNull_ReturnsBadRequest()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId, null!, CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Null(fixture.ReviewService.RejectedPaymentId);
+    }
+
+    [Fact]
+    public async Task Reject_WhenServiceThrowsArgumentException_ReturnsBadRequest()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        fixture.ReviewService.RejectException =
+            new ArgumentException("Invalid payment.");
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId,
+            new RejectSubscriptionPaymentRequest("Invalid proof."),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task Reject_WhenServiceThrowsInvalidOperationException_ReturnsConflict()
+    {
+        var fixture = await CreateFixtureAsync();
+        await using var db = fixture.Db;
+        fixture.ReviewService.RejectException =
+            new InvalidOperationException("Payment is no longer pending.");
+
+        var result = await fixture.Controller.Reject(
+            fixture.PaymentId,
+            new RejectSubscriptionPaymentRequest("Invalid proof."),
+            CancellationToken.None);
+
+        Assert.IsType<ConflictObjectResult>(result);
     }
 
     [Fact]

@@ -40,10 +40,10 @@ public sealed class SubscriptionCatalogDiagnosticsController : ControllerBase
             .CountAsync(cancellationToken);
 
         var activePlans = await _db.SubscriptionPlans
-            .CountAsync(x => x.IsActive, cancellationToken);
+            .CountAsync(x => x.IsActive && !x.IsDeleted, cancellationToken);
 
         var activeFeatures = await _db.SubscriptionFeatures
-            .CountAsync(x => x.IsActive, cancellationToken);
+            .CountAsync(x => x.IsActive && !x.IsDeleted, cancellationToken);
 
         var complete =
             plans == 3 &&

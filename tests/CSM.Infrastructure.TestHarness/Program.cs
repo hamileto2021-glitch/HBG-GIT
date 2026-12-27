@@ -8,6 +8,8 @@ var testClassNames = new[]
     "SubscriptionAccessMiddlewareTests",
     "SubscriptionsControllerTests",
     "AvailableSubscriptionPlansControllerTests",
+    "SubscriptionCatalogControllerTests",
+    "SubscriptionCatalogDiagnosticsControllerTests",
     "SubscriptionPaymentReviewServiceTests",
     "SubscriptionPaymentReviewControllerTests",
     "SubscriptionPaymentServiceTests",
