@@ -14,7 +14,8 @@ var testClassNames = new[]
     "SubscriptionPaymentReviewControllerTests",
     "SubscriptionPaymentServiceTests",
     "CustomerManualPaymentServiceTests",
-    "CustomerOnboardingServiceTests"
+    "CustomerOnboardingServiceTests",
+    "CustomerSubscriptionWebServiceTests"
 };
 
 var testClasses = assembly.GetTypes()
