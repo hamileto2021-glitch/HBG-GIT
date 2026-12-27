@@ -64,7 +64,7 @@ public static class PermissionRoutePolicy
             .Trim('/')
             .ToLowerInvariant();
 
-        if (path is "my-subscription" or "available-plans")
+        if (path is "my-subscription" or "available-plans" or "subscription-payment")
         {
             // Authenticated company users may view their subscription and available plans.
             return [];
@@ -461,7 +461,7 @@ public static class PermissionRoutePolicy
                 : ["Notifications_View"];
         }
 
-        if (path is "companies" or "provision-customer" or "subscription-catalog-diagnostics" or "subscription-catalog" ||
+        if (path is "companies" or "provision-customer" or "subscription-catalog-diagnostics" or "subscription-catalog" or "subscription-payment-review" ||
             path.StartsWith("companies/", StringComparison.Ordinal))
         {
             return ["__CompanyManagement"];

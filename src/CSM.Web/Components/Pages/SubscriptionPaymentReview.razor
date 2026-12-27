@@ -1,0 +1,410 @@
+@page "/subscription-payment-review"
+@using CSM.Web.Services
+@inject SubscriptionPaymentReviewWebService ReviewService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
+
+<PageTitle>Manual Payment Review</PageTitle>
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
+    <div>
+        <h3 class="mb-1">Manual ETB Payment Review</h3>
+        <p class="text-muted mb-0">
+            Review submitted payment references and proof before approving subscription access.
+        </p>
+    </div>
+
+    <button class="btn btn-outline-primary"
+            disabled="@(_loading || _busyPaymentId.HasValue)"
+            @onclick="() => LoadPendingAsync()">
+        <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+    </button>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(_error))
+{
+    <div class="alert alert-danger" role="alert">@_error</div>
+}
+
+@if (!string.IsNullOrWhiteSpace(_message))
+{
+    <div class="alert alert-success" role="status">@_message</div>
+}
+
+@if (_loading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border" role="status"></div>
+        <p class="text-muted mt-2">Loading pending payments...</p>
+    </div>
+}
+else if (_payments.Count == 0)
+{
+    <div class="card">
+        <div class="card-body text-center py-5">
+            <i class="bi bi-check-circle text-success fs-2"></i>
+            <h5 class="mt-3">No pending payments</h5>
+            <p class="text-muted mb-0">
+                There are currently no manual ETB payments awaiting review.
+            </p>
+        </div>
+    </div>
+}
+else
+{
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <span class="text-muted">
+            @_payments.Count pending payment(s)
+        </span>
+        <span class="badge bg-warning text-dark">Awaiting review</span>
+    </div>
+
+    <div class="row g-3">
+        @foreach (var payment in _payments)
+        {
+            <div class="col-12" @key="payment.PaymentId">
+                <section class="card shadow-sm">
+                    <div class="card-body">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                            <div>
+                                <h5 class="mb-1">@payment.CompanyName</h5>
+                                <span class="text-muted small">
+                                    Company code: @payment.CompanyCode
+                                </span>
+                            </div>
+                            <span class="badge bg-warning text-dark">
+                                Pending
+                            </span>
+                        </div>
+
+                        <div class="row g-3 mb-3">
+                            <div class="col-6 col-md-3">
+                                <div class="text-muted small">Plan</div>
+                                <strong>@payment.PlanName</strong>
+                                <div class="small text-muted">@payment.PlanCode</div>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="text-muted small">Billing cycle</div>
+                                <strong>@payment.BillingCycle</strong>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="text-muted small">Amount received</div>
+                                <strong>
+                                    @payment.Amount.ToString("N2") @payment.CurrencyCode
+                                </strong>
+                            </div>
+                            <div class="col-6 col-md-3">
+                                <div class="text-muted small">Payment date</div>
+                                <strong>@payment.PaymentDate.ToString("yyyy-MM-dd")</strong>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="text-muted small">Payment reference</div>
+                                <strong class="text-break">@payment.PaymentReference</strong>
+                            </div>
+                            <div class="col-12 col-md-6">
+                                <div class="text-muted small">Submitted</div>
+                                <strong>
+                                    @payment.SubmittedAtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm")
+                                </strong>
+                            </div>
+                        </div>
+
+                        <div class="d-flex flex-wrap gap-2">
+                            <button class="btn btn-outline-primary btn-sm"
+                                    disabled="@(_busyPaymentId.HasValue || _loadingProofPaymentId.HasValue)"
+                                    @onclick="() => ViewProofAsync(payment)">
+                                @if (_loadingProofPaymentId == payment.PaymentId)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-1"></span>
+                                    <span>Loading proof...</span>
+                                }
+                                else
+                                {
+                                    <i class="bi bi-file-earmark-check me-1"></i>
+                                    <span>View payment proof</span>
+                                }
+                            </button>
+
+                            <button class="btn btn-success btn-sm"
+                                    disabled="@(_busyPaymentId.HasValue || _loadingProofPaymentId.HasValue)"
+                                    @onclick="() => ApproveAsync(payment)">
+                                <i class="bi bi-check-lg me-1"></i>
+                                Approve payment
+                            </button>
+
+                            <button class="btn btn-outline-danger btn-sm"
+                                    disabled="@(_busyPaymentId.HasValue || _loadingProofPaymentId.HasValue)"
+                                    @onclick="() => BeginReject(payment.PaymentId)">
+                                <i class="bi bi-x-lg me-1"></i>
+                                Reject payment
+                            </button>
+                        </div>
+
+                        @if (_rejectingPaymentId == payment.PaymentId)
+                        {
+                            <div class="border rounded p-3 mt-3">
+                                <label class="form-label"
+                                       for="@($"rejection-{payment.PaymentId}")">
+                                    Rejection reason
+                                </label>
+                                <textarea id="@($"rejection-{payment.PaymentId}")"
+                                          class="form-control"
+                                          rows="3"
+                                          maxlength="1000"
+                                          @bind="_rejectionReason"
+                                          placeholder="Explain why this payment is being rejected."></textarea>
+
+                                <div class="d-flex flex-wrap gap-2 mt-2">
+                                    <button class="btn btn-danger btn-sm"
+                                            disabled="@(_busyPaymentId.HasValue || string.IsNullOrWhiteSpace(_rejectionReason))"
+                                            @onclick="() => RejectAsync(payment)">
+                                        Confirm rejection
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm"
+                                            disabled="@_busyPaymentId.HasValue"
+                                            @onclick="CancelReject">
+                                        Cancel
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+        }
+    </div>
+}
+
+@if (_proofDataUrl is not null && _proofContentType is not null)
+{
+    <div class="modal-backdrop fade show"></div>
+    <div class="modal fade show d-block"
+         tabindex="-1"
+         role="dialog"
+         aria-modal="true"
+         aria-label="Payment proof">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Payment proof</h5>
+                    <button type="button"
+                            class="btn-close"
+                            aria-label="Close"
+                            @onclick="CloseProof"></button>
+                </div>
+                <div class="modal-body text-center">
+                    @if (_proofContentType == "application/pdf")
+                    {
+                        <iframe src="@_proofDataUrl"
+                                title="Payment proof PDF"
+                                style="width:100%;height:75vh;border:0;">
+                        </iframe>
+                    }
+                    else
+                    {
+                        <img src="@_proofDataUrl"
+                             alt="Uploaded payment proof"
+                             class="img-fluid"
+                             style="max-height:75vh;" />
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn btn-secondary"
+                            @onclick="CloseProof">
+                        Close
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private IReadOnlyList<PendingSubscriptionPayment> _payments = [];
+    private bool _loading = true;
+    private string? _error;
+    private string? _message;
+
+    private Guid? _busyPaymentId;
+    private Guid? _loadingProofPaymentId;
+    private Guid? _rejectingPaymentId;
+    private string _rejectionReason = "";
+
+    private string? _proofDataUrl;
+    private string? _proofContentType;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+
+            if (!scope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase))
+            {
+                Navigation.NavigateTo("/dashboard", replace: true);
+                return;
+            }
+
+            await LoadPendingAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _loading = false;
+        }
+    }
+
+    private async Task LoadPendingAsync(bool showLoading = true)
+    {
+        if (showLoading)
+            _loading = true;
+
+        _error = null;
+
+        try
+        {
+            _payments = await ReviewService.GetPendingAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            if (showLoading)
+                _loading = false;
+        }
+    }
+
+    private async Task ViewProofAsync(
+        PendingSubscriptionPayment payment)
+    {
+        if (_loadingProofPaymentId.HasValue ||
+            _busyPaymentId.HasValue)
+        {
+            return;
+        }
+
+        _error = null;
+        _loadingProofPaymentId = payment.PaymentId;
+
+        try
+        {
+            var proof = await ReviewService.GetProofAsync(payment.PaymentId);
+
+            _proofContentType = proof.ContentType;
+            _proofDataUrl =
+                $"data:{proof.ContentType};base64,{Convert.ToBase64String(proof.Content)}";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingProofPaymentId = null;
+        }
+    }
+
+    private void CloseProof()
+    {
+        _proofDataUrl = null;
+        _proofContentType = null;
+    }
+
+    private async Task ApproveAsync(
+        PendingSubscriptionPayment payment)
+    {
+        if (_busyPaymentId.HasValue)
+            return;
+
+        var confirmed = await JS.InvokeAsync<bool>(
+            "confirm",
+            $"Approve {payment.Amount:N2} {payment.CurrencyCode} " +
+            $"for {payment.CompanyName} ({payment.PlanName})?");
+
+        if (!confirmed)
+            return;
+
+        _error = null;
+        _message = null;
+        _busyPaymentId = payment.PaymentId;
+
+        try
+        {
+            var result = await ReviewService.ApproveAsync(payment.PaymentId);
+
+            _message =
+                $"Payment approved. Invoice: {result.InvoiceNumber}. " +
+                $"Subscription period: {result.PeriodStartUtc:yyyy-MM-dd} " +
+                $"to {result.PeriodEndUtc:yyyy-MM-dd}.";
+
+            _rejectingPaymentId = null;
+            _rejectionReason = "";
+
+            await LoadPendingAsync(showLoading: false);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busyPaymentId = null;
+        }
+    }
+
+    private void BeginReject(Guid paymentId)
+    {
+        _rejectingPaymentId = paymentId;
+        _rejectionReason = "";
+        _error = null;
+    }
+
+    private void CancelReject()
+    {
+        _rejectingPaymentId = null;
+        _rejectionReason = "";
+    }
+
+    private async Task RejectAsync(
+        PendingSubscriptionPayment payment)
+    {
+        var reason = _rejectionReason.Trim();
+
+        if (_busyPaymentId.HasValue ||
+            reason.Length is < 1 or > 1000)
+        {
+            return;
+        }
+
+        _error = null;
+        _message = null;
+        _busyPaymentId = payment.PaymentId;
+
+        try
+        {
+            await ReviewService.RejectAsync(payment.PaymentId, reason);
+
+            _message =
+                $"Payment for {payment.CompanyName} was rejected.";
+
+            _rejectingPaymentId = null;
+            _rejectionReason = "";
+
+            await LoadPendingAsync(showLoading: false);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _busyPaymentId = null;
+        }
+    }
+}

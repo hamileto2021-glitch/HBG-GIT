@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/CSM.Infrastructure/CSM.Infrastructure.csproj" />
     <ProjectReference Include="../../src/CSM.Api/CSM.Api.csproj" />
+    <ProjectReference Include="../../src/CSM.Web/CSM.Web.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,393 @@
+@page "/subscription-payment"
+@using CSM.Web.Services
+@using Microsoft.AspNetCore.Components.Forms
+@inject CustomerAvailablePlansService PlansService
+@inject CustomerManualPaymentService PaymentService
+@inject NavigationManager Navigation
+
+<PageTitle>Manual ETB Payment</PageTitle>
+
+<div class="container-fluid">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
+        <div>
+            <h3>Manual ETB Payment</h3>
+            <p class="text-muted mb-0">
+                Submit your bank or mobile-money payment details for administrator review.
+            </p>
+        </div>
+        <button class="btn btn-outline-primary"
+                @onclick="LoadAsync"
+                disabled="@(_loading || _submitting)">
+            Refresh
+        </button>
+    </div>
+
+    @if (_loading)
+    {
+        <div class="text-center py-5">
+            <div class="spinner-border" role="status"></div>
+            <p class="text-muted mt-2">Loading plans and payment history...</p>
+        </div>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="alert alert-danger" role="alert">@_error</div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(_success))
+        {
+            <div class="alert alert-success" role="status">@_success</div>
+        }
+
+        <section class="card mb-4">
+            <div class="card-header"><strong>Submit payment</strong></div>
+            <div class="card-body">
+                @if (_plans is null || !_plans.Plans.Any(
+                    p => p.Prices.Any(x =>
+                        x.PaymentMethod == "ManualEtb" &&
+                        x.CurrencyCode == "ETB")))
+                {
+                    <div class="alert alert-info mb-0">
+                        No plans currently have an active manual ETB price.
+                        Contact the administrator.
+                    </div>
+                }
+                else
+                {
+                    <EditForm OnSubmit="SubmitAsync">
+                        <div class="row g-3">
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="payment-plan">Plan</label>
+                                <select id="payment-plan"
+                                        class="form-select"
+                                        @bind="_planId"
+                                        disabled="@_submitting">
+                                    <option value="@Guid.Empty">Select a plan</option>
+                                    @foreach (var plan in _plans.Plans.Where(
+                                        p => p.Prices.Any(x =>
+                                            x.PaymentMethod == "ManualEtb" &&
+                                            x.CurrencyCode == "ETB")))
+                                    {
+                                        <option value="@plan.Id">@plan.Name (@plan.Code)</option>
+                                    }
+                                </select>
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="billing-cycle">Billing cycle</label>
+                                <select id="billing-cycle"
+                                        class="form-select"
+                                        @bind="_billingCycle"
+                                        disabled="@_submitting">
+                                    <option value="Monthly">Monthly</option>
+                                    <option value="Annual">Annual</option>
+                                </select>
+                            </div>
+
+                            @if (SelectedPrice is not null)
+                            {
+                                <div class="col-12">
+                                    <div class="alert alert-light border mb-0">
+                                        Configured price:
+                                        <strong>@SelectedPrice.Amount.ToString("N2")
+                                            @SelectedPrice.CurrencyCode</strong>
+                                        / @_billingCycle
+                                    </div>
+                                </div>
+                            }
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="payment-date">Payment date</label>
+                                <input id="payment-date"
+                                       type="date"
+                                       class="form-control"
+                                       @bind="_paymentDate"
+                                       disabled="@_submitting"
+                                       required />
+                            </div>
+
+                            <div class="col-12 col-md-6">
+                                <label class="form-label" for="payment-reference">
+                                    Bank / transaction reference
+                                </label>
+                                <input id="payment-reference"
+                                       class="form-control"
+                                       maxlength="200"
+                                       @bind="_paymentReference"
+                                       disabled="@_submitting"
+                                       required />
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label" for="proof-file">
+                                    Payment proof (PDF, JPEG, PNG; max 10 MB)
+                                </label>
+                                <InputFile id="proof-file"
+                                           OnChange="OnProofSelected"
+                                           accept=".pdf,.jpg,.jpeg,.png"
+                                           class="form-control"
+                                           disabled="@_submitting" />
+                                @if (_proofFile is not null)
+                                {
+                                    <div class="form-text">
+                                        Selected: @_proofFile.Name
+                                        (@(_proofFile.Size / 1024) KB)
+                                    </div>
+                                }
+                            </div>
+
+                            <div class="col-12">
+                                <button type="submit"
+                                        class="btn btn-primary"
+                                        disabled="@_submitting">
+                                    @(_submitting ? "Submitting..." : "Submit payment for review")
+                                </button>
+                            </div>
+                        </div>
+                    </EditForm>
+                    <p class="text-muted small mt-3 mb-0">
+                        Submission does not activate a subscription. Access changes only
+                        after an authorized administrator approves the payment.
+                    </p>
+                }
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Payment history</strong>
+                <span class="text-muted small">@_history.Count record(s)</span>
+            </div>
+            <div class="card-body">
+                @if (_history.Count == 0)
+                {
+                    <p class="text-muted mb-0">No payment submissions found.</p>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead>
+                                <tr>
+                                    <th>Submitted</th>
+                                    <th>Plan</th>
+                                    <th>Billing</th>
+                                    <th>Amount</th>
+                                    <th>Reference</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var payment in _history)
+                                {
+                                    <tr @key="payment.PaymentId">
+                                        <td class="text-nowrap">
+                                            @payment.SubmittedAtUtc.ToUniversalTime()
+                                                .ToString("yyyy-MM-dd HH:mm 'UTC'")
+                                        </td>
+                                        <td>@payment.PlanName</td>
+                                        <td>@payment.BillingCycle</td>
+                                        <td class="text-nowrap">
+                                            @payment.Amount.ToString("N2") @payment.CurrencyCode
+                                        </td>
+                                        <td>@(payment.PaymentReference ?? "—")</td>
+                                        <td>
+                                            <span class="badge @StatusClass(payment.Status)">
+                                                @payment.Status
+                                            </span>
+                                            @if (!string.IsNullOrWhiteSpace(payment.RejectionReason))
+                                            {
+                                                <div class="small text-danger mt-1">
+                                                    @payment.RejectionReason
+                                                </div>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </section>
+    }
+</div>
+
+@code {
+    private const long MaxProofLength = 10 * 1024 * 1024;
+
+    private CustomerAvailablePlansResponse? _plans;
+    private IReadOnlyList<CustomerSubscriptionPaymentHistoryItem> _history = [];
+    private Guid _planId;
+    private string _billingCycle = "Monthly";
+    private DateTime _paymentDate = DateTime.UtcNow.Date;
+    private string _paymentReference = string.Empty;
+    private IBrowserFile? _proofFile;
+    private string? _idempotencyKey;
+    private string? _error;
+    private string? _success;
+    private bool _loading = true;
+    private bool _submitting;
+
+    private CustomerAvailablePrice? SelectedPrice =>
+        _plans?.Plans.FirstOrDefault(x => x.Id == _planId)?
+            .Prices.FirstOrDefault(x =>
+                x.PaymentMethod == "ManualEtb" &&
+                x.CurrencyCode == "ETB" &&
+                x.BillingCycle == _billingCycle);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+
+        try
+        {
+            _plans = await PlansService.GetAvailablePlansAsync();
+            _history = await PaymentService.GetPaymentHistoryAsync();
+
+            if (_planId == Guid.Empty)
+            {
+                _planId = _plans.Plans.FirstOrDefault(p =>
+                    p.Prices.Any(x =>
+                        x.PaymentMethod == "ManualEtb" &&
+                        x.CurrencyCode == "ETB"))?.Id ?? Guid.Empty;
+            }
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch
+        {
+            _error = "Subscription payment information is temporarily unavailable. Please try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void OnProofSelected(InputFileChangeEventArgs args)
+    {
+        _error = null;
+        _proofFile = args.File;
+
+        if (_proofFile.Size <= 0 || _proofFile.Size > MaxProofLength)
+        {
+            _proofFile = null;
+            _error = "Proof file must be between 1 byte and 10 MB.";
+            return;
+        }
+
+        var extension = Path.GetExtension(args.File.Name).ToLowerInvariant();
+        if (extension is not (".pdf" or ".jpg" or ".jpeg" or ".png"))
+        {
+            _proofFile = null;
+            _error = "Only PDF, JPEG, and PNG proof files are accepted.";
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        _error = null;
+        _success = null;
+
+        if (_planId == Guid.Empty || SelectedPrice is null)
+        {
+            _error = "Select a plan and billing cycle with a configured manual ETB price.";
+            return;
+        }
+
+        if (!DateOnly.TryParseExact(
+            _paymentDate.ToString("yyyy-MM-dd"),
+            "yyyy-MM-dd",
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,
+            out _))
+        {
+            _error = "Enter a valid payment date.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_paymentReference) ||
+            _paymentReference.Trim().Length > 200)
+        {
+            _error = "Enter a payment reference of no more than 200 characters.";
+            return;
+        }
+
+        if (_proofFile is null)
+        {
+            _error = "Select the payment proof file.";
+            return;
+        }
+
+        _submitting = true;
+
+        // Keep the same key after a failed attempt so a retry is idempotent.
+        _idempotencyKey ??= Guid.NewGuid().ToString("D");
+
+        try
+        {
+            var result = await PaymentService.SubmitManualEtbAsync(
+                _planId,
+                _billingCycle,
+                _paymentDate.ToString("yyyy-MM-dd"),
+                _paymentReference.Trim(),
+                _proofFile,
+                _idempotencyKey);
+
+            _success = $"Payment submitted. Reference ID: {result.PaymentId}. Status: {result.Status}.";
+            _idempotencyKey = null;
+            _paymentReference = string.Empty;
+            _proofFile = null;
+
+        }
+        catch (HttpRequestException ex) when (
+            ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _submitting = false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(_success))
+        {
+            try
+            {
+                _history = await PaymentService.GetPaymentHistoryAsync();
+            }
+            catch
+            {
+                _error = "Payment was submitted successfully, but payment history could not be refreshed. Use Refresh to reload it.";
+            }
+        }
+    }
+
+    private static string StatusClass(string status) =>
+        status.Equals("Approved", StringComparison.OrdinalIgnoreCase) ||
+        status.Equals("Succeeded", StringComparison.OrdinalIgnoreCase)
+            ? "bg-success"
+            : status.Equals("Pending", StringComparison.OrdinalIgnoreCase) ||
+              status.Equals("Processing", StringComparison.OrdinalIgnoreCase)
+                ? "bg-warning text-dark"
+                : status.Equals("Rejected", StringComparison.OrdinalIgnoreCase) ||
+                  status.Equals("Failed", StringComparison.OrdinalIgnoreCase)
+                    ? "bg-danger"
+                    : "bg-secondary";
+}

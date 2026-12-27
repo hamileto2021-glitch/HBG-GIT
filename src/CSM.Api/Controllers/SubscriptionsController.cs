@@ -107,6 +107,44 @@ public sealed class SubscriptionsController : CurrentUserControllerBase
         });
     }
 
+    [HttpGet("payments/history")]
+    public async Task<IActionResult> GetPaymentHistory(
+        CancellationToken cancellationToken)
+    {
+        var companyIdValue = User.FindFirst("company_id")?.Value;
+
+        if (!Guid.TryParse(companyIdValue, out var companyId) ||
+            companyId == Guid.Empty)
+        {
+            return Forbid();
+        }
+
+        var payments = await _db.SubscriptionPayments
+            .AsNoTracking()
+            .Where(x => x.CompanySubscription.CompanyId == companyId)
+            .OrderByDescending(x => x.SubmittedAtUtc)
+            .Select(x => new
+            {
+                paymentId = x.Id,
+                planCode = x.PlanCodeSnapshot,
+                planName = x.PlanNameSnapshot,
+                billingCycle = x.BillingCycle.ToString(),
+                paymentMethod = x.PaymentMethod.ToString(),
+                status = x.Status.ToString(),
+                amount = x.Amount,
+                currencyCode = x.CurrencyCode,
+                paymentDate = x.PaymentDate,
+                paymentReference = x.PaymentReference,
+                rejectionReason = x.RejectionReason,
+                submittedAtUtc = x.SubmittedAtUtc,
+                reviewedAtUtc = x.ReviewedAtUtc,
+                processedAtUtc = x.ProcessedAtUtc
+            })
+            .ToListAsync(cancellationToken);
+
+        return Ok(payments);
+    }
+
     [HttpPost("payments/manual-etb")]
     [RequestSizeLimit(10 * 1024 * 1024 + 256 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024 + 256 * 1024)]

@@ -150,6 +150,12 @@
                         <span class="nav-label">Companies</span>
                     </NavLink>
                 </div>
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="/subscription-payment-review">
+                        <span class="bi bi-receipt-cutoff nav-icon" aria-hidden="true"></span>
+                        <span class="nav-label">Payment Review</span>
+                    </NavLink>
+                </div>
             }
 
             @if (HasPermission("Users_View"))
@@ -262,6 +268,12 @@
                     <NavLink class="nav-link" href="/available-plans">
                         <span class="bi bi-list-ul nav-icon" aria-hidden="true"></span>
                         <span class="nav-label">Available Plans</span>
+                    </NavLink>
+                </div>
+                <div class="nav-item">
+                    <NavLink class="nav-link" href="/subscription-payment">
+                        <span class="bi bi-receipt nav-icon" aria-hidden="true"></span>
+                        <span class="nav-label">Manual ETB Payment</span>
                     </NavLink>
                 </div>
             }

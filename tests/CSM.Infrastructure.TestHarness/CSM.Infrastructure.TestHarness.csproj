@@ -8,5 +8,6 @@
   <ItemGroup>
     <ProjectReference Include="../CSM.Infrastructure.Tests/CSM.Infrastructure.Tests.csproj" />
     <ProjectReference Include="../../src/CSM.Api/CSM.Api.csproj" />
+    <ProjectReference Include="../../src/CSM.Web/CSM.Web.csproj" />
   </ItemGroup>
 </Project>

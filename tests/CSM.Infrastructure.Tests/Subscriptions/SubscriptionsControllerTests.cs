@@ -248,6 +248,177 @@ public sealed class SubscriptionsControllerTests
         Assert.Equal(CompanyA, evaluator.LastCompanyId);
     }
 
+
+    [Fact]
+    public async Task GetPaymentHistory_WhenCompanyClaimIsMissing_ReturnsForbid()
+    {
+        await using var db = await CreateDbAsync();
+        var controller = CreateController(db, null, new FakeEvaluator());
+
+        var result = await controller.GetPaymentHistory(CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(result);
+    }
+
+    [Theory]
+    [InlineData("not-a-guid")]
+    [InlineData("00000000-0000-0000-0000-000000000000")]
+    public async Task GetPaymentHistory_WhenCompanyClaimIsInvalid_ReturnsForbid(
+        string claim)
+    {
+        await using var db = await CreateDbAsync();
+        var controller = CreateController(db, claim, new FakeEvaluator());
+
+        var result = await controller.GetPaymentHistory(CancellationToken.None);
+
+        Assert.IsType<ForbidResult>(result);
+    }
+
+    [Fact]
+    public async Task GetPaymentHistory_ReturnsOnlyAuthenticatedCompanyPaymentsInDescendingOrder()
+    {
+        await using var db = await CreateDbAsync();
+
+        var companyA = new Company
+        {
+            Id = CompanyA,
+            Code = "A",
+            Name = "Company A"
+        };
+
+        var companyB = new Company
+        {
+            Id = CompanyB,
+            Code = "B",
+            Name = "Company B"
+        };
+
+        var planA = new SubscriptionPlan
+        {
+            Code = "STARTER",
+            Name = "Starter"
+        };
+
+        var planB = new SubscriptionPlan
+        {
+            Code = "ENTERPRISE",
+            Name = "Enterprise"
+        };
+
+        db.Companies.AddRange(companyA, companyB);
+        db.SubscriptionPlans.AddRange(planA, planB);
+
+        var subscriptionA = new CompanySubscription
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = CompanyA,
+            SubscriptionPlan = planA,
+            Status = SubscriptionStatus.Trialing,
+            BillingCycle = SubscriptionBillingCycle.Monthly,
+            CurrencyCode = "ETB",
+            PriceAmount = 3500m,
+            StartedAtUtc = DateTime.UtcNow,
+            CurrentPeriodStartUtc = DateTime.UtcNow,
+            CurrentPeriodEndUtc = DateTime.UtcNow.AddDays(30)
+        };
+
+        var subscriptionB = new CompanySubscription
+        {
+            Id = Guid.NewGuid(),
+            CompanyId = CompanyB,
+            SubscriptionPlan = planB,
+            Status = SubscriptionStatus.Active,
+            BillingCycle = SubscriptionBillingCycle.Annual,
+            CurrencyCode = "ETB",
+            PriceAmount = 240000m,
+            StartedAtUtc = DateTime.UtcNow,
+            CurrentPeriodStartUtc = DateTime.UtcNow,
+            CurrentPeriodEndUtc = DateTime.UtcNow.AddDays(365)
+        };
+
+        db.CompanySubscriptions.AddRange(subscriptionA, subscriptionB);
+        await db.SaveChangesAsync();
+
+        var olderPayment = new SubscriptionPayment
+        {
+            CompanySubscriptionId = subscriptionA.Id,
+            SubscriptionPlanId = planA.Id,
+            BillingCycle = SubscriptionBillingCycle.Monthly,
+            PlanCodeSnapshot = "STARTER",
+            PlanNameSnapshot = "Starter",
+            PaymentMethod = SubscriptionPaymentMethod.ManualEtb,
+            Status = SubscriptionPaymentStatus.Rejected,
+            Amount = 3500m,
+            PaymentDate = DateOnly.FromDateTime(DateTime.UtcNow.Date),
+            CurrencyCode = "ETB",
+            PaymentReference = "A-OLDER",
+            RejectionReason = "Unclear proof",
+            SubmittedAtUtc = DateTime.UtcNow.AddMinutes(-10)
+        };
+
+        var newerPayment = new SubscriptionPayment
+        {
+            CompanySubscriptionId = subscriptionA.Id,
+            SubscriptionPlanId = planA.Id,
+            BillingCycle = SubscriptionBillingCycle.Monthly,
+            PlanCodeSnapshot = "STARTER",
+            PlanNameSnapshot = "Starter",
+            PaymentMethod = SubscriptionPaymentMethod.ManualEtb,
+            Status = SubscriptionPaymentStatus.Pending,
+            Amount = 3500m,
+            PaymentDate = DateOnly.FromDateTime(DateTime.UtcNow.Date),
+            CurrencyCode = "ETB",
+            PaymentReference = "A-NEWER",
+            SubmittedAtUtc = DateTime.UtcNow
+        };
+
+        var otherCompanyPayment = new SubscriptionPayment
+        {
+            CompanySubscriptionId = subscriptionB.Id,
+            SubscriptionPlanId = planB.Id,
+            BillingCycle = SubscriptionBillingCycle.Annual,
+            PlanCodeSnapshot = "ENTERPRISE",
+            PlanNameSnapshot = "Enterprise",
+            PaymentMethod = SubscriptionPaymentMethod.ManualEtb,
+            Status = SubscriptionPaymentStatus.Approved,
+            Amount = 240000m,
+            PaymentDate = DateOnly.FromDateTime(DateTime.UtcNow.Date),
+            CurrencyCode = "ETB",
+            PaymentReference = "B-PRIVATE",
+            SubmittedAtUtc = DateTime.UtcNow.AddMinutes(5)
+        };
+
+        db.SubscriptionPayments.AddRange(
+            olderPayment,
+            newerPayment,
+            otherCompanyPayment);
+
+        await db.SaveChangesAsync();
+
+        var controller = CreateController(
+            db,
+            CompanyA.ToString(),
+            new FakeEvaluator());
+
+        var result = await controller.GetPaymentHistory(CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var payments = Assert.IsAssignableFrom<System.Collections.IEnumerable>(
+            ok.Value).Cast<object>().ToList();
+
+        Assert.Equal(2, payments.Count);
+        Assert.Equal(newerPayment.Id, Property(payments[0], "paymentId"));
+        Assert.Equal(olderPayment.Id, Property(payments[1], "paymentId"));
+        Assert.Equal("A-NEWER", Property(payments[0], "paymentReference"));
+        Assert.Equal("A-OLDER", Property(payments[1], "paymentReference"));
+        Assert.Equal("Unclear proof", Property(payments[1], "rejectionReason"));
+        Assert.DoesNotContain(
+            payments,
+            payment => Equals(
+                Property(payment, "paymentReference"),
+                "B-PRIVATE"));
+    }
+
     private sealed class FakePaymentService : ISubscriptionPaymentService
     {
         public Task<SubscriptionPaymentSubmissionResult> SubmitManualEtbAsync(
