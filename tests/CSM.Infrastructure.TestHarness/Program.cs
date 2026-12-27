@@ -9,6 +9,7 @@ var testClassNames = new[]
     "SubscriptionsControllerTests",
     "AvailableSubscriptionPlansControllerTests",
     "SubscriptionPaymentReviewServiceTests",
+    "SubscriptionPaymentReviewControllerTests",
     "SubscriptionPaymentServiceTests",
     "CustomerManualPaymentServiceTests"
 };
