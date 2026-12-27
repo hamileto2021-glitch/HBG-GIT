@@ -136,6 +136,68 @@ public sealed class CustomerSubscriptionWebServiceTests
         Assert.True(result.Access!.HasFullAccess);
     }
 
+
+    [Fact]
+    public async Task GetMySubscription_WhenApiRejectsRequest_PreservesStatusCode()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.BadGateway)));
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerSubscriptionService(factory, CreateAuthService(factory));
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(
+            () => service.GetMySubscriptionAsync());
+
+        Assert.Equal(HttpStatusCode.BadGateway, exception.StatusCode);
+        Assert.Equal("Subscription overview request failed.", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetMySubscription_WhenApiReturnsEmptyBody_ThrowsJsonException()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(string.Empty)
+            }));
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerSubscriptionService(factory, CreateAuthService(factory));
+
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(
+            () => service.GetMySubscriptionAsync());
+    }
+
+    [Fact]
+    public async Task GetPaymentHistory_WhenApiRejectsRequest_PreservesStatusCode()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.BadGateway)));
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerManualPaymentService(factory, CreateAuthService(factory));
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(
+            () => service.GetPaymentHistoryAsync());
+
+        Assert.Equal(HttpStatusCode.BadGateway, exception.StatusCode);
+        Assert.Equal("Payment history request failed.", exception.Message);
+    }
+
+    [Fact]
+    public async Task GetPaymentHistory_WhenApiReturnsNull_ReturnsEmptyList()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("null", Encoding.UTF8, "application/json")
+            }));
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerManualPaymentService(factory, CreateAuthService(factory));
+
+        var result = await service.GetPaymentHistoryAsync();
+
+        Assert.Empty(result);
+    }
+
     [Fact]
     public async Task GetAvailablePlans_SendsAuthenticatedRequestAndDeserializesPlans()
     {
