@@ -200,6 +200,44 @@ public sealed class CustomerSubscriptionWebServiceTests
     }
 
     [Fact]
+    public async Task GetAvailablePlans_WhenApiRejectsRequest_PreservesStatusCode()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerAvailablePlansService(
+            factory, CreateAuthService(factory));
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(
+            () => service.GetAvailablePlansAsync());
+
+        Assert.Equal(
+            HttpStatusCode.ServiceUnavailable,
+            exception.StatusCode);
+        Assert.Equal(
+            "Available subscription plans request failed.",
+            exception.Message);
+    }
+
+    [Fact]
+    public async Task GetAvailablePlans_WhenApiReturnsEmptyBody_ThrowsJsonException()
+    {
+        var client = CreateClient(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(string.Empty)
+            }));
+
+        var factory = new FakeHttpClientFactory(client);
+        var service = new CustomerAvailablePlansService(
+            factory, CreateAuthService(factory));
+
+        await Assert.ThrowsAsync<System.Text.Json.JsonException>(
+            () => service.GetAvailablePlansAsync());
+    }
+
+    [Fact]
     public async Task GetPaymentHistory_SendsAuthenticatedRequestAndDeserializesHistory()
     {
         var client = CreateClient(request =>
