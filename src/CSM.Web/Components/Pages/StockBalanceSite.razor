@@ -75,6 +75,27 @@
         }
     }
 
+    @if (totalCount > 0)
+    {
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber <= 1 || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber - 1)">
+                Previous
+            </button>
+
+            <small class="text-muted">
+                Page @pageNumber of @totalPages · @totalCount records
+            </small>
+
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber >= totalPages || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber + 1)">
+                Next
+            </button>
+        </div>
+    }
+
 </div>
 
 @code {
@@ -82,6 +103,10 @@
     public Guid SiteId { get; set; }
 
     private List<StockBalanceResponse> balances = [];
+    private const int PageSize = 20;
+    private int pageNumber = 1;
+    private int totalPages;
+    private int totalCount;
     private string siteName = "";
     private bool loading = true;
     private bool loaded;
@@ -91,20 +116,32 @@
         if (!firstRender || loaded)
             return;
 
+        await LoadPageAsync();
         loaded = true;
+        StateHasChanged();
+    }
 
-        balances = await InventoryService.GetStockBySiteAsync(SiteId);
+    private async Task LoadPageAsync(int? requestedPage = null)
+    {
+        loading = true;
+        var result = await InventoryService.GetPagedStockBalancesAsync(
+            SiteId, requestedPage ?? pageNumber, PageSize);
+
+        balances = result.Items.ToList();
+        pageNumber = result.PageNumber;
+        totalPages = result.TotalPages;
+        totalCount = result.TotalCount;
 
         var sites = await ProjectService.GetSitesAsync();
-
-        siteName = sites
-            .FirstOrDefault(x => x.Id == SiteId)?.Name
+        siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name
             ?? "Construction Site";
 
         loading = false;
-
-        StateHasChanged();
     }
+
+    private Task ChangePageAsync(int page)
+        => LoadPageAsync(page);
+
 
     void GoBack()
         => Navigation.NavigateTo("/stock-balance");

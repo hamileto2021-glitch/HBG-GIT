@@ -152,6 +152,149 @@ if (siteId.HasValue)
         return employees.Select(Map).ToArray();
     }
 
+    public async Task<PagedEmployeeResponse> GetPagedAsync(
+        Guid currentUserId,
+        int pageNumber = 1,
+        int pageSize = 20,
+        EmployeeStatus? status = null,
+        EmployeeScope? employeeScope = null,
+        Guid? siteId = null,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(
+            currentUserId,
+            cancellationToken);
+
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        var employeeId = actor.EmployeeId;
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+
+        if (HasRole(actor, AppRoles.Employee) && employeeId is null)
+        {
+            throw new EmployeeManagementException(
+                "No employee record is linked to this user.");
+        }
+
+        IQueryable<Employee> query =
+            _dbContext.Employees.AsNoTracking();
+
+        if (IsSuperAdmin(actor))
+        {
+            query = query.IgnoreQueryFilters()
+                .Where(x => !x.IsDeleted);
+        }
+
+        if (HasRole(actor, AppRoles.Employee))
+        {
+            query = query.Where(
+                x => x.Id == employeeId.GetValueOrDefault());
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+
+            query = query.Where(x => x.CompanyId == companyId);
+
+            var authorizedSiteIds = await GetAuthorizedSiteIdsAsync(
+                actor,
+                cancellationToken);
+
+            if (!HasRole(actor, AppRoles.Employee))
+            {
+                if (authorizedSiteIds.Count > 0)
+                {
+                    query = query.Where(employee =>
+                        employee.EmployeeScope == EmployeeScope.Site &&
+                        _dbContext.SiteAssignments.Any(assignment =>
+                            assignment.EmployeeId == employee.Id &&
+                            !assignment.IsDeleted &&
+                            assignment.ConstructionSite.IsActive &&
+                            !assignment.ConstructionSite.IsDeleted &&
+                            assignment.StartDate <= today &&
+                            (assignment.EndDate == null || assignment.EndDate >= today) &&
+                            authorizedSiteIds.Contains(assignment.ConstructionSiteId)));
+
+                    if (siteId.HasValue &&
+                        !authorizedSiteIds.Contains(siteId.Value))
+                    {
+                        throw new EmployeeManagementException(
+                            "You are not assigned to this site's employee scope.");
+                    }
+                }
+                else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+                {
+                    query = query.Where(employee => false);
+                }
+
+                if (siteId.HasValue &&
+                    !await UserSiteScope.HasAccessToSiteAsync(
+                        _dbContext,
+                        actor,
+                        GetActorCompanyId(actor),
+                        siteId.Value,
+                        cancellationToken))
+                {
+                    throw new EmployeeManagementException(
+                        "You are not authorized to access this site's employee scope.");
+                }
+            }
+        }
+
+        if (siteId.HasValue)
+        {
+            query = query.Where(employee =>
+                _dbContext.SiteAssignments.Any(assignment =>
+                    assignment.EmployeeId == employee.Id &&
+                    !assignment.IsDeleted &&
+                    assignment.ConstructionSite.IsActive &&
+                    !assignment.ConstructionSite.IsDeleted &&
+                    assignment.StartDate <= today &&
+                    assignment.ConstructionSiteId == siteId.Value &&
+                    (assignment.EndDate == null || assignment.EndDate >= today)));
+        }
+
+        if (status.HasValue)
+        {
+            query = query.Where(x => x.Status == status.Value);
+        }
+
+        if (employeeScope.HasValue)
+        {
+            query = query.Where(
+                x => x.EmployeeScope == employeeScope.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var skip = (int)Math.Min(
+            (long)(pageNumber - 1) * pageSize,
+            int.MaxValue);
+
+        var employees = await query
+            .OrderBy(x => x.EmployeeNumber)
+            .ThenBy(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var totalPages = (int)Math.Ceiling(
+            totalCount / (double)pageSize);
+
+        return new PagedEmployeeResponse(
+            employees.Select(Map).ToArray(),
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
+    }
+
     public async Task<EmployeeResponse> GetByIdAsync(
         Guid currentUserId,
         Guid employeeId,

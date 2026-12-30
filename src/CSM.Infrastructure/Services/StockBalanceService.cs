@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockBalances;
 using CSM.Application.Inventory.StockBalances.Dtos;
@@ -89,6 +90,91 @@ if (!IsSuperAdmin(actor))
         return records
             .Select(Map)
             .ToArray();
+    }
+
+    public async Task<PagedResponse<StockBalanceResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        Guid? materialId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(
+            currentUserId,
+            cancellationToken);
+
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        var query = BuildQuery();
+
+
+if (!IsSuperAdmin(actor))
+{
+    var companyId = GetActorCompanyId(actor);
+
+    query = query.Where(
+        x => x.CompanyId == companyId);
+}
+
+if (!IsSuperAdmin(actor))
+{
+    var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+        _dbContext,
+        actor,
+        GetActorCompanyId(actor),
+        cancellationToken);
+
+    if (assignedSiteIds.Count > 0)
+    {
+        query = query.Where(
+            x => assignedSiteIds.Contains(x.ConstructionSiteId));
+    } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+}
+
+
+        if (constructionSiteId.HasValue)
+        {
+            query = query.Where(
+                x => x.ConstructionSiteId ==
+                    constructionSiteId.Value);
+        }
+
+        if (materialId.HasValue)
+        {
+            query = query.Where(
+                x => x.MaterialId ==
+                    materialId.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var records = await query
+            .OrderBy(x => x.ConstructionSite.Name)
+            .ThenBy(x => x.Material.Name)
+            .ThenBy(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var responses = records.Select(Map).ToArray();
+
+        return new PagedResponse<StockBalanceResponse>(
+            responses,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockBalanceResponse> GetByIdAsync(

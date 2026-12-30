@@ -21,6 +21,49 @@ public sealed class InventoryService : IInventoryService
         _notifications = notifications;
     }
 
+    private async Task<CSM.Web.Models.PagedResponse<T>> GetPagedAsync<T>(
+        string url)
+    {
+        var http = _factory.CreateClient("CSM.Api");
+        await _authService.ApplyAuthenticationAsync(http);
+        var response = await http.GetAsync(url);
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<CSM.Web.Models.PagedResponse<T>>()
+            ?? new CSM.Web.Models.PagedResponse<T>(
+                Array.Empty<T>(), 1, 20, 0, 0, false, false);
+    }
+
+    public Task<CSM.Web.Models.PagedResponse<StockBalanceResponse>> GetPagedStockBalancesAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockBalanceResponse>(
+            $"StockBalances/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+    public Task<CSM.Web.Models.PagedResponse<StockMovementResponse>> GetPagedStockMovementsAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockMovementResponse>(
+            $"StockMovements/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+    public Task<CSM.Web.Models.PagedResponse<StockTransferResponse>> GetPagedStockTransfersAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockTransferResponse>(
+            $"StockTransfers/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+    public Task<CSM.Web.Models.PagedResponse<StockAdjustmentResponse>> GetPagedStockAdjustmentsAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockAdjustmentResponse>(
+            $"StockAdjustments/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+    public Task<CSM.Web.Models.PagedResponse<StockIssueResponse>> GetPagedStockIssuesAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockIssueResponse>(
+            $"StockIssues/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
+    public Task<CSM.Web.Models.PagedResponse<StockReturnResponse>> GetPagedStockReturnsAsync(
+        Guid constructionSiteId, int pageNumber = 1, int pageSize = 20) =>
+        GetPagedAsync<StockReturnResponse>(
+            $"StockReturns/paged?constructionSiteId={constructionSiteId}&pageNumber={pageNumber}&pageSize={pageSize}");
+
     public async Task<List<CSM.Web.Models.Procurement.StockBalanceResponse>>
         GetStockBalancesAsync(
             Guid? constructionSiteId = null,

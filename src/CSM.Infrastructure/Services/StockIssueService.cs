@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using System.Data;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockIssues;
@@ -149,6 +150,149 @@ public sealed class StockIssueService : IStockIssueService
         }
 
         return responses;
+    }
+
+    public async Task<PagedResponse<StockIssueResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        var query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x => x.MovementType == StockMovementType.Issue)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .AsQueryable();
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+
+            query = query.Where(x => x.CompanyId == companyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                GetActorCompanyId(actor),
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        if (constructionSiteId.HasValue)
+        {
+            query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var records = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var issueIds = records.Select(x => x.Id).ToArray();
+
+        var usageQuery = _dbContext.DailyMaterialUsages
+            .AsNoTracking()
+            .Where(x =>
+                x.StockIssueMovementId.HasValue &&
+                issueIds.Contains(x.StockIssueMovementId.Value) &&
+                !x.IsDeleted);
+
+        var directReturnQuery = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x =>
+                x.MovementType == StockMovementType.Return &&
+                x.ReferenceType == "StockReturn" &&
+                x.ReferenceId.HasValue &&
+                issueIds.Contains(x.ReferenceId.Value));
+
+        if (IsSuperAdmin(actor))
+        {
+            usageQuery = usageQuery.IgnoreQueryFilters();
+            directReturnQuery = directReturnQuery.IgnoreQueryFilters();
+        }
+        else
+        {
+            var companyId = GetActorCompanyId(actor);
+            usageQuery = usageQuery.Where(x => x.CompanyId == companyId);
+            directReturnQuery = directReturnQuery.Where(x => x.CompanyId == companyId);
+        }
+
+        var usageTotals = await usageQuery
+            .GroupBy(x => x.StockIssueMovementId!.Value)
+            .Select(group => new
+            {
+                IssueId = group.Key,
+                Allocated = group.Sum(x => x.QuantityIssued),
+                Used = group.Sum(x => x.QuantityUsed),
+                Returned = group.Sum(x => x.QuantityReturned)
+            })
+            .ToDictionaryAsync(x => x.IssueId, cancellationToken);
+
+        var directReturnTotals = await directReturnQuery
+            .GroupBy(x => x.ReferenceId!.Value)
+            .Select(group => new
+            {
+                IssueId = group.Key,
+                Returned = group.Sum(x => x.Quantity)
+            })
+            .ToDictionaryAsync(x => x.IssueId, cancellationToken);
+
+        var responses = records.Select(Map).ToList();
+        foreach (var response in responses)
+        {
+            usageTotals.TryGetValue(response.StockMovementId, out var usage);
+            directReturnTotals.TryGetValue(response.StockMovementId, out var directReturns);
+
+            response.RemainingDailyUsageAllocationQuantity = Math.Max(
+                0m,
+                response.QuantityIssued -
+                (usage?.Allocated ?? 0m) -
+                (directReturns?.Returned ?? 0m));
+
+            response.RemainingReturnableQuantity = Math.Max(
+                0m,
+                response.QuantityIssued -
+                (usage?.Used ?? 0m) -
+                (usage?.Returned ?? 0m) -
+                (directReturns?.Returned ?? 0m));
+        }
+
+        return new PagedResponse<StockIssueResponse>(
+            responses,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockIssueResponse> GetByIdAsync(

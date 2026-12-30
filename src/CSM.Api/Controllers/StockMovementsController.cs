@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CSM.Application.Common.Exceptions;
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Security;
 using CSM.Application.Inventory.StockMovements;
 using CSM.Application.Inventory.StockMovements.Dtos;
@@ -45,6 +46,32 @@ public sealed class StockMovementsController : ControllerBase
                     toUtc,
                     cancellationToken);
 
+            return Ok(result);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
+    }
+
+    [HttpGet("paged")]
+    [Authorize(Policy = "Procurement.Inventory.View")]
+    public async Task<ActionResult<PagedResponse<StockMovementResponse>>> GetPaged(
+        [FromQuery] Guid? constructionSiteId,
+        [FromQuery] Guid? materialId,
+        [FromQuery] StockMovementType? movementType,
+        [FromQuery] DateTime? fromUtc,
+        [FromQuery] DateTime? toUtc,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _stockMovementService.GetPagedAsync(
+                GetCurrentUserId(), constructionSiteId, materialId,
+                movementType, fromUtc, toUtc, pageNumber, pageSize,
+                cancellationToken);
             return Ok(result);
         }
         catch (ManagementException ex)

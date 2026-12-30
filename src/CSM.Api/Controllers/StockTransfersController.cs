@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using CSM.Application.Common.Exceptions;
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Security;
 using CSM.Application.Inventory.StockTransfers;
 using CSM.Application.Inventory.StockTransfers.Dtos;
@@ -31,6 +32,26 @@ public sealed class StockTransfersController : ControllerBase
             cancellationToken);
 
         return Ok(result);
+    }
+
+    [HttpGet("paged")]
+    [Authorize(Policy = "Procurement.Inventory.View")]
+    public async Task<ActionResult<PagedResponse<StockTransferResponse>>> GetPaged(
+        [FromQuery] Guid? constructionSiteId = null,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _stockTransferService.GetPagedAsync(
+                GetCurrentUserId(), constructionSiteId, pageNumber, pageSize, cancellationToken);
+            return Ok(result);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
     }
 
     [HttpPost]

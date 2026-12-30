@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockMovements;
 using CSM.Application.Inventory.StockMovements.Dtos;
@@ -122,6 +123,124 @@ public sealed class StockMovementService : IStockMovementService
         return records
             .Select(record => Map(record))
             .ToArray();
+    }
+
+    public async Task<PagedResponse<StockMovementResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        Guid? materialId = null,
+        StockMovementType? movementType = null,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(
+            currentUserId,
+            cancellationToken);
+
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        ValidateDateRange(
+            fromUtc,
+            toUtc);
+
+        var query = BuildQuery();
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId =
+                GetActorCompanyId(actor);
+
+            query = query.Where(
+                x => x.CompanyId == companyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                GetActorCompanyId(actor),
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        if (constructionSiteId.HasValue)
+        {
+            query = query.Where(
+                x =>
+                    x.StockItem.ConstructionSiteId ==
+                    constructionSiteId.Value);
+        }
+
+        if (materialId.HasValue)
+        {
+            query = query.Where(
+                x =>
+                    x.StockItem.MaterialId ==
+                    materialId.Value);
+        }
+
+        if (movementType.HasValue)
+        {
+            query = query.Where(
+                x =>
+                    x.MovementType ==
+                    movementType.Value);
+        }
+
+        if (fromUtc.HasValue)
+        {
+            query = query.Where(
+                x =>
+                    x.MovementDateUtc >=
+                    fromUtc.Value);
+        }
+
+        if (toUtc.HasValue)
+        {
+            query = query.Where(
+                x =>
+                    x.MovementDateUtc <=
+                    toUtc.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var records = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var responses = records
+            .Select(record => Map(record))
+            .ToArray();
+
+        return new PagedResponse<StockMovementResponse>(
+            responses,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockMovementResponse> GetByIdAsync(

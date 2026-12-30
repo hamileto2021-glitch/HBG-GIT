@@ -52,6 +52,35 @@ public sealed class EmployeesController : ControllerBase
         }
     }
 
+    [HttpGet("paged")]
+    [Authorize(Policy = "HRM.Employee.View")]
+    public async Task<ActionResult<PagedEmployeeResponse>> GetPaged(
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        [FromQuery] EmployeeStatus? status = null,
+        [FromQuery] EmployeeScope? employeeScope = null,
+        [FromQuery] Guid? siteId = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var result = await _employeeService.GetPagedAsync(
+                GetCurrentUserId(),
+                pageNumber,
+                pageSize,
+                status,
+                employeeScope,
+                siteId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(this, ex);
+        }
+    }
+
     [HttpGet("{employeeId:guid}")]
     [Authorize(Policy = "HRM.Employee.View")]
     public async Task<ActionResult<EmployeeResponse>> GetById(

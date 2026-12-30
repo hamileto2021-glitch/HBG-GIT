@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using CSM.Application.Inventory.StockMovements.Dtos;
 using CSM.Domain.Enums;
 
@@ -12,6 +13,17 @@ public interface IStockMovementService
         StockMovementType? movementType = null,
         DateTime? fromUtc = null,
         DateTime? toUtc = null,
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResponse<StockMovementResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        Guid? materialId = null,
+        StockMovementType? movementType = null,
+        DateTime? fromUtc = null,
+        DateTime? toUtc = null,
+        int pageNumber = 1,
+        int pageSize = 20,
         CancellationToken cancellationToken = default);
 
     Task<StockMovementResponse> GetByIdAsync(

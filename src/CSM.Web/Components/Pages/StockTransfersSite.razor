@@ -110,6 +110,27 @@ else
             }
         }
 
+    @if (totalCount > 0)
+    {
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber <= 1 || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber - 1)">
+                Previous
+            </button>
+
+            <small class="text-muted">
+                Page @pageNumber of @totalPages · @totalCount records
+            </small>
+
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber >= totalPages || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber + 1)">
+                Next
+            </button>
+        </div>
+    }
+
     </div>
 }
 
@@ -121,6 +142,10 @@ else
     public Guid SiteId { get; set; }
 
     private List<StockTransferResponse> transfers = [];
+    private const int PageSize = 20;
+    private int pageNumber = 1;
+    private int totalPages;
+    private int totalCount;
 
     private bool loading = true;
     private bool loaded;
@@ -132,30 +157,32 @@ else
         if (!firstRender || loaded)
             return;
 
+        await LoadPageAsync();
         loaded = true;
+        StateHasChanged();
+    }
 
-        Console.WriteLine("STEP 1");
+    private async Task LoadPageAsync(int? requestedPage = null)
+    {
+        loading = true;
+        var result = await InventoryService.GetPagedStockTransfersAsync(
+            SiteId, requestedPage ?? pageNumber, PageSize);
 
-        var all = await InventoryService.GetStockTransfersAsync();
-
-        Console.WriteLine($"STEP 2 - Transfers: {all.Count}");
-
-        transfers = all
-            .Where(x => x.FromSiteId == SiteId || x.ToSiteId == SiteId)
-            .OrderByDescending(x => x.TransferDateUtc)
-            .ToList();
-
-        Console.WriteLine($"STEP 3 - Filtered: {transfers.Count}");
+        transfers = result.Items.ToList();
+        pageNumber = result.PageNumber;
+        totalPages = result.TotalPages;
+        totalCount = result.TotalCount;
 
         var sites = await ProjectService.GetSitesAsync();
-
         siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name
             ?? "Construction Site";
 
         loading = false;
-
-        StateHasChanged();
     }
+
+    private Task ChangePageAsync(int page)
+        => LoadPageAsync(page);
+
 
     void GoBack()
         => Navigation.NavigateTo("/stock-transfers");

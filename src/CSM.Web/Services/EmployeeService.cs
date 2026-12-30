@@ -73,6 +73,42 @@ public sealed class EmployeeService : IEmployeeService
             List<EmployeeResponse>>(url) ?? [];
     }
 
+    public async Task<PagedEmployeeResponse> GetPagedEmployeesAsync(
+        int pageNumber = 1,
+        int pageSize = 20,
+        string? status = null,
+        string? employeeScope = null,
+        Guid? siteId = null)
+    {
+        var client = await ClientAsync();
+
+        var query = new List<string>
+        {
+            $"pageNumber={Math.Max(1, pageNumber)}",
+            $"pageSize={Math.Clamp(pageSize, 1, 100)}"
+        };
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query.Add($"status={Uri.EscapeDataString(status)}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(employeeScope))
+        {
+            query.Add($"employeeScope={Uri.EscapeDataString(employeeScope)}");
+        }
+
+        if (siteId.HasValue)
+        {
+            query.Add($"siteId={siteId.Value}");
+        }
+
+        var url = "Employees/paged?" + string.Join("&", query);
+
+        return await client.GetFromJsonAsync<PagedEmployeeResponse>(url)
+            ?? throw new Exception("Failed to read paginated employees.");
+    }
+
     public async Task<EmployeeResponse> GetEmployeeAsync(
         Guid employeeId)
     {

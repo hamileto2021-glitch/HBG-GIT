@@ -1,4 +1,5 @@
 using System.Data;
+using CSM.Application.Common.Dtos;
 using CSM.Domain.Enums;
 using CSM.Domain.Entities.Procurement;
 using CSM.Domain.Constants;
@@ -103,6 +104,108 @@ public sealed class StockAdjustmentService
                 Remarks = x.Remarks
             })
             .ToList();
+    }
+
+    public async Task<PagedResponse<StockAdjustmentResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        var query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Where(x => x.ReferenceType == "StockAdjustment");
+
+        if (!IsSuperAdmin(actor))
+        {
+            query = query.Where(x => x.CompanyId == actor.CompanyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                GetActorCompanyId(actor),
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        if (constructionSiteId.HasValue)
+        {
+            query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var records = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var responses = records
+            .Select(x => new StockAdjustmentResponse
+            {
+                MovementId = x.Id,
+
+                StockItemId = x.StockItemId,
+
+                MaterialId = x.StockItem.MaterialId,
+                MaterialCode = x.StockItem.Material.MaterialCode,
+                MaterialName = x.StockItem.Material.Name,
+                UnitOfMeasure = x.StockItem.Material.UnitOfMeasure,
+
+                ConstructionSiteId = x.StockItem.ConstructionSiteId,
+                ConstructionSiteName = x.StockItem.ConstructionSite.Name,
+
+                Increase = x.MovementType == StockMovementType.AdjustmentIncrease,
+
+                Quantity = x.Quantity,
+                UnitCost = x.UnitCost ?? 0m,
+
+                QuantityBefore = x.StockBalanceBefore ?? 0m,
+                QuantityAfter = x.StockBalanceAfter ?? 0m,
+
+                AdjustmentDateUtc = x.MovementDateUtc,
+                AdjustmentNumber = x.ReferenceNumber ?? string.Empty,
+
+                Reason = x.Remarks ?? string.Empty,
+                ApprovedBy = null,
+                Remarks = x.Remarks
+            })
+            .ToList();
+
+        return new PagedResponse<StockAdjustmentResponse>(
+            responses,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockAdjustmentResponse> CreateAsync(

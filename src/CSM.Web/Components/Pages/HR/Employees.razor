@@ -239,7 +239,7 @@
 
                     <div class="col-md-4 d-flex align-items-end">
                         <button class="btn btn-outline-secondary"
-                                @onclick="LoadEmployees">
+                                @onclick="RefreshEmployees">
                             <i class="bi bi-arrow-clockwise me-1"></i>
                             Refresh
                         </button>
@@ -334,6 +334,31 @@
                         </table>
                     </div>
                 }
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mt-3">
+                    <div class="text-muted small">
+                        Showing @FirstDisplayedEmployee–@LastDisplayedEmployee
+                        of @_totalCount employees
+                    </div>
+
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-outline-secondary btn-sm"
+                                disabled="@(!_hasPreviousPage || _loading)"
+                                @onclick="PreviousEmployeePage">
+                            Previous
+                        </button>
+
+                        <span class="small">
+                            Page @_pageNumber of @Math.Max(1, _totalPages)
+                        </span>
+
+                        <button class="btn btn-outline-secondary btn-sm"
+                                disabled="@(!_hasNextPage || _loading)"
+                                @onclick="NextEmployeePage">
+                            Next
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     }
@@ -350,6 +375,19 @@
     private List<EmployeeResponse> _employees = new();
 
     private string _statusFilter = string.Empty;
+
+    private int _pageNumber = 1;
+    private const int PageSize = 20;
+    private int _totalCount;
+    private int _totalPages;
+    private bool _hasPreviousPage;
+    private bool _hasNextPage;
+
+    private int FirstDisplayedEmployee =>
+        _totalCount == 0 ? 0 : ((_pageNumber - 1) * PageSize) + 1;
+
+    private int LastDisplayedEmployee =>
+        Math.Min(_pageNumber * PageSize, _totalCount);
 
     private bool _loading = true;
     private string? _error;
@@ -471,12 +509,19 @@
                         ? "Site"
                         : null;
 
-            var employees =
-                await EmployeeService.GetEmployeesAsync(
+            var result =
+                await EmployeeService.GetPagedEmployeesAsync(
+                    _pageNumber,
+                    PageSize,
                     status,
                     employeeScope);
 
-            _employees = employees.ToList();
+            _employees = result.Items;
+            _pageNumber = result.PageNumber;
+            _totalCount = result.TotalCount;
+            _totalPages = result.TotalPages;
+            _hasPreviousPage = result.HasPreviousPage;
+            _hasNextPage = result.HasNextPage;
         }
         catch (Exception ex)
         {
@@ -488,6 +533,30 @@
         }
 
         StateHasChanged();
+    }
+
+    private async Task RefreshEmployees()
+    {
+        _pageNumber = 1;
+        await LoadEmployees();
+    }
+
+    private async Task PreviousEmployeePage()
+    {
+        if (_hasPreviousPage && !_loading)
+        {
+            _pageNumber--;
+            await LoadEmployees();
+        }
+    }
+
+    private async Task NextEmployeePage()
+    {
+        if (_hasNextPage && !_loading)
+        {
+            _pageNumber++;
+            await LoadEmployees();
+        }
     }
 
 

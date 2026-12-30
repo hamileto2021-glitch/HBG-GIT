@@ -104,6 +104,27 @@ else
             }
         }
 
+    @if (totalCount > 0)
+    {
+        <div class="d-flex justify-content-between align-items-center mt-4">
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber <= 1 || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber - 1)">
+                Previous
+            </button>
+
+            <small class="text-muted">
+                Page @pageNumber of @totalPages · @totalCount records
+            </small>
+
+            <button class="btn btn-outline-secondary"
+                    disabled="@(pageNumber >= totalPages || loading)"
+                    @onclick="() => ChangePageAsync(pageNumber + 1)">
+                Next
+            </button>
+        </div>
+    }
+
     </div>
 }
 
@@ -115,6 +136,10 @@ else
     public Guid SiteId { get; set; }
 
     private List<StockIssueResponse> issues = [];
+    private const int PageSize = 20;
+    private int pageNumber = 1;
+    private int totalPages;
+    private int totalCount;
     private bool loading = true;
     private bool loaded;
     private string siteName = "";
@@ -124,21 +149,31 @@ else
         if (!firstRender || loaded)
             return;
 
+        await LoadPageAsync();
         loaded = true;
-
-        var all = await InventoryService.GetStockIssuesAsync();
-
-        issues = all
-            .Where(x => x.ConstructionSiteId == SiteId)
-            .OrderByDescending(x => x.IssueDateUtc)
-            .ToList();
-
-        siteName = issues.FirstOrDefault()?.SiteName ?? "Construction Site";
-
-        loading = false;
-
         StateHasChanged();
     }
+
+    private async Task LoadPageAsync(int? requestedPage = null)
+    {
+        loading = true;
+        var result = await InventoryService.GetPagedStockIssuesAsync(
+            SiteId, requestedPage ?? pageNumber, PageSize);
+
+        issues = result.Items.ToList();
+        pageNumber = result.PageNumber;
+        totalPages = result.TotalPages;
+        totalCount = result.TotalCount;
+
+        siteName = issues.FirstOrDefault()?.SiteName
+            ?? "Construction Site";
+
+        loading = false;
+    }
+
+    private Task ChangePageAsync(int page)
+        => LoadPageAsync(page);
+
 
     void GoBack()
         => Navigation.NavigateTo("/stock-issues");

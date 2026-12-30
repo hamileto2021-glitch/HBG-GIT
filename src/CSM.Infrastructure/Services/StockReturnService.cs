@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockReturns;
 using CSM.Application.Inventory.StockReturns.Dtos;
@@ -73,6 +74,82 @@ public sealed class StockReturnService : IStockReturnService
             .ToListAsync(cancellationToken);
 
         return records.Select(Map).ToList();
+    }
+
+    public async Task<PagedResponse<StockReturnResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+
+
+        var query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Where(x => x.MovementType == StockMovementType.Return)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .AsQueryable();
+
+        if (!IsSuperAdmin(actor))
+        {
+            query = query.Where(x => x.CompanyId == actor.CompanyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                actor.CompanyId ?? throw new StockReturnManagementException(
+                                "Your user account is not assigned to a company."),
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+            } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        if (constructionSiteId.HasValue)
+        {
+            query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var records = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var responses = records.Select(Map).ToList();
+
+        return new PagedResponse<StockReturnResponse>(
+            responses,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockReturnResponse> GetByIdAsync(

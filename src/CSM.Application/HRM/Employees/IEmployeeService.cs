@@ -12,6 +12,15 @@ public interface IEmployeeService
         Guid? siteId = null,
         CancellationToken cancellationToken = default);
 
+    Task<PagedEmployeeResponse> GetPagedAsync(
+        Guid currentUserId,
+        int pageNumber = 1,
+        int pageSize = 20,
+        EmployeeStatus? status = null,
+        EmployeeScope? employeeScope = null,
+        Guid? siteId = null,
+        CancellationToken cancellationToken = default);
+
     Task<EmployeeResponse> GetByIdAsync(
         Guid currentUserId,
         Guid employeeId,

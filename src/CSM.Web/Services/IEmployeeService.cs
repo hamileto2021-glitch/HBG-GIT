@@ -9,6 +9,13 @@ public interface IEmployeeService
         string? employeeScope = null,
         Guid? siteId = null);
 
+    Task<PagedEmployeeResponse> GetPagedEmployeesAsync(
+        int pageNumber = 1,
+        int pageSize = 20,
+        string? status = null,
+        string? employeeScope = null,
+        Guid? siteId = null);
+
     Task<EmployeeResponse> GetEmployeeAsync(
         Guid employeeId);
 

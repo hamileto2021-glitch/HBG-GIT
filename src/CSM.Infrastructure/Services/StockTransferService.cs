@@ -1,4 +1,5 @@
 using System.Data;
+using CSM.Application.Common.Dtos;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Inventory.StockTransfers;
 using CSM.Application.Inventory.StockTransfers.Dtos;
@@ -137,6 +138,168 @@ public sealed partial class StockTransferService
         }
 
         return results;
+    }
+
+    public async Task<PagedResponse<StockTransferResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var actor = await GetActorAsync(currentUserId, cancellationToken);
+        await EnsureCanReadAsync(currentUserId, cancellationToken);
+
+        IQueryable<StockMovement> query = _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.Material)
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Where(x =>
+                x.ReferenceType == "StockTransfer" &&
+                x.MovementType == StockMovementType.TransferOut);
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+            query = query.Where(x => x.CompanyId == companyId);
+        }
+
+        if (!IsSuperAdmin(actor))
+        {
+            var companyId = GetActorCompanyId(actor);
+            var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
+
+            if (assignedSiteIds.Count > 0)
+            {
+                query = query.Where(movement =>
+                    assignedSiteIds.Contains(
+                        movement.StockItem.ConstructionSiteId) ||
+                    _dbContext.StockMovements.Any(destination =>
+                        destination.ReferenceType == "StockTransfer" &&
+                        destination.ReferenceNumber == movement.ReferenceNumber &&
+                        destination.MovementType == StockMovementType.TransferIn &&
+                        destination.CompanyId == movement.CompanyId &&
+                        assignedSiteIds.Contains(
+                            destination.StockItem.ConstructionSiteId)));
+            }
+            else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(_ => false);
+        }
+        }
+
+        if (constructionSiteId.HasValue)
+        {
+            var requestedSiteId = constructionSiteId.Value;
+            query = query.Where(movement =>
+                movement.StockItem.ConstructionSiteId == requestedSiteId ||
+                _dbContext.StockMovements.Any(destination =>
+                    destination.ReferenceType == "StockTransfer" &&
+                    destination.ReferenceNumber == movement.ReferenceNumber &&
+                    destination.MovementType == StockMovementType.TransferIn &&
+                    destination.CompanyId == movement.CompanyId &&
+                    destination.StockItem.ConstructionSiteId == requestedSiteId));
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+        var totalPages = (int)Math.Ceiling(totalCount / (double)pageSize);
+        var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
+
+        var transfers = await query
+            .OrderByDescending(x => x.MovementDateUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .Skip(skip)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var referenceNumbers = transfers
+            .Select(x => x.ReferenceNumber)
+            .Distinct()
+            .ToArray();
+
+        var companyIds = transfers
+            .Select(x => x.CompanyId)
+            .Distinct()
+            .ToArray();
+
+        var destinations = await _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Where(x =>
+                x.ReferenceType == "StockTransfer" &&
+                x.MovementType == StockMovementType.TransferIn &&
+                companyIds.Contains(x.CompanyId) &&
+                referenceNumbers.Contains(x.ReferenceNumber))
+            .ToListAsync(cancellationToken);
+
+        var destinationLookup = destinations
+            .GroupBy(x => (x.CompanyId, x.ReferenceNumber))
+            .ToDictionary(group => group.Key, group => group.First());
+
+        var results = new List<StockTransferResponse>();
+
+        foreach (var movement in transfers)
+        {
+            destinationLookup.TryGetValue(
+                (movement.CompanyId, movement.ReferenceNumber),
+                out var destination);
+
+            results.Add(new StockTransferResponse
+            {
+                TransferOutMovementId = movement.Id,
+                TransferInMovementId = destination?.Id ?? Guid.Empty,
+
+                MaterialId = movement.StockItem.MaterialId,
+                MaterialCode = movement.StockItem.Material.MaterialCode,
+                MaterialName = movement.StockItem.Material.Name,
+                UnitOfMeasure = movement.StockItem.Material.UnitOfMeasure,
+
+                SourceConstructionSiteId = movement.StockItem.ConstructionSiteId,
+                SourceSiteName = movement.StockItem.ConstructionSite.Name,
+
+                DestinationConstructionSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
+                DestinationSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+
+                FromSiteId = movement.StockItem.ConstructionSiteId,
+                ToSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
+
+                FromSiteName = movement.StockItem.ConstructionSite.Name,
+                ToSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+
+                Quantity = movement.Quantity,
+                UnitCost = movement.UnitCost ?? 0m,
+
+                SourceQuantityBefore = 0,
+                SourceQuantityAfter = 0,
+                DestinationQuantityBefore = 0,
+                DestinationQuantityAfter = 0,
+
+                TransferDateUtc = movement.MovementDateUtc,
+                TransferNumber = movement.ReferenceNumber ?? "",
+
+                Remarks = movement.Remarks
+            });
+        }
+
+        return new PagedResponse<StockTransferResponse>(
+            results,
+            pageNumber,
+            pageSize,
+            totalCount,
+            totalPages,
+            pageNumber > 1,
+            pageNumber < totalPages);
     }
 
     public async Task<StockTransferResponse> CreateAsync(

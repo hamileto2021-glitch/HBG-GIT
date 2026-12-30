@@ -1,3 +1,4 @@
+using CSM.Application.Common.Dtos;
 using CSM.Application.Inventory.StockAdjustments.Dtos;
 
 namespace CSM.Application.Inventory.StockAdjustments;
@@ -11,5 +12,12 @@ public interface IStockAdjustmentService
 
     Task<List<StockAdjustmentResponse>> GetAllAsync(
         Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResponse<StockAdjustmentResponse>> GetPagedAsync(
+        Guid currentUserId,
+        Guid? constructionSiteId = null,
+        int pageNumber = 1,
+        int pageSize = 20,
         CancellationToken cancellationToken = default);
 }
