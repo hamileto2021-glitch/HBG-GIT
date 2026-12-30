@@ -1,13 +1,106 @@
-:host { display: block; min-width: 0; }
-.row { min-width: 0; }
-.table-responsive { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-table.table { min-width: 900px; }
-.table td { vertical-align: middle; }
-.table td:last-child { white-space: nowrap; }
+:host {
+    display: block;
+    min-width: 0;
+}
+
+.row {
+    min-width: 0;
+}
+
+.users-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 12px;
+}
+
+.users-table-wrap table.table {
+    min-width: 900px;
+    margin-bottom: 0;
+}
+
+.table td {
+    vertical-align: middle;
+}
+
+.table td:last-child {
+    white-space: nowrap;
+}
+
+.user-card-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .75rem;
+    min-width: 0;
+}
+
+.user-mobile-card {
+    min-width: 0;
+    border-color: var(--bs-border-color);
+    border-radius: 12px;
+}
+
+.user-card-name {
+    overflow-wrap: anywhere;
+}
+
+.user-card-details {
+    display: grid;
+    gap: .65rem;
+    min-width: 0;
+}
+
+.user-card-details > div {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    align-items: start;
+    gap: .5rem;
+    min-width: 0;
+}
+
+.user-card-details > div > span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.user-card-label {
+    color: var(--csm-muted, var(--bs-secondary-color));
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.user-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.user-card-actions .btn {
+    min-height: 40px;
+}
+
 @media (max-width: 767.98px) {
-    .row { --bs-gutter-y: .75rem; }
-    .row > div { width: 100%; }
-    .row .text-end { text-align: left !important; }
-    .row .text-end .btn { width: 100%; min-height: 44px; }
-    table.table { font-size: .875rem; }
+    .row {
+        --bs-gutter-y: .75rem;
+    }
+
+    .row > div {
+        width: 100%;
+    }
+
+    .row .text-end {
+        text-align: left !important;
+    }
+
+    .row .text-end .btn {
+        width: 100%;
+        min-height: 44px;
+    }
+}
+
+@media (min-width: 768px) and (max-width: 991.98px) {
+    .users-table-wrap table.table {
+        min-width: 820px;
+    }
 }

@@ -16,11 +16,16 @@
                 Submit your bank or mobile-money payment details for administrator review.
             </p>
         </div>
-        <button class="btn btn-outline-primary"
-                @onclick="LoadAsync"
-                disabled="@(_loading || _submitting)">
-            Refresh
-        </button>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-secondary" href="/dashboard">
+                <i class="bi bi-arrow-left me-1"></i> Back
+            </a>
+            <button class="btn btn-outline-primary"
+                    @onclick="LoadAsync"
+                    disabled="@(_loading || _submitting)">
+                Refresh
+            </button>
+        </div>
     </div>
 
     @if (_loading)

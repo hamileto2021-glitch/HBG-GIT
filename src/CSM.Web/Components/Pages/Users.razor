@@ -49,6 +49,7 @@
 }
 else
 {
+    <div class="d-none d-md-block table-responsive users-table-wrap">
     <table class="table table-hover align-middle">
 
         <thead class="table-light">
@@ -170,6 +171,120 @@ else
         </tbody>
 
     </table>
+    </div>
+
+    <div class="d-md-none user-card-list">
+        @foreach (var user in FilteredUsers)
+        {
+            <article class="card user-mobile-card">
+                <div class="card-body">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div class="min-w-0">
+                            <a href="/users/@user.Id"
+                               class="fw-bold text-decoration-none user-card-name">
+                                @user.FullName
+                            </a>
+                            <div class="small text-muted text-break">@user.Email</div>
+                        </div>
+                        @if (user.IsActive)
+                        {
+                            <span class="badge bg-success flex-shrink-0">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary flex-shrink-0">Inactive</span>
+                        }
+                    </div>
+
+                    <div class="user-card-details mt-3">
+                        <div>
+                            <span class="user-card-label">Phone</span>
+                            <span>@(string.IsNullOrWhiteSpace(user.PhoneNumber) ? "—" : user.PhoneNumber)</span>
+                        </div>
+                        <div>
+                            <span class="user-card-label">Job</span>
+                            <span>@(string.IsNullOrWhiteSpace(user.JobTitle) ? "—" : user.JobTitle)</span>
+                        </div>
+                        <div>
+                            <span class="user-card-label">Roles</span>
+                            <span>
+                                @if (user.Roles.Any())
+                                {
+                                    @foreach (var role in user.Roles)
+                                    {
+                                        <span class="badge bg-primary me-1 mb-1">@role</span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">—</span>
+                                }
+                            </span>
+                        </div>
+                        <div>
+                            <span class="user-card-label">Sites</span>
+                            <span>
+                                @if (user.SiteNames.Any())
+                                {
+                                    @foreach (var site in user.SiteNames)
+                                    {
+                                        var isDefault = user.DefaultSiteId != null &&
+                                                        user.SiteAccesses.Count == 1;
+                                        <span class="badge @(isDefault ? "bg-success" : "bg-info text-dark") me-1 mb-1">
+                                            @site
+                                            @if (isDefault)
+                                            {
+                                                <span> ★</span>
+                                            }
+                                        </span>
+                                    }
+                                }
+                                else
+                                {
+                                    <span class="text-muted">No Site</span>
+                                }
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="user-card-actions mt-3">
+                        <PermissionView AnyOf="@UserEditPermission">
+                            <button class="btn btn-sm btn-outline-primary"
+                                    @onclick="() => Edit(user.Id)">
+                                Edit
+                            </button>
+                        </PermissionView>
+
+                        @if (user.IsActive)
+                        {
+                            <PermissionView AnyOf="@UserEditPermission">
+                                <button class="btn btn-sm btn-outline-danger"
+                                        @onclick="() => Deactivate(user.Id)">
+                                    Disable
+                                </button>
+                            </PermissionView>
+                        }
+                        else
+                        {
+                            <PermissionView AnyOf="@UserEditPermission">
+                                <button class="btn btn-sm btn-outline-success"
+                                        @onclick="() => Activate(user.Id)">
+                                    Enable
+                                </button>
+                            </PermissionView>
+
+                            <PermissionView AnyOf="@UserDeletePermission">
+                                <button class="btn btn-sm btn-danger"
+                                        @onclick="() => ConfirmDelete(user.Id)">
+                                    Delete
+                                </button>
+                            </PermissionView>
+                        }
+                    </div>
+                </div>
+            </article>
+        }
+    </div>
 }
 @if (showDeleteDialog)
 {
