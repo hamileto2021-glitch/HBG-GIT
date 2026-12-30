@@ -419,7 +419,8 @@ public sealed class EquipmentMaintenanceService :
         if (IsSuperAdmin(actor) ||
             HasRole(actor, AppRoles.CompanyAdmin) ||
             HasRole(actor, AppRoles.Administrator) ||
-            HasRole(actor, AppRoles.SiteManager))
+            HasRole(actor, AppRoles.SiteManager) ||
+            HasRole(actor, AppRoles.Accountant))
         {
             return;
         }
@@ -431,7 +432,16 @@ public sealed class EquipmentMaintenanceService :
     private static void EnsureCanModify(
         User actor)
     {
-        EnsureCanAccess(actor);
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
+            HasRole(actor, AppRoles.SiteManager))
+        {
+            return;
+        }
+
+        throw new EquipmentMaintenanceManagementException(
+            "You are not authorized to manage equipment maintenance records.");
     }
 
     private static Guid GetActorCompanyId(

@@ -567,6 +567,7 @@ public static class DatabaseInitializer
             AppRoles.Accountant,
             GranularPermission.Sites_View,
             GranularPermission.Projects_View,
+            GranularPermission.Equipment_View,
             GranularPermission.HRM_Payroll_View,
             GranularPermission.Finance_CostCode_View,
             GranularPermission.Finance_Budget_View,

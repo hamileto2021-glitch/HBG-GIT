@@ -117,7 +117,7 @@ public sealed class EquipmentDowntimeService
             "You are not authorized to view equipment downtime records.",
             cancellationToken);
 
-        EnsureCanManage(actor);
+        EnsureCanView(actor);
 
         var downtime = await GetDowntimeAsync(
             downtimeId,
@@ -564,6 +564,22 @@ public sealed class EquipmentDowntimeService
         {
             throw new EquipmentDowntimeManagementException(message);
         }
+    }
+
+    private static void EnsureCanView(User actor)
+    {
+        if (IsSuperAdmin(actor) ||
+            HasRole(actor, AppRoles.CompanyAdmin) ||
+            HasRole(actor, AppRoles.Administrator) ||
+            HasRole(actor, AppRoles.SiteManager) ||
+            HasRole(actor, AppRoles.Accountant))
+        {
+            return;
+        }
+
+        throw new EquipmentDowntimeManagementException(
+            "You are not authorized to view equipment downtime.",
+            CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
     }
 
     private static void EnsureCanManage(User actor)
