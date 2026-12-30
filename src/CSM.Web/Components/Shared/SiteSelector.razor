@@ -2,6 +2,7 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject CurrentSiteContext SiteContext
 @inject ILogger<SiteSelector> Logger
 
@@ -52,7 +53,14 @@
 
         try
         {
-            var sites = await ProjectService.GetSitesAsync();
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+            var isEmployee = scope.Roles.Contains(
+                "Employee",
+                StringComparer.OrdinalIgnoreCase);
+
+            var sites = isEmployee
+                ? await ProjectService.GetMyAssignedSitesAsync()
+                : await ProjectService.GetSitesAsync();
 
             _sites = sites
                 .Where(site => site.IsActive)
