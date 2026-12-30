@@ -48,64 +48,6 @@ public sealed class CompanyService : ICompanyService
         return Map(company);
     }
 
-    public async Task<CompanyResponse> CreateAsync(
-        Guid currentUserId,
-        CreateCompanyRequest request,
-        CancellationToken cancellationToken = default)
-    {
-        await EnsureSuperAdminAsync(currentUserId, cancellationToken);
-
-        Validate(
-            request.Code,
-            request.Name,
-            request.BaseCurrencyCode);
-
-        var normalizedCode =
-            request.Code.Trim().ToUpperInvariant();
-
-        var codeExists = await _dbContext.Companies
-            .IgnoreQueryFilters()
-            .AnyAsync(
-                x => x.Code.ToUpper() == normalizedCode,
-                cancellationToken);
-
-        if (codeExists)
-        {
-            throw new CompanyManagementException(
-                "A company with this code already exists.");
-        }
-
-        var company = new Company
-        {
-            Code = normalizedCode,
-            Name = request.Name.Trim(),
-            LegalName = Clean(request.LegalName),
-            TaxIdentificationNumber =
-                Clean(request.TaxIdentificationNumber),
-            RegistrationNumber =
-                Clean(request.RegistrationNumber),
-            PhoneNumber = Clean(request.PhoneNumber),
-            Email = Clean(request.Email),
-            Address = Clean(request.Address),
-            City = Clean(request.City),
-            Country = Clean(request.Country),
-
-            BaseCurrencyCode =
-                request.BaseCurrencyCode
-                    .Trim()
-                    .ToUpperInvariant(),
-
-            IsActive = true
-        };
-
-        _dbContext.Companies.Add(company);
-
-        await _dbContext.SaveChangesAsync(
-            cancellationToken);
-
-        return Map(company);
-    }
-
     public async Task<CompanyResponse> UpdateAsync(
         Guid currentUserId,
         Guid companyId,

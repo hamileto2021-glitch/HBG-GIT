@@ -25,18 +25,6 @@ public sealed record ProvisionCustomerApiResponse(
     CompanyApiResponse Company,
     ProvisionedAdministratorApiResponse Administrator);
 
-public sealed record CreateCompanyApiRequest(
-    string Code,
-    string Name,
-    string? LegalName,
-    string? TaxIdentificationNumber,
-    string? RegistrationNumber,
-    string? PhoneNumber,
-    string? Email,
-    string? Address,
-    string? City,
-    string? Country,
-    string BaseCurrencyCode);
 
 public sealed record CompanyApiResponse(
     Guid Id,
@@ -81,37 +69,6 @@ public sealed class CompanyWebService
     {
         _factory = factory;
         _authService = authService;
-    }
-
-    public async Task<CompanyApiResponse> CreateCompanyAsync(
-        CreateCompanyApiRequest request)
-    {
-        var token = await _authService.GetTokenAsync();
-
-        if (string.IsNullOrWhiteSpace(token))
-            throw new InvalidOperationException(
-                "Your session has expired. Please sign in again.");
-
-        var client = _factory.CreateClient("CSM.Api");
-
-        client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", token);
-
-        var response = await client.PostAsJsonAsync("companies", request);
-
-        if (!response.IsSuccessStatusCode)
-        {
-            var error = await response.Content.ReadAsStringAsync();
-
-            throw new HttpRequestException(
-                $"Company creation failed ({(int)response.StatusCode}): {error}");
-        }
-
-        var company =
-            await response.Content.ReadFromJsonAsync<CompanyApiResponse>();
-
-        return company ?? throw new InvalidOperationException(
-            "The API created the company but returned an empty response.");
     }
 
     public async Task<ProvisionCustomerApiResponse> ProvisionCustomerAsync(

@@ -13,11 +13,6 @@ public interface ICompanyService
         Guid companyId,
         CancellationToken cancellationToken = default);
 
-    Task<CompanyResponse> CreateAsync(
-        Guid currentUserId,
-        CreateCompanyRequest request,
-        CancellationToken cancellationToken = default);
-
     Task<CompanyResponse> UpdateAsync(
         Guid currentUserId,
         Guid companyId,

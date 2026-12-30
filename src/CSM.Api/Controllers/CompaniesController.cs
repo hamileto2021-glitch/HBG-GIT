@@ -101,30 +101,6 @@ public sealed class CompaniesController : ControllerBase
         }
     }
 
-    [HttpPost]
-    public async Task<ActionResult<CompanyResponse>> Create(
-        CreateCompanyRequest request,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var company =
-                await _companyService.CreateAsync(
-                    GetCurrentUserId(),
-                    request,
-                    cancellationToken);
-
-            return CreatedAtAction(
-                nameof(GetById),
-                new { companyId = company.Id },
-                company);
-        }
-        catch (ManagementException ex)
-        {
-            return ManagementExceptionHttp.ToActionResult(this, ex);
-        }
-    }
-
     [HttpPut("{companyId:guid}")]
     public async Task<ActionResult<CompanyResponse>> Update(
         Guid companyId,
