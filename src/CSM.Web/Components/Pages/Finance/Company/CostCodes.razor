@@ -57,7 +57,61 @@
     }
     else
     {
-        <div class="card shadow-sm border-0">
+
+        <div class="cost-code-mobile-list">
+            @foreach (var item in _items)
+            {
+                <article class="cost-code-mobile-card" @key="item.Id">
+                    <div class="cost-code-card-header">
+                        <div class="cost-code-identity">
+                            <div class="cost-code-number">
+                                @item.Code
+                            </div>
+                            <h3 class="cost-code-name">
+                                @item.Name
+                            </h3>
+                        </div>
+
+                        @if (item.IsActive)
+                        {
+                            <span class="badge bg-success">Active</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Inactive</span>
+                        }
+                    </div>
+
+                    <div class="cost-code-parent">
+                        <span class="text-muted">Parent cost code</span>
+                        <strong>
+                            @(string.IsNullOrWhiteSpace(item.ParentCode)
+                                ? "None"
+                                : item.ParentCode)
+                        </strong>
+                    </div>
+
+                    <div class="cost-code-actions">
+                        <button class="btn btn-outline-primary"
+                                @onclick="() => Edit(item.Id)">
+                            Edit
+                        </button>
+
+                        <button class="btn btn-outline-warning"
+                                @onclick="() => Toggle(item)">
+                            @(item.IsActive ? "Deactivate" : "Activate")
+                        </button>
+
+                        <button class="btn btn-outline-danger"
+                                @onclick="() => Delete(item.Id)">
+                            Delete
+                        </button>
+                    </div>
+                </article>
+            }
+        </div>
+
+        <div class="card shadow-sm border-0 cost-code-desktop-list">
             <div class="table-responsive">
                 <table class="table table-hover mb-0">
 

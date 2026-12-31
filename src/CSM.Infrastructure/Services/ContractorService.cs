@@ -326,6 +326,15 @@ public sealed class ContractorService : IContractorService
         }
 
         var companyId = GetActorCompanyId(actor);
+
+        // Contractors are company-level master records.
+        // HR Officers may manage their own company's contractors
+        // regardless of construction site assignment.
+        if (HasRole(actor, AppRoles.HrOfficer))
+        {
+            return;
+        }
+
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,

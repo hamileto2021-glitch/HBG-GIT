@@ -150,3 +150,94 @@ th, td {
         margin-inline: -.2rem;
     }
 }
+
+
+/* Company cost code mobile cards */
+
+.cost-code-mobile-list {
+    display: none;
+}
+
+@media (max-width: 760px) {
+    .cost-code-desktop-list {
+        display: none !important;
+    }
+
+    .cost-code-mobile-list {
+        display: grid;
+        gap: .85rem;
+        width: 100%;
+        min-width: 0;
+    }
+
+    .cost-code-mobile-card {
+        background: var(--bs-body-bg, #fff);
+        border: 1px solid var(--bs-border-color, #dee2e6);
+        border-radius: .85rem;
+        padding: 1rem;
+        min-width: 0;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .05);
+    }
+
+    .cost-code-card-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: .75rem;
+    }
+
+    .cost-code-identity {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .cost-code-number {
+        color: var(--bs-secondary-color, #6c757d);
+        font-size: .8rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .cost-code-name {
+        font-size: 1.05rem;
+        font-weight: 700;
+        margin: .25rem 0 0;
+        overflow-wrap: anywhere;
+    }
+
+    .cost-code-card-header .badge {
+        flex-shrink: 0;
+    }
+
+    .cost-code-parent {
+        display: flex;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: .5rem;
+        padding: .85rem 0;
+        margin-top: .75rem;
+        border-top: 1px solid var(--bs-border-color, #dee2e6);
+        font-size: .875rem;
+    }
+
+    .cost-code-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+        gap: .4rem;
+    }
+
+    .cost-code-actions .btn {
+        min-width: 0;
+        min-height: 44px;
+        padding: .5rem .2rem;
+        font-size: .8rem;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (max-width: 340px) {
+    .cost-code-actions {
+        grid-template-columns: 1fr;
+    }
+}
