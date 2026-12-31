@@ -15,33 +15,58 @@ public sealed class PrivacyDataRequestsController : ControllerBase
 {
     private readonly ApplicationDbContext _dbContext;
 
-    public PrivacyDataRequestsController(ApplicationDbContext dbContext)
+    private readonly CSM.Infrastructure.Email.AccountAlerts? _alerts;
+    public PrivacyDataRequestsController(ApplicationDbContext dbContext,
+        CSM.Infrastructure.Email.AccountAlerts? alerts = null)
     {
         _dbContext = dbContext;
+        _alerts = alerts;
+    }
+
+    private async Task<(Guid UserId, Guid? CompanyId)?> ResolveScopeAsync(CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+            || userId == Guid.Empty) return null;
+
+        var claim = User.FindFirst("company_id");
+        Guid? companyId = null;
+        if (claim != null)
+        {
+            if (!Guid.TryParse(claim.Value, out var id) || id == Guid.Empty) return null;
+            companyId = id;
+        }
+        else if (!User.IsInRole(CSM.Domain.Constants.AppRoles.SuperAdmin))
+        {
+            return null;
+        }
+
+        var accounts = _dbContext.Users.AsNoTracking().Where(u =>
+            u.Id == userId && u.IsActive && !u.IsDeleted && u.CompanyId == companyId);
+
+        // A missing company is never a wildcard. Recheck current role membership.
+        if (companyId == null)
+        {
+            accounts = accounts.Where(u => u.UserRoles.Any(link =>
+                !link.IsDeleted && !link.Role.IsDeleted &&
+                link.Role.Name == CSM.Domain.Constants.AppRoles.SuperAdmin));
+        }
+
+        if (!await accounts.AnyAsync(ct)) return null;
+        return (userId, companyId);
     }
 
     [HttpGet("mine")]
     public async Task<IActionResult> GetMine(
         CancellationToken cancellationToken)
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var companyIdValue = User.FindFirst("company_id")?.Value;
-
-        if (!Guid.TryParse(userIdValue, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        if (!Guid.TryParse(companyIdValue, out var companyId) ||
-            companyId == Guid.Empty)
-        {
-            return Forbid();
-        }
+        var scope = await ResolveScopeAsync(cancellationToken);
+        if (scope is null) return Forbid();
+        var (userId, companyId) = scope.Value;
 
         var requests = await _dbContext.PrivacyDataRequests
             .AsNoTracking()
             .Where(request =>
-                request.UserId == userId &&
+                !request.IsDeleted && request.UserId == userId &&
                 request.CompanyId == companyId)
             .OrderByDescending(request => request.RequestedAtUtc)
             .Select(request => new
@@ -64,19 +89,9 @@ public sealed class PrivacyDataRequestsController : ControllerBase
         [FromBody] CreatePrivacyDataRequest input,
         CancellationToken cancellationToken)
     {
-        var userIdValue = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var companyIdValue = User.FindFirst("company_id")?.Value;
-
-        if (!Guid.TryParse(userIdValue, out var userId))
-        {
-            return Unauthorized();
-        }
-
-        if (!Guid.TryParse(companyIdValue, out var companyId) ||
-            companyId == Guid.Empty)
-        {
-            return Forbid();
-        }
+        var scope = await ResolveScopeAsync(cancellationToken);
+        if (scope is null) return Forbid();
+        var (userId, companyId) = scope.Value;
 
         var allowedRequestTypes = new[]
         {
@@ -107,20 +122,6 @@ public sealed class PrivacyDataRequestsController : ControllerBase
             });
         }
 
-        var accountExists = await _dbContext.Users
-            .AsNoTracking()
-            .AnyAsync(user =>
-                user.Id == userId &&
-                user.CompanyId == companyId &&
-                user.IsActive &&
-                !user.IsDeleted,
-                cancellationToken);
-
-        if (!accountExists)
-        {
-            return Unauthorized();
-        }
-
         var request = new PrivacyDataRequest
         {
             Id = Guid.NewGuid(),
@@ -138,6 +139,7 @@ public sealed class PrivacyDataRequestsController : ControllerBase
 
         _dbContext.PrivacyDataRequests.Add(request);
         await _dbContext.SaveChangesAsync(cancellationToken);
+        if (_alerts != null) await _alerts.ReceiptAsync(userId, request.Id);
 
         return CreatedAtAction(
             nameof(GetMine),

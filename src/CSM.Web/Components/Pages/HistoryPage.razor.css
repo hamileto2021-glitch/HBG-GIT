@@ -1,0 +1,88 @@
+.history {
+    container-type: inline-size;
+    min-width: 0;
+    padding: .875rem;
+}
+.history ::deep td {
+    overflow-wrap: anywhere;
+    padding: .625rem;
+}
+.history ::deep th {
+    padding: .625rem;
+    font-size: .82rem;
+}
+.pager {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin-top: .875rem;
+    font-size: .875rem;
+}
+.pager button {
+    min-height: 44px;
+    padding-inline: .875rem;
+}
+
+@container (max-width: 48rem) {
+    .history ::deep .table-responsive {
+        border: 0;
+    }
+    .history ::deep thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+    .history ::deep table,
+    .history ::deep tbody {
+        display: block;
+        width: 100%;
+    }
+    .history ::deep tbody tr {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+        border: 1px solid var(--settings-border);
+        border-radius: .875rem;
+        overflow: hidden;
+    }
+    .history ::deep tr + tr {
+        margin-top: .875rem;
+    }
+    .history ::deep td {
+        display: block;
+        min-width: 0;
+        border: 0;
+        box-shadow: none;
+        font-size: .875rem;
+    }
+    .history ::deep td:first-child,
+    .history ::deep td:last-child {
+        grid-column: 1 / -1;
+        background: var(--bs-tertiary-bg);
+    }
+    .history ::deep td::before {
+        display: block;
+        content: attr(data-label);
+        font: 600 .78rem/1.5 var(--bs-body-font-family, sans-serif);
+        color: var(--settings-muted);
+        margin-bottom: .15rem;
+    }
+}
+@container (max-width: 24rem) {
+    .pager span {
+        order: -1;
+        flex-basis: 100%;
+        text-align: center;
+    }
+}
+
+.history-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: .65rem;
+}
+.history form :is(button, input, select) { min-height: 44px; }
+.history form svg { margin-inline-end: .25rem; vertical-align: -.12em; }

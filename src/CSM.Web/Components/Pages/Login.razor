@@ -44,6 +44,9 @@
                                        type="password"
                                        @bind-Value="_model.Password" />
                         </div>
+                        <label class="form-label">Authenticator or recovery code (if MFA is enabled)
+                            <InputText class="form-control" autocomplete="one-time-code" @bind-Value="_model.Code" />
+                        </label>
 
                         <div class="text-end mb-3">
                             <a href="/forgot-password">Forgot Password?</a>
@@ -86,7 +89,7 @@
 
             if (result is null)
             {
-                _error = "Invalid email or password.";
+                _error = "Check your email, password and verification code. If you just used a code, wait for the next one.";
                 return;
             }
 

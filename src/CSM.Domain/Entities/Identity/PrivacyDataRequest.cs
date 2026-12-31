@@ -3,8 +3,11 @@ using CSM.Domain.Common;
 
 namespace CSM.Domain.Entities.Identity;
 
-public sealed class PrivacyDataRequest : TenantEntity
+public sealed class PrivacyDataRequest : AuditableEntity
 {
+    // Null only for personal requests from a global SuperAdmin.
+    public Guid? CompanyId { get; set; }
+
     public Guid UserId { get; set; }
 
     public string RequestType { get; set; } = string.Empty;

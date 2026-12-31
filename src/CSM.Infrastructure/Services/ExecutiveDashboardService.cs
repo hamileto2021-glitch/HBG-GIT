@@ -105,7 +105,7 @@ public sealed class ExecutiveDashboardService
         var completedProjects = projectStatusCounts
             .GetValueOrDefault(true);
 
-        var financialTotals = await _context.Users
+        var dashboardMetrics = await _context.Users
             .AsNoTracking()
             .Where(x => x.Id == userId)
             .Select(_ => new
@@ -128,30 +128,8 @@ public sealed class ExecutiveDashboardService
                           authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
                          (x.ProjectId.HasValue &&
                           authorizedProjectIds.Contains(x.ProjectId.Value))))
-                    .Sum(x => (decimal?)x.Amount) ?? 0m
-            })
-            .SingleAsync(cancellationToken);
+                    .Sum(x => (decimal?)x.Amount) ?? 0m,
 
-        var totalBudget = financialTotals.TotalBudget;
-        var totalExpenses = financialTotals.TotalExpenses;
-
-        var budgetUtilization = totalBudget == 0
-            ? 0
-            : Math.Round((totalExpenses / totalBudget) * 100, 2);
-
-        var openDelays = await _context.ProjectDelays
-            .CountAsync(x =>
-                (isSuperAdmin || x.CompanyId == companyId) &&
-                !x.IsResolved &&
-                (!isSiteScoped ||
-                 authorizedSiteIds.Contains(x.Project.ConstructionSiteId)),
-                cancellationToken);
-
-        var operationalMetrics = await _context.Users
-            .AsNoTracking()
-            .Where(x => x.Id == userId)
-            .Select(_ => new
-            {
                 TotalEmployees = isEmployee
                     ? (int?)null
                     : isSiteScoped
@@ -184,10 +162,23 @@ public sealed class ExecutiveDashboardService
             })
             .SingleAsync(cancellationToken);
 
-        var totalEmployees = operationalMetrics.TotalEmployees;
-        var lowStockItems = operationalMetrics.LowStockItems;
-        var openSafetyIncidents = operationalMetrics.OpenSafetyIncidents;
+        var totalBudget = dashboardMetrics.TotalBudget;
+        var totalExpenses = dashboardMetrics.TotalExpenses;
+        var totalEmployees = dashboardMetrics.TotalEmployees;
+        var lowStockItems = dashboardMetrics.LowStockItems;
+        var openSafetyIncidents = dashboardMetrics.OpenSafetyIncidents;
 
+        var budgetUtilization = totalBudget == 0
+            ? 0
+            : Math.Round((totalExpenses / totalBudget) * 100, 2);
+
+        var openDelays = await _context.ProjectDelays
+            .CountAsync(x =>
+                (isSuperAdmin || x.CompanyId == companyId) &&
+                !x.IsResolved &&
+                (!isSiteScoped ||
+                 authorizedSiteIds.Contains(x.Project.ConstructionSiteId)),
+                cancellationToken);
 
         var purchaseOrders = await _context.PurchaseOrders
             .AsNoTracking()
@@ -213,72 +204,43 @@ public sealed class ExecutiveDashboardService
             .Select(x => x.Id)
             .ToArray();
 
-        var directPayments = await _context.Payments
+        var purchaseOrderPayments = await _context.Payments
             .AsNoTracking()
-            .Where(p =>
-                p.PurchaseOrderId.HasValue &&
-                purchaseOrderIds.Contains(p.PurchaseOrderId.Value) &&
-                p.Status == Domain.Enums.PaymentStatus.Completed &&
-                p.Direction == Domain.Enums.PaymentDirection.Outgoing)
-            .GroupBy(p => p.PurchaseOrderId!.Value)
-            .Select(g => new
+            .Where(payment =>
+                payment.Status == Domain.Enums.PaymentStatus.Completed &&
+                payment.Direction == Domain.Enums.PaymentDirection.Outgoing &&
+                (
+                    (payment.PurchaseOrderId.HasValue &&
+                     purchaseOrderIds.Contains(payment.PurchaseOrderId.Value))
+                    ||
+                    (payment.PurchaseOrderId == null &&
+                     payment.InvoiceId.HasValue &&
+                     payment.Invoice!.PurchaseOrderId.HasValue &&
+                     purchaseOrderIds.Contains(
+                         payment.Invoice.PurchaseOrderId.Value))
+                ))
+            .GroupBy(payment =>
+                payment.PurchaseOrderId ??
+                payment.Invoice!.PurchaseOrderId!.Value)
+            .Select(group => new
             {
-                PurchaseOrderId = g.Key,
-                PaidAmount = g.Sum(p => p.Amount)
+                PurchaseOrderId = group.Key,
+                PaidAmount = group.Sum(payment => payment.Amount)
             })
             .ToDictionaryAsync(
                 x => x.PurchaseOrderId,
                 x => x.PaidAmount,
                 cancellationToken);
 
-        var invoicePurchaseOrders = await _context.Invoices
-            .AsNoTracking()
-            .Where(invoice =>
-                invoice.PurchaseOrderId.HasValue &&
-                purchaseOrderIds.Contains(invoice.PurchaseOrderId.Value))
-            .Select(invoice => new
-            {
-                InvoiceId = invoice.Id,
-                PurchaseOrderId = invoice.PurchaseOrderId!.Value
-            })
-            .ToListAsync(cancellationToken);
-
-        var invoiceIds = invoicePurchaseOrders
-            .Select(invoice => invoice.InvoiceId)
-            .ToArray();
-
-        var invoicePaymentRows = await _context.Payments
-            .AsNoTracking()
-            .Where(payment =>
-                payment.PurchaseOrderId == null &&
-                payment.InvoiceId.HasValue &&
-                invoiceIds.Contains(payment.InvoiceId.Value) &&
-                payment.Status == Domain.Enums.PaymentStatus.Completed &&
-                payment.Direction == Domain.Enums.PaymentDirection.Outgoing)
-            .Select(payment => new
-            {
-                InvoiceId = payment.InvoiceId!.Value,
-                payment.Amount
-            })
-            .ToListAsync(cancellationToken);
-
-        var purchaseOrderByInvoiceId = invoicePurchaseOrders
-            .ToDictionary(invoice => invoice.InvoiceId, invoice => invoice.PurchaseOrderId);
-
-        var invoicePayments = invoicePaymentRows
-            .GroupBy(payment => purchaseOrderByInvoiceId[payment.InvoiceId])
-            .ToDictionary(
-                group => group.Key,
-                group => group.Sum(payment => payment.Amount));
-
         var purchaseOrderPaymentReminders = purchaseOrders
             .Select(po =>
             {
-                directPayments.TryGetValue(po.Id, out var directPaid);
-                invoicePayments.TryGetValue(po.Id, out var invoicePaid);
+                purchaseOrderPayments.TryGetValue(
+                    po.Id,
+                    out var paidAmount);
 
                 var outstanding = Math.Max(
-                    0m, po.TotalAmount - directPaid - invoicePaid);
+                    0m, po.TotalAmount - paidAmount);
 
                 return new PurchaseOrderReminderResponse(
                     po.Id,
@@ -293,29 +255,35 @@ public sealed class ExecutiveDashboardService
             .Where(x => x.OutstandingAmount > 0m)
             .ToList();
 
-        var remainingMaterialLines = await _context.PurchaseOrderLines
+        var remainingMaterialGroups = await _context.PurchaseOrderLines
             .AsNoTracking()
             .Where(line =>
                 purchaseOrderIds.Contains(line.PurchaseOrderId) &&
                 line.OrderedQuantity > line.ReceivedQuantity)
-            .Select(line => new
+            .GroupBy(line => new
             {
                 line.PurchaseOrderId,
-                RemainingQuantity =
-                    line.OrderedQuantity - line.ReceivedQuantity,
                 MaterialName = line.Material.Name
+            })
+            .Select(group => new
+            {
+                group.Key.PurchaseOrderId,
+                group.Key.MaterialName,
+                LineCount = group.Count(),
+                TotalRemainingQuantity = group.Sum(line =>
+                    line.OrderedQuantity - line.ReceivedQuantity)
             })
             .ToListAsync(cancellationToken);
 
-        var materialRemindersByOrder = remainingMaterialLines
+        var materialRemindersByOrder = remainingMaterialGroups
             .GroupBy(line => line.PurchaseOrderId)
             .ToDictionary(
                 group => group.Key,
                 group => new
                 {
-                    LineCount = group.Count(),
+                    LineCount = group.Sum(line => line.LineCount),
                     TotalRemainingQuantity =
-                        group.Sum(line => line.RemainingQuantity),
+                        group.Sum(line => line.TotalRemainingQuantity),
                     MaterialNames = group
                         .Select(line => line.MaterialName)
                         .Distinct()

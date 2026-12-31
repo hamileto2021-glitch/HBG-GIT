@@ -17,6 +17,7 @@
 @inject AuditHistoryService AuditService
 @inject PersonalDataExportService PersonalDataExport
 @inject PrivacyDataRequestService PrivacyDataRequests
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @inject PasswordChangeService PasswordChanges
 @inject CurrentUserProfileService CurrentUserProfileService
 @inject OrganizationMembershipService OrganizationMembership
@@ -44,6 +45,31 @@
 
     <!-- Main layout -->
     <div class="settings-layout">
+
+        <label class="settings-picker">
+            Settings section
+            <select class="form-select" value="@_activeTab"
+                    @onchange='e => SelectTab(e.Value?.ToString() ?? "general")'>
+                <optgroup label="Preferences">
+                    <option value="general">General</option>
+                    <option value="appearance">Appearance</option>
+                    <option value="notifications">Notifications</option>
+                </optgroup>
+                <optgroup label="Account & Security">
+                    <option value="account">Account</option>
+                    <option value="security">Security</option>
+                    <option value="sessions">Sessions &amp; Devices</option>
+                </optgroup>
+                <optgroup label="Privacy & Data">
+                    <option value="privacy">Privacy Controls</option>
+                    <option value="data">Data Management</option>
+                </optgroup>
+                @if (_isSuperAdmin)
+                {
+                    <option value="backup">Backup &amp; Restore</option>
+                }
+            </select>
+        </label>
 
         <!-- Sidebar -->
         <nav class="settings-sidebar" aria-label="Settings categories">
@@ -175,13 +201,13 @@
 
                     <div class="settings-card">
                         <div class="settings-card-heading">
-                            <h2>@L["Settings.General.WorkspaceTitle"]</h2>
+                            <h3>@L["Settings.General.WorkspaceTitle"]</h3>
                             <p>@L["Settings.General.WorkspaceDescription"]</p>
                         </div>
 
                         <div class="setting-row">
                             <div class="setting-description">
-                                <h2>@L["Settings.General.CompactInterface"]</h2>
+                                <strong>@L["Settings.General.CompactInterface"]</strong>
                                 <p>@L["Settings.General.CompactInterfaceDescription"]</p>
                             </div>
                             <label class="settings-switch">
@@ -195,7 +221,7 @@
 
                         <div class="setting-row">
                             <div class="setting-description">
-                                <h2>@L["Settings.General.ConfirmationPrompts"]</h2>
+                                <strong>@L["Settings.General.ConfirmationPrompts"]</strong>
                                 <p>@L["Settings.General.ConfirmationPromptsDescription"]</p>
                             </div>
                             <label class="settings-switch">
@@ -208,7 +234,7 @@
 
                         <div class="setting-row">
                             <div class="setting-description">
-                                <h2>@L["Settings.General.RememberNavigation"]</h2>
+                                <strong>@L["Settings.General.RememberNavigation"]</strong>
                                 <p>@L["Settings.General.RememberNavigationDescription"]</p>
                             </div>
                             <label class="settings-switch">
@@ -505,6 +531,8 @@
                         </div>
                     </div>
 
+                    <GmailLinkPanel />
+
                     <div class="d-flex align-items-center gap-2 mb-3">
                         <button class="btn btn-outline-primary"
                                 @onclick="LoadCurrentUserProfileAsync"
@@ -536,8 +564,7 @@
                             <dt class="col-sm-4">Email</dt>
                             <dd class="col-sm-8">@(_currentUserProfile.Email ?? "Not available")</dd>
 
-                            <dt class="col-sm-4">Company ID</dt>
-                            <dd class="col-sm-8">@(_currentUserProfile.CompanyId ?? "Not available")</dd>
+
 
                             <dt class="col-sm-4">Employee ID</dt>
                             <dd class="col-sm-8">@(_currentUserProfile.EmployeeId ?? "Not available")</dd>
@@ -752,9 +779,7 @@
                         <div>
                             <h3>Account security</h3>
                             <p>
-                                Security operations must be handled by the existing authentication
-                                services. No password or authentication settings have been changed.
-                            </p>
+                                Review your sign-ins and manage your password and authenticator app.</p>
                         </div>
                     </div>
 
@@ -856,13 +881,7 @@
 }
 
 
-                        <div class="setting-row">
-                            <div class="setting-description">
-                                <strong>Multi-factor authentication</strong>
-                                <p>Add a second verification factor when supported by the identity system.</p>
-                            </div>
-                            <span class="badge bg-secondary">Integration pending</span>
-                        </div>
+                        <MfaPanel />
 
                         <div class="setting-row">
                             <div class="setting-description">
@@ -933,10 +952,7 @@
 
                     <div class="settings-info">
                         <i class="bi bi-lock"></i>
-                        Password changes, multi-factor authentication, and security-event retrieval
-                        must be implemented server-side. This page does not simulate successful
-                        security operations.
-                    </div>
+                        Never share your password, setup key or recovery codes.</div>
                 </section>
             }
 
@@ -1080,12 +1096,12 @@ else if (_activeTab == "privacy")
 
                         <div class="settings-info">
                             <i class="bi bi-info-circle"></i>
-                            <strong>Privacy and consent.</strong>
-                            Your analytics and product-improvement consent preferences are saved
-                            to your account. Optional analytics and product-improvement tracking
-                            are not currently implemented in this application, so these preferences
-                            do not currently start or stop data collection. Security, authentication,
-                            and operational audit logging remain separate from these optional preferences.
+                            <div>
+                                <strong class="d-block mb-1">Privacy and consent</strong>
+                                We save these choices to your account. Optional analytics and product
+                                improvement tracking are currently inactive. These choices do not
+                                affect security, sign-in or audit logs.
+                            </div>
                         </div>
                     </div>
 
@@ -1105,10 +1121,10 @@ else if (_activeTab == "privacy")
 
 
 <PermissionView AnyOf="@AuditViewPermission">
-<div class="setting-row">
-    <div class="setting-description">
+<div class="setting-row flex-column align-items-start">
+    <div class="setting-description w-100">
         <strong>Audit trail</strong>
-        <p>Review recorded company activity. Access is controlled by the Audit_View permission.</p>
+        <p>Review company activity. All times are shown in UTC.</p>
 
         <div class="mt-3">
             <button type="button"
@@ -1134,26 +1150,28 @@ else if (_activeTab == "privacy")
         }
         else if (_auditLogs.Count > 0)
         {
-            <div class="table-responsive mt-3">
+            <HistoryPage TItem="AuditHistoryEntry" Items="_auditLogs" @key="_auditLogs" Context="rows"
+                Label="Search audit history" Placeholder="Reference, user, module or action" Search='@(x => $"{x.Id} {x.UserName} {x.Module} {x.Action}")'>
+            <div class="table-responsive">
                 <table class="table table-sm table-hover align-middle">
                     <thead>
                         <tr>
-                            <th>Date (UTC)</th>
-                            <th>User</th>
-                            <th>Module</th>
-                            <th>Action</th>
-                            <th>Details</th>
+                            <th scope="col">Reference</th><th scope="col">Date (UTC)</th>
+                            <th scope="col">User</th>
+                            <th scope="col">Module</th>
+                            <th scope="col">Action</th>
+                            <th scope="col">Details</th>
                         </tr>
                     </thead>
                     <tbody>
-                        @foreach (var log in _auditLogs)
+                        @foreach (var log in rows)
                         {
-                            <tr @key="log.Id">
-                                <td>@log.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
-                                <td>@(log.UserName ?? "Unknown")</td>
-                                <td>@(log.Module ?? "—")</td>
-                                <td>@(log.Action ?? "—")</td>
-                                <td>
+                            <tr @key="log.Id"><td data-label="Reference" class="font-monospace small user-select-all">@log.Id</td>
+                                <td data-label="Date (UTC)">@log.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm:ss")</td>
+                                <td data-label="User">@(log.UserName ?? "Unknown")</td>
+                                <td data-label="Module">@(log.Module ?? "—")</td>
+                                <td data-label="Action">@(log.Action ?? "—")</td>
+                                <td data-label="Details">
                                     <div>@(log.Description ?? "—")</div>
                                     @if (!string.IsNullOrWhiteSpace(log.EntityName))
                                     {
@@ -1167,6 +1185,7 @@ else if (_activeTab == "privacy")
                     </tbody>
                 </table>
             </div>
+            </HistoryPage>
         }
     </div>
     <span class="badge bg-info text-dark">Permission controlled</span>
@@ -1185,7 +1204,7 @@ else if (_activeTab == "privacy")
                         </div>
                         <div>
                             <h2>Data management</h2>
-                            <p>Review data access, export, and retention capabilities.</p>
+                            <p>Review data access and export requests.</p>
                         </div>
                     </div>
 
@@ -1234,17 +1253,17 @@ else if (_activeTab == "privacy")
                         }
                         </PermissionView>
 
-                        <div class="setting-row">
+                        <div class="setting-row flex-wrap">
                             <div class="setting-description">
                                 <strong>Privacy and data request history</strong>
-                                <p>View the status and outcome of your privacy-related requests.</p>
+                                <p>Track status and outcomes here. @ResponseTime</p>
                             </div>
 
                             <button type="button"
                                     class="btn btn-outline-primary btn-sm"
                                     @onclick="LoadPrivacyDataRequestsAsync"
                                     disabled="@_privacyRequestsLoading">
-                                @(_privacyRequestsLoading ? "Loading..." : "View history")
+                                @(_privacyRequestsLoading ? "Loading..." : _privacyRequestsLoaded ? "Refresh history" : "View history")
                             </button>
                         </div>
 
@@ -1270,28 +1289,31 @@ else if (_activeTab == "privacy")
                             }
                             else
                             {
-                                <div class="table-responsive mt-3">
+                                <HistoryPage TItem="PrivacyDataRequestItem" Items="_privacyDataRequests" @key="_privacyDataRequests" Context="rows"
+                                    Label="Search request history" Placeholder="Reference, request type or status"
+                                    RequestType="@(x => RequestLabel(x.RequestType))" Status="@(x => x.Status)" Search='@(x => $"{x.Id} {x.RequestType} {RequestLabel(x.RequestType)} {x.Status}")'>
+                                <div class="table-responsive">
                                     <table class="table table-sm table-striped align-middle">
                                         <thead>
                                             <tr>
-                                                <th>Request type</th>
-                                                <th>Status</th>
-                                                <th>Submitted</th>
-                                                <th>Completed</th>
-                                                <th>Description / outcome</th>
+                                                <th scope="col">Reference</th><th scope="col">Request type</th>
+                                                <th scope="col">Status</th>
+                                                <th scope="col">Submitted</th>
+                                                <th scope="col">Completed</th>
+                                                <th scope="col">Description / outcome</th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            @foreach (var request in _privacyDataRequests)
+                                            @foreach (var request in rows)
                                             {
                                                 <tr @key="request.Id">
-                                                    <td>@request.RequestType</td>
-                                                    <td>@request.Status</td>
-                                                    <td>@request.RequestedAtUtc.ToLocalTime().ToString("g")</td>
-                                                    <td>
+                                                    <td data-label="Reference" class="font-monospace small user-select-all">@request.Id</td><td data-label="Request type">@RequestLabel(request.RequestType)</td>
+                                                    <td data-label="Status"><span class="badge bg-primary-subtle text-primary-emphasis text-wrap">@request.Status</span></td>
+                                                    <td data-label="Submitted">@request.RequestedAtUtc.ToLocalTime().ToString("g")</td>
+                                                    <td data-label="Completed">
                                                         @(request.CompletedAtUtc?.ToLocalTime().ToString("g") ?? "—")
                                                     </td>
-                                                    <td>
+                                                    <td data-label="Description / outcome">
                                                         @if (!string.IsNullOrWhiteSpace(request.Description))
                                                         {
                                                             <div>@request.Description</div>
@@ -1299,7 +1321,7 @@ else if (_activeTab == "privacy")
                                                         @if (!string.IsNullOrWhiteSpace(request.ResolutionNotes))
                                                         {
                                                             <div class="text-muted small">
-                                                                @request.ResolutionNotes
+                                                                Outcome: @request.ResolutionNotes
                                                             </div>
                                                         }
                                                     </td>
@@ -1308,6 +1330,7 @@ else if (_activeTab == "privacy")
                                         </tbody>
                                     </table>
                                 </div>
+                                </HistoryPage>
                             }
                         }
 
@@ -1319,7 +1342,7 @@ else if (_activeTab == "privacy")
     </div>
 </div>
 
-<div class="mt-3 mb-4">
+<div class="p-3 text-break">
     <div class="mb-3">
         <label for="privacyRequestType" class="form-label">
             Request type
@@ -1363,7 +1386,7 @@ else if (_activeTab == "privacy")
     }
 
     <button type="button"
-            class="btn btn-primary"
+            class="btn btn-primary py-2 px-3"
             @onclick="SubmitPrivacyDataRequestAsync"
             disabled="@_privacyRequestSubmitting">
         @(_privacyRequestSubmitting ? "Submitting..." : "Submit request")
@@ -1371,19 +1394,12 @@ else if (_activeTab == "privacy")
 </div>
 
 
-                        <div class="setting-row">
-                            <div class="setting-description">
-                                <strong>Retention policies</strong>
-                                <p>Review applicable organizational data-retention policies.</p>
-                            </div>
-                            <span class="badge bg-secondary">Integration pending</span>
-                        </div>
+
                     </div>
 
                     <div class="settings-info">
                         <i class="bi bi-exclamation-triangle"></i>
-                        No database records are deleted, exported, or modified from this page.
-                        Data operations require explicit authorization and server-side validation.
+                        Submitting a request records it for review. It does not automatically delete your data.
                     </div>
                 </section>
             }
@@ -1515,6 +1531,19 @@ else if (_activeTab == "privacy")
     private bool _dataExportLoading;
     private string? _dataExportError;
     private string? _dataExportMessage;
+
+    private static string RequestLabel(string value) => value switch
+    {
+        "DataAccess" => "Access my data",
+        "DataCorrection" => "Correct my data",
+        "DataDeletion" => "Delete my data",
+        "PrivacyInquiry" => "Privacy inquiry",
+        _ => value
+    };
+
+    private string ResponseTime => int.TryParse(Configuration["Privacy:ResponseCalendarDays"], out var days) && days > 0
+        ? $"Expected response within {days} calendar day{(days == 1 ? "" : "s")} of submission."
+        : "No estimated response time is available.";
 
     private List<PrivacyDataRequestItem> _privacyDataRequests = [];
     private bool _privacyRequestsLoading;
@@ -1841,7 +1870,7 @@ private async Task RequestPersonalDataExportAsync()
 }
 private async Task LoadPrivacyDataRequestsAsync()
 {
-    if (_privacyRequestsLoading || _privacyRequestsLoaded)
+    if (_privacyRequestsLoading)
     {
         return;
     }
@@ -1856,7 +1885,7 @@ private async Task LoadPrivacyDataRequestsAsync()
 
         _privacyRequestsLoaded = true;
     }
-    catch (HttpRequestException)
+    catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
     {
         _privacyRequestsError =
             "Privacy request history could not be loaded. Please try again.";
@@ -1899,10 +1928,11 @@ private async Task SubmitPrivacyDataRequestAsync()
 
     try
     {
-        await PrivacyDataRequests.SubmitAsync(
+        var reference = await PrivacyDataRequests.SubmitAsync(
             _privacyRequestType,
             _privacyRequestDescription);
 
+        var receipt = reference == Guid.Empty ? "Request submitted." : $"Request submitted. Reference {reference}.";
         _privacyRequestDescription = null;
 
         // Reload the existing history after a successful submission.
@@ -1912,12 +1942,12 @@ private async Task SubmitPrivacyDataRequestAsync()
         if (_privacyRequestsError is null)
         {
             _privacyRequestSubmitSuccess =
-                "Your privacy request was submitted successfully.";
+                receipt;
         }
         else
         {
             _privacyRequestSubmitSuccess =
-                "Your request was submitted. The history could not be refreshed; use Retry to reload it.";
+                receipt + " Use Retry to refresh history.";
         }
     }
     catch (HttpRequestException)

@@ -51,12 +51,14 @@ class AuthSession extends ChangeNotifier {
   Future<void> login({
     required String email,
     required String password,
+    String? code,
     String? deviceName,
   }) async {
     final response = await _repository.login(
       LoginRequest(
         email: email,
         password: password,
+        code: code,
         deviceName: deviceName,
       ),
     );

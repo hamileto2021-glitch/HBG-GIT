@@ -1398,6 +1398,11 @@ public sealed class ReportingService : IReportingService
         }
     }
 
+    private sealed record PayrollPaymentRow(
+        Guid? PayrollRecordId,
+        decimal Amount,
+        Guid? Site);
+
     private sealed record PayrollRow(
         Guid Id,
         Guid EmployeeId,
@@ -1686,141 +1691,168 @@ public sealed class ReportingService : IReportingService
             For(site).EquipmentMaintenanceCosts += maintenance.Cost;
         }
 
-        // Issued invoices (not Draft, not Cancelled).
-        var invoices = await _dbContext.Invoices
-            .AsNoTracking()
-            .Where(i =>
-                (!companyId.HasValue || i.CompanyId == companyId.Value) &&
-                !i.IsDeleted &&
-                i.CurrencyCode == "ETB" &&
-                i.Status != InvoiceStatus.Cancelled &&
-                i.Status != InvoiceStatus.Draft)
-            .Select(i => new
-            {
-                i.Id,
-                Site = i.ConstructionSiteId
-                    ?? (i.Project != null
-                        ? (Guid?)i.Project.ConstructionSiteId
-                        : null),
-                i.Type,
-                i.TotalAmount
-            })
-            .ToListAsync(cancellationToken);
-
-        // Completed payments only. Pending, failed, cancelled and reversed
-        // payments are not money that moved.
-        var payments = await _dbContext.Payments
+        // Issued invoices and their completed payments are aggregated in SQL.
+        // Paid amounts deliberately include every completed linked payment,
+        // regardless of direction, matching the existing reporting calculation.
+        var completedInvoicePayments = _dbContext.Payments
             .AsNoTracking()
             .Where(p =>
                 (!companyId.HasValue || p.CompanyId == companyId.Value) &&
                 !p.IsDeleted &&
                 p.CurrencyCode == "ETB" &&
-                p.Status == PaymentStatus.Completed)
-            .Select(p => new
+                p.Status == PaymentStatus.Completed &&
+                p.InvoiceId.HasValue)
+            .GroupBy(p => p.InvoiceId!.Value)
+            .Select(g => new
             {
-                p.Direction,
-                p.Amount,
-                p.InvoiceId,
-                p.PayrollRecordId,
-                p.PurchaseOrderId,
-                InvoicePurchaseOrderId = p.Invoice != null
-                    ? p.Invoice.PurchaseOrderId
-                    : null,
-                InvoiceType = p.Invoice != null
-                    ? (InvoiceType?)p.Invoice.Type
-                    : null,
-                Site = p.Invoice != null
-                    ? (p.Invoice.ConstructionSiteId
-                        ?? (p.Invoice.Project != null
+                InvoiceId = g.Key,
+                Total = g.Sum(p => p.Amount)
+            });
+
+        var invoiceRows =
+            from invoice in _dbContext.Invoices
+                .AsNoTracking()
+                .Where(i =>
+                    (!companyId.HasValue || i.CompanyId == companyId.Value) &&
+                    !i.IsDeleted &&
+                    i.CurrencyCode == "ETB" &&
+                    i.Status != InvoiceStatus.Cancelled &&
+                    i.Status != InvoiceStatus.Draft)
+            join project in _dbContext.Projects.AsNoTracking()
+                on invoice.ProjectId equals (Guid?)project.Id into projectRows
+            from project in projectRows.DefaultIfEmpty()
+            join paid in completedInvoicePayments
+                on invoice.Id equals paid.InvoiceId into paidRows
+            from paid in paidRows.DefaultIfEmpty()
+            select new
+            {
+                Site = invoice.ConstructionSiteId ??
+                    (project == null
+                        ? (Guid?)null
+                        : (Guid?)project.ConstructionSiteId),
+                invoice.Type,
+                invoice.TotalAmount,
+                Paid = paid == null ? 0m : paid.Total
+            };
+
+        var invoiceRowList = await invoiceRows
+            .ToListAsync(cancellationToken);
+
+        var invoiceAggregates = invoiceRowList
+            .GroupBy(x => x.Site)
+            .Select(siteGroup => new
+            {
+                Site = siteGroup.Key,
+                ClientInvoiced = siteGroup.Sum(x =>
+                    x.Type == InvoiceType.ClientInvoice ? x.TotalAmount : 0m),
+                TotalVendorBills = siteGroup.Sum(x =>
+                    x.Type == InvoiceType.VendorBill ? x.TotalAmount : 0m),
+                PaidInvoices = siteGroup.Sum(x => x.Paid),
+                ClientOutstanding = siteGroup.Sum(x =>
+                    x.Type == InvoiceType.ClientInvoice
+                        ? Math.Max(0m, x.TotalAmount - x.Paid)
+                        : 0m),
+                VendorOutstanding = siteGroup.Sum(x =>
+                    x.Type == InvoiceType.VendorBill
+                        ? Math.Max(0m, x.TotalAmount - x.Paid)
+                        : 0m)
+            })
+            .ToList();
+
+        foreach (var invoice in invoiceAggregates)
+        {
+            var raw = For(invoice.Site);
+            raw.ClientInvoiced += invoice.ClientInvoiced;
+            raw.TotalVendorBills += invoice.TotalVendorBills;
+            raw.PaidInvoices += invoice.PaidInvoices;
+            raw.ClientOutstanding += invoice.ClientOutstanding;
+            raw.VendorOutstanding += invoice.VendorOutstanding;
+        }
+
+        // Non-payroll payment categories are grouped in SQL by effective site.
+        // Payroll payments remain separate because their site allocation uses
+        // employee assignments over the payroll period.
+        var paymentAggregates = await _dbContext.Payments
+            .AsNoTracking()
+            .Where(p =>
+                (!companyId.HasValue || p.CompanyId == companyId.Value) &&
+                !p.IsDeleted &&
+                p.CurrencyCode == "ETB" &&
+                p.Status == PaymentStatus.Completed &&
+                !p.PayrollRecordId.HasValue)
+            .GroupBy(p =>
+                p.Invoice != null
+                    ? (p.Invoice.ConstructionSiteId ??
+                        (p.Invoice.Project != null
                             ? (Guid?)p.Invoice.Project.ConstructionSiteId
                             : null))
-                    : p.ConstructionSiteId
+                    : p.ConstructionSiteId)
+            .Select(g => new
+            {
+                Site = g.Key,
+                PurchaseOrderPayments = g.Sum(p =>
+                    p.Direction == PaymentDirection.Outgoing &&
+                    (p.PurchaseOrderId.HasValue ||
+                     (p.Invoice != null &&
+                      p.Invoice.PurchaseOrderId.HasValue))
+                        ? p.Amount
+                        : 0m),
+                NonPoInvoicePayments = g.Sum(p =>
+                    p.Invoice != null &&
+                    (p.Invoice.Type == InvoiceType.ClientInvoice ||
+                     p.Invoice.Type == InvoiceType.VendorBill) &&
+                    !(p.Direction == PaymentDirection.Outgoing &&
+                      (p.PurchaseOrderId.HasValue ||
+                       p.Invoice.PurchaseOrderId.HasValue))
+                        ? p.Amount
+                        : 0m),
+                PaymentsIn = g.Sum(p =>
+                    (p.Invoice != null &&
+                     p.Invoice.Type == InvoiceType.ClientInvoice) ||
+                    ((p.Invoice == null ||
+                      p.Invoice.Type != InvoiceType.VendorBill) &&
+                     p.Direction == PaymentDirection.Incoming)
+                        ? p.Amount
+                        : 0m)
             })
             .ToListAsync(cancellationToken);
 
-        // Paid per invoice: completed payments linked to it, whatever their
-        // Direction field says. This is exactly how PaymentService
-        // recalculates an invoice's paid amount.
-        var paidByInvoice = payments
-            .Where(p => p.InvoiceId.HasValue)
-            .GroupBy(p => p.InvoiceId!.Value)
-            .ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
-
-        foreach (var invoice in invoices)
-        {
-            paidByInvoice.TryGetValue(invoice.Id, out var paid);
-
-            var outstanding = Math.Max(0m, invoice.TotalAmount - paid);
-            var raw = For(invoice.Site);
-            raw.PaidInvoices += paid;
-
-            if (invoice.Type == InvoiceType.ClientInvoice)
-            {
-                raw.ClientInvoiced += invoice.TotalAmount;
-                raw.ClientOutstanding += outstanding;
-            }
-            else if (invoice.Type == InvoiceType.VendorBill)
-            {
-                raw.TotalVendorBills += invoice.TotalAmount;
-                raw.VendorOutstanding += outstanding;
-            }
-        }
-
-        foreach (var payment in payments)
+        foreach (var payment in paymentAggregates)
         {
             var raw = For(payment.Site);
-
-            // Payroll payments are handled below, with the payroll records.
-            if (payment.PayrollRecordId.HasValue)
-            {
-                continue;
-            }
-
-            // Completed outgoing payments linked directly to a purchase order
-            // or indirectly through an invoice belonging to a purchase order.
-            if (payment.Direction == PaymentDirection.Outgoing &&
-                (payment.PurchaseOrderId.HasValue ||
-                 payment.InvoicePurchaseOrderId.HasValue))
-            {
-                raw.PurchaseOrderPayments += payment.Amount;
-            }
-
-            // Completed ClientInvoice/VendorBill payments not already counted
-            // as outgoing Purchase Order Payments.
-            if ((payment.InvoiceType == InvoiceType.ClientInvoice ||
-                 payment.InvoiceType == InvoiceType.VendorBill) &&
-                !(payment.Direction == PaymentDirection.Outgoing &&
-                  (payment.PurchaseOrderId.HasValue ||
-                   payment.InvoicePurchaseOrderId.HasValue)))
-            {
-                raw.NonPoInvoicePayments += payment.Amount;
-            }
-
-            // Money in: a client invoice payment, or an incoming payment that
-            // is not on a vendor bill. Other payments out (vendor bills,
-            // vendors) are not expenses and are not counted here.
-            var isIncoming =
-                payment.InvoiceType == InvoiceType.ClientInvoice ||
-                (payment.InvoiceType != InvoiceType.VendorBill &&
-                 payment.Direction == PaymentDirection.Incoming);
-
-            if (isIncoming)
-            {
-                raw.PaymentsIn += payment.Amount;
-            }
+            raw.PurchaseOrderPayments += payment.PurchaseOrderPayments;
+            raw.NonPoInvoicePayments += payment.NonPoInvoicePayments;
+            raw.PaymentsIn += payment.PaymentsIn;
         }
 
-        // Paid payroll. Two routes make payroll "paid": a completed payment
-        // linked to the record, or the record being marked as paid with no
-        // payment. Each record is counted once.
-        var payrollPayments = payments
-            .Where(p => p.PayrollRecordId.HasValue)
-            .ToList();
+        // Keep payroll payment details because their site allocation is
+        // dependent on employee scope and dated site assignments.
+        var payrollPayments = await _dbContext.Payments
+            .AsNoTracking()
+            .Where(p =>
+                (!companyId.HasValue || p.CompanyId == companyId.Value) &&
+                !p.IsDeleted &&
+                p.CurrencyCode == "ETB" &&
+                p.Status == PaymentStatus.Completed &&
+                p.PayrollRecordId.HasValue)
+            .Select(p => new PayrollPaymentRow(
+                p.PayrollRecordId,
+                p.Amount,
+                p.Invoice != null
+                    ? (p.Invoice.ConstructionSiteId ??
+                        (p.Invoice.Project != null
+                            ? (Guid?)p.Invoice.Project.ConstructionSiteId
+                            : null))
+                    : p.ConstructionSiteId))
+            .ToListAsync(cancellationToken);
 
         var recordsWithPayment = payrollPayments
             .Select(p => p.PayrollRecordId!.Value)
             .ToHashSet();
 
+        // Paid payroll. Two routes make payroll "paid": a completed payment
+        // linked to the record, or the record being marked as paid with no
+        // payment. Each record is counted once.
         var payrollRecords = (await _dbContext.PayrollRecords
                 .AsNoTracking()
                 .Where(r =>
@@ -1867,6 +1899,8 @@ public sealed class ReportingService : IReportingService
         // Route 1: completed payments linked to a payroll record.
         foreach (var payment in payrollPayments)
         {
+            For(payment.Site);
+
             if (!payrollRecords.TryGetValue(
                     payment.PayrollRecordId!.Value,
                     out var record))

@@ -306,9 +306,11 @@ public static class DependencyInjection
         services.Configure<GmailSmtpSettings>(
             configuration.GetSection(GmailSmtpSettings.SectionName));
         services.AddScoped<IEmailSender, GmailSmtpEmailSender>();
+        services.AddScoped<AccountAlerts>();
 
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<MfaService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<

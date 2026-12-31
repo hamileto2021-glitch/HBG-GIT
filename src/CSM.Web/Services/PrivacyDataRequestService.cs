@@ -34,7 +34,7 @@ public sealed class PrivacyDataRequestService
             ?? [];
     }
 
-    public async Task SubmitAsync(
+    public async Task<Guid> SubmitAsync(
         string requestType,
         string? description,
         CancellationToken cancellationToken = default)
@@ -63,6 +63,7 @@ public sealed class PrivacyDataRequestService
                 null,
                 response.StatusCode);
         }
+        return (await response.Content.ReadFromJsonAsync<PrivacyDataRequestItem>(cancellationToken))?.Id ?? Guid.Empty;
     }
 }
 

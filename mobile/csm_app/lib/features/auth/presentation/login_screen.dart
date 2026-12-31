@@ -18,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _codeController = TextEditingController();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -27,6 +28,7 @@ class _LoginScreenState extends State<LoginScreen> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _codeController.dispose();
     super.dispose();
   }
 
@@ -44,6 +46,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await widget.authSession.login(
         email: _emailController.text.trim(),
         password: _passwordController.text,
+        code: _codeController.text.trim(),
         deviceName: 'CSM Flutter App',
       );
     } catch (ex) {
@@ -128,8 +131,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextFormField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _login(),
+                      textInputAction: TextInputAction.next,
                       decoration: InputDecoration(
                         labelText: 'Password',
                         prefixIcon: const Icon(Icons.lock_outline),
@@ -154,6 +156,14 @@ class _LoginScreenState extends State<LoginScreen> {
 
                         return null;
                       },
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _codeController,
+                      onFieldSubmitted: (_) => _login(),
+                      decoration: const InputDecoration(
+                        labelText: "Authenticator or recovery code (if enabled)",
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (_errorMessage != null) ...[

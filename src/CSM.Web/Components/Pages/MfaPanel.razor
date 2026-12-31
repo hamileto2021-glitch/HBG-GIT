@@ -1,0 +1,151 @@
+@using CSM.Web.Services
+@using System.Net.Http.Json
+@inject IHttpClientFactory Factory
+@inject IAuthService Auth
+
+<div class="p-3 border rounded-3 my-3">
+    <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+        <h3 class="h6 fw-bold mb-0">Multi-factor authentication</h3>
+        @if (state != null)
+        {
+            <span class='badge rounded-pill @(state.Enabled ? "text-bg-success" : "text-bg-secondary")'>
+                @(state.Enabled ? "Enabled" : state.Key == null ? "Off" : "Setup in progress")
+            </span>
+        }
+    </div>
+    @if (state?.Enabled == true)
+    {
+        <p class="small mb-2">Authenticator app · Recovery codes remaining: <strong>@state.Remaining</strong></p>
+        @if (state.Remaining == 0)
+        {
+            <p class="alert alert-warning small">You have no recovery codes left. Generate a new set while you have access to your authenticator.</p>
+        }
+    }
+    else if (state != null)
+    {
+        <p class="small text-body-secondary">@(state.Key == null
+            ? "Step 1 of 2 · Enter your current password to get a setup key."
+            : "Step 2 of 2 · Add the key to your app, then re-enter your password and the code from your app.")</p>
+    }
+    @if (state?.Codes is { } codes)
+    {
+        <p>Save these single-use recovery codes somewhere safe. They appear only once.</p>
+        <ul class="list-unstyled d-flex flex-wrap gap-2">
+            @foreach (var item in codes)
+            {
+                <li class="border rounded px-2 py-1 text-break"><code dir="ltr" class="user-select-all">@item</code></li>
+            }
+        </ul>
+        <button type="button" class="btn mb-2 btn-primary" @onclick="Dismiss">I saved my codes</button>
+    }
+    else if (state != null)
+    {
+        <fieldset disabled="@busy">
+            @if (state.Key != null)
+            {
+                <p>Enter this setup key in your authenticator app within 10 minutes. Choose a time-based account with 6 digits and a 30-second interval.</p>
+                <code dir="ltr" class="d-block border rounded p-2 text-break user-select-all">@state.Key</code>
+            }
+            <label class="d-block my-3 small fw-semibold">Current password
+                <input class="form-control mt-1" type="password" autocomplete="current-password" @bind="password" />
+            </label>
+            @if (state.Enabled || state.Key != null)
+            {
+                <label class="d-block my-3 small fw-semibold">@(state.Enabled ? "New authenticator code or unused recovery code" : "Six-digit authenticator code")
+                    <input class="form-control mt-1" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" maxlength="@(state.Enabled ? 24 : 6)" @bind="code" />
+                </label>
+            }
+            @if (state.Enabled)
+            {
+                @if (pending == null)
+                {
+                    <button type="button" class="btn mb-2 btn-outline-primary" @onclick='() => pending = "replace"'>Replace recovery codes</button>
+                    <button type="button" class="btn mb-2 btn-outline-danger" @onclick='() => pending = "remove"'>Remove authenticator</button>
+                }
+                else
+                {
+                    <p>@(pending == "remove" ? "Remove MFA and invalidate all recovery codes? Future sign-ins will require only your password." : "Replace all recovery codes? Previous codes will stop working.")</p>
+                    <button type="button" class="btn mb-2 btn-danger" @onclick="() => Run(pending!)">@(pending == "remove" ? "Confirm removal" : "Confirm replacement")</button>
+                    <button type="button" class="btn mb-2 btn-secondary" @onclick="Dismiss">Cancel</button>
+                }
+            }
+            else
+            {
+                <button type="button" class="btn mb-2 btn-primary" @onclick='() => Run(state.Key == null ? "begin" : "confirm")'>
+                    @(state.Key == null ? "Set up authenticator" : "Verify and enable MFA")
+                </button>
+                @if (state.Key != null)
+                {
+                    <button type="button" class="btn mb-2 btn-secondary" @onclick="Dismiss">Cancel setup</button>
+                }
+            }
+            <small class="d-block mt-2 text-body-secondary">Enabling or removing MFA ends session renewal on all devices. Sign in again when your session expires.</small>
+        </fieldset>
+    }
+    @if (state == null && !busy)
+    {
+        <button type="button" class="btn mb-2 btn-secondary" @onclick="() => Run(null)">Review factor</button>
+    }
+    <p role="status" aria-atomic="true" class="small fw-semibold mb-0">@(busy ? "Checking account…" : message)</p>
+</div>
+
+@code {
+    private record Review(bool Enabled, int Remaining, string? Key, string[]? Codes);
+    private Review? state;
+    private string? pending, message;
+    private string password = "", code = "";
+    private bool busy;
+
+    protected override Task OnInitializedAsync() => Run(null);
+
+    private void Dismiss()
+    {
+        state = state! with { Key = null, Codes = null };
+        password = code = "";
+        message = pending = null;
+    }
+
+    private async Task Run(string? action)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            using var client = Factory.CreateClient("CSM.Api");
+            await Auth.ApplyAuthenticationAsync(client);
+            const string path = "auth/mfa";
+            using var response = action == null ? await client.GetAsync(path)
+                : await client.PostAsJsonAsync($"{path}/{action}", new { password, code });
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+            {
+                message = "Check your password and use a fresh code. Restart setup if the key expired.";
+                return;
+            }
+            if ((int)response.StatusCode == 429)
+            {
+                message = "Too many attempts. Wait a minute and try again.";
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+            state = await response.Content.ReadFromJsonAsync<Review>() ?? throw new InvalidOperationException();
+            pending = null;
+            message = action switch {
+                "confirm" => "MFA enabled. Wait for a new code before signing in.",
+                "remove" => "Authenticator removed. MFA is off.",
+                "replace" => "Recovery codes replaced.",
+                _ => null
+            };
+        }
+        catch (Exception)
+        {
+            state = null;
+            pending = null;
+            message = "Could not confirm MFA status. Review your factor before retrying.";
+        }
+        finally
+        {
+            password = code = "";
+            busy = false;
+        }
+    }
+}

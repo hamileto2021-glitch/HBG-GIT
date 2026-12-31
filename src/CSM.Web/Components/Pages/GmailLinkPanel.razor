@@ -1,0 +1,143 @@
+@using CSM.Web.Services
+@using System.Net.Http.Json
+@inject IHttpClientFactory Factory
+@inject IAuthService Auth
+
+<div class="settings-card p-3 mb-3">
+    <h3 class="h6 fw-bold">Linked Gmail address</h3>
+    <p class="small">Keep using your original HBG login. Password reset links go to your verified Gmail address. Manage optional email alerts in Notifications.</p>
+    @if (linked != null)
+    {
+        <span class="badge text-bg-success">Verified</span>
+        <span class="text-break">@linked</span>
+    }
+    else if (!loaded)
+    {
+        @if (!busy)
+        {
+            <button class="btn btn-outline-secondary" type="button" @onclick='() => Run("review")'>Check linked address</button>
+        }
+    }
+    else if (waiting)
+    {
+        <form @onsubmit="ConfirmAddress" @onsubmit:preventDefault>
+            <label class="d-block mb-2">Eight-digit Gmail verification code
+                <input class="form-control" type="text" autocomplete="one-time-code" inputmode="numeric"
+                       maxlength="32" enterkeyhint="done" disabled="@busy"
+                       @bind="code" @bind:event="oninput" @onchange="CaptureCode" />
+            </label>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-primary" disabled="@busy">
+                    @(busy ? "Verifying…" : "Verify address")
+                </button>
+                <button type="button" class="btn btn-outline-secondary" disabled="@busy" @onclick="Restart">Start over</button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <label class="d-block mb-2">Gmail address
+            <input class="form-control" type="email" autocomplete="email" @bind="address" />
+        </label>
+        <label class="d-block mb-2">Current HBG password
+            <input class="form-control" type="password" autocomplete="current-password" @bind="password" />
+        </label>
+        @if (requiresFactor)
+        {
+            <label class="d-block mb-2">Fresh authenticator code or single-use recovery code
+                <input class="form-control" autocomplete="one-time-code" maxlength="24" @bind="factor" />
+            </label>
+        }
+        <button type="button" class="btn btn-primary" disabled="@busy" @onclick='() => Run("start")'>Send verification code</button>
+    }
+        @if (!waiting && loaded && linked == null)
+        {
+            <button type="button" class="btn btn-link" disabled="@busy" @onclick="Resume">I already have a code</button>
+        }
+    <div role="status" aria-live="polite" class="mt-2 small fw-semibold text-break">@(busy ? "Working…" : message)</div>
+</div>
+
+@code {
+    private record Review(string? Address, bool RequiresFactor);
+    private bool busy, loaded, waiting, requiresFactor;
+    private string address = "", password = "", code = "", factor = "", message = "";
+    private string? linked;
+    protected override Task OnInitializedAsync() => Run("review");
+    private void Restart() { waiting = false; code = message = ""; }
+
+    private void Resume()
+    {
+        password = factor = code = "";
+        waiting = true;
+        message = "Enter the latest code sent for this HBG account. Codes expire after 10 minutes.";
+    }
+
+    private void CaptureCode(ChangeEventArgs args) => code = args.Value?.ToString() ?? "";
+
+    private async Task ConfirmAddress()
+    {
+        if (busy) return;
+        var digits = new string(code.Where(c => !char.IsWhiteSpace(c) && c != '-').ToArray());
+        if (digits.Length != 8 || !digits.All(char.IsAsciiDigit))
+        {
+            message = "Enter all eight digits from the latest Gmail message, including any leading zero.";
+            return;
+        }
+        code = digits;
+        await Run("confirm");
+    }
+
+    private async Task Run(string action)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            using var client = Factory.CreateClient("CSM.Api");
+            await Auth.ApplyAuthenticationAsync(client);
+            const string path = "auth/gmail";
+            using var response = action switch
+            {
+                "review" => await client.GetAsync(path),
+                "start" => await client.PostAsJsonAsync(path + "/start", new { address, password, factor }),
+                _ => await client.PostAsJsonAsync(path + "/confirm", new { code })
+            };
+            if (!response.IsSuccessStatusCode)
+            {
+                if ((int)response.StatusCode == 410) Restart();
+                if ((int)response.StatusCode == 409) { loaded = false; Restart(); }
+                message = (int)response.StatusCode switch
+                {
+                    400 when waiting => "Check the latest email code and try again.",
+                    400 => "Check your Gmail address, HBG password and any MFA code.",
+                    409 => "Account state changed. Check the linked address again.",
+                    410 => "Code expired or invalidated. Request a new code.",
+                    429 => "Too many attempts. Wait a minute before retrying.",
+                    503 => "Email delivery failed. Check the API mail configuration.",
+                    _ => "Unable to verify account access. Refresh Settings."
+                };
+                return;
+            }
+            if (action == "start")
+            {
+                waiting = true;
+                message = $"Code sent to {address}. It expires in 10 minutes. Do not share it.";
+                return;
+            }
+            var result = await response.Content.ReadFromJsonAsync<Review>() ?? throw new InvalidOperationException();
+            if (action == "confirm" && string.IsNullOrWhiteSpace(result.Address))
+                throw new InvalidOperationException();
+            waiting = false;
+            linked = result.Address;
+            requiresFactor = result.RequiresFactor;
+            loaded = true;
+            message = action == "confirm" ? "Gmail address verified." : "";
+        }
+        catch (Exception)
+        {
+            loaded = waiting = false;
+            message = "Could not confirm the result. Check the linked address again.";
+        }
+        finally { busy = false; password = factor = code = ""; }
+    }
+}

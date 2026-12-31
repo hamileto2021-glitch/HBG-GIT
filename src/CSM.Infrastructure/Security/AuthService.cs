@@ -21,25 +21,31 @@ public sealed class AuthService : IAuthService
         TimeSpan.FromMinutes(15);
 
     private readonly ApplicationDbContext _dbContext;
+    private readonly MfaService _mfa;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITokenService _tokenService;
     private readonly JwtSettings _jwtSettings;
+    private readonly AccountAlerts? _alerts;
     private readonly IEmailSender _emailSender;
     private readonly PasswordResetSettings _passwordResetSettings;
 
     public AuthService(
         ApplicationDbContext dbContext,
         IPasswordHasher passwordHasher,
+        MfaService mfa,
         ITokenService tokenService,
         IOptions<JwtSettings> jwtOptions,
         IEmailSender emailSender,
-        IOptions<PasswordResetSettings> passwordResetOptions)
+        IOptions<PasswordResetSettings> passwordResetOptions,
+        AccountAlerts? alerts = null)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
+        _mfa = mfa;
         _tokenService = tokenService;
         _jwtSettings = jwtOptions.Value;
         _emailSender = emailSender;
+        _alerts = alerts;
         _passwordResetSettings = passwordResetOptions.Value;
     }
 
@@ -83,7 +89,8 @@ public sealed class AuthService : IAuthService
 
         if (!_passwordHasher.Verify(
                 request.Password,
-                user.PasswordHash))
+                user.PasswordHash) ||
+            (_mfa.Status(user).Enabled && !_mfa.Verify(user, request.Code)))
         {
             user.FailedLoginAttempts++;
 
@@ -103,13 +110,13 @@ public sealed class AuthService : IAuthService
                     Succeeded = false,
                     IpAddress = ipAddress,
                     DeviceName = request.DeviceName,
-                    FailureReason = "Invalid email or password."
+                    FailureReason = "Invalid sign-in details or verification code."
                 });
 
             await _dbContext.SaveChangesAsync(cancellationToken);
 
             throw new AuthenticationException(
-                "Invalid email or password.");
+                "Invalid sign-in details or verification code.");
         }
 
         user.FailedLoginAttempts = 0;
@@ -125,7 +132,11 @@ public sealed class AuthService : IAuthService
             request.DeviceName,
             utcNow);
 
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        try { await _dbContext.SaveChangesAsync(cancellationToken); }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new AuthenticationException("Sign-in details changed. Try again with a new code.");
+        }
 
         return response;
     }
@@ -628,9 +639,9 @@ public async Task<int> RevokeOtherSessionsAsync(
             token.RevocationReason = "Password changed.";
         }
 
-                        await _dbContext.SaveChangesAsync(
-                            cancellationToken);
-                    }
+        await _dbContext.SaveChangesAsync(cancellationToken);
+        if (_alerts != null) await _alerts.SecurityAsync(user.Id, "Your HBG password was changed.");
+    }
 
 
     public async Task RequestPasswordResetAsync(
@@ -704,7 +715,7 @@ public async Task<int> RevokeOtherSessionsAsync(
             """;
 
         await _emailSender.SendAsync(
-            user.Email,
+            string.IsNullOrWhiteSpace(user.VerifiedGmail) ? user.Email : user.VerifiedGmail,
             "HBG Construction - Password Reset",
             htmlBody,
             cancellationToken);
@@ -736,6 +747,7 @@ public async Task<int> RevokeOtherSessionsAsync(
             SHA256.HashData(Encoding.UTF8.GetBytes(request.Token.Trim())));
         var utcNow = DateTime.UtcNow;
 
+        Guid resetAccount = default;
         await _dbContext.Database.CreateExecutionStrategy()
             .ExecuteAsync(async () =>
             {
@@ -810,7 +822,9 @@ public async Task<int> RevokeOtherSessionsAsync(
 
         await _dbContext.SaveChangesAsync(cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
+                resetAccount = user.Id;
                 });
+        if (_alerts != null) await _alerts.SecurityAsync(resetAccount, "Your HBG password was reset.");
     }
 
 private static void ValidatePassword(string password)

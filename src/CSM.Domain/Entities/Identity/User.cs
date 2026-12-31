@@ -14,6 +14,18 @@ public class User : AuditableEntity
 
     public string NormalizedEmail { get; set; } = string.Empty;
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public string? MfaState { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public string? GmailChallenge { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public string? VerifiedGmail { get; set; }
+
     public string PasswordHash { get; set; } = string.Empty;
 
     public string FirstName { get; set; } = string.Empty;
