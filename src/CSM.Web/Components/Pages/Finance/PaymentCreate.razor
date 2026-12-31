@@ -431,12 +431,14 @@ else
                      string.Equals(po.Status, "PartiallyDelivered", StringComparison.OrdinalIgnoreCase) ||
                      string.Equals(po.Status, "Delivered", StringComparison.OrdinalIgnoreCase)) &&
                     po.OutstandingAmount > 0m &&
-                    (!SiteId.HasValue || po.ConstructionSiteId == SiteId.Value))
+                    MatchesPurchaseOrderScope(po))
                 .OrderByDescending(po => po.OrderDate)
                 .ToList();
 
             if (_payablePurchaseOrders.Count == 0)
-                _error = "No eligible purchase orders with an outstanding balance were found.";
+                _error = SiteId.HasValue
+                    ? "No eligible purchase orders with an outstanding balance were found for this site."
+                    : "Company-level purchase orders are not currently supported. Pay site purchase orders through their respective site finance pages.";
 
             return;
         }
@@ -472,6 +474,14 @@ else
         }
     }
 
+    private bool MatchesPurchaseOrderScope(PurchaseOrderResponse order)
+    {
+        // All existing purchase orders require a construction site.
+        // Company-level PO support will be introduced separately.
+        return SiteId.HasValue &&
+               order.ConstructionSiteId == SiteId.Value;
+    }
+
     private Task PurchaseOrderChanged()
     {
         _selectedPurchaseOrder = _selectedPurchaseOrderId.HasValue
@@ -479,8 +489,11 @@ else
                 x => x.Id == _selectedPurchaseOrderId.Value)
             : null;
 
-        if (_selectedPurchaseOrder is null)
+        if (_selectedPurchaseOrder is null ||
+            !MatchesPurchaseOrderScope(_selectedPurchaseOrder))
         {
+            _selectedPurchaseOrder = null;
+            _payment.ConstructionSiteId = SiteId;
             _payment.PurchaseOrderId = null;
             return Task.CompletedTask;
         }
@@ -541,9 +554,9 @@ else
                         x => x.Id == _selectedPurchaseOrderId.Value)
                     : null;
 
-                if (order is null)
+                if (order is null || !MatchesPurchaseOrderScope(order))
                 {
-                    _error = "An eligible purchase order must be selected.";
+                    _error = "An eligible purchase order matching the payment scope must be selected.";
                     return;
                 }
 
