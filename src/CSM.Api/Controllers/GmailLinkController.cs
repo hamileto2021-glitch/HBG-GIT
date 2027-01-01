@@ -38,12 +38,44 @@ public sealed class GmailLinkController(ApplicationDbContext db, IPasswordHasher
         catch (DbUpdateConcurrencyException) { return false; }
     }
 
+    [AllowAnonymous, HttpPost("google-ticket"), EnableRateLimiting("google-ticket")]
+    public async Task<IActionResult> Ticket([FromServices] GoogleIdentity google, [FromQuery] bool link, CancellationToken ct)
+    {
+        var user = link ? await Account(ct) : null;
+        if (link && user?.VerifiedGmail == null) return Unauthorized();
+        var challenge = google.Issue(user?.Id);
+        return challenge == null ? StatusCode(503) : Ok(challenge);
+    }
+
+    public record ChangeGoogle(string Password, string? Factor, bool Remove, string? Credential, string? Ticket);
+
+    [HttpPost("google"), EnableRateLimiting("login")]
+    public async Task<IActionResult> Change(ChangeGoogle input, [FromServices] GoogleIdentity google, CancellationToken ct)
+    {
+        var user = await Account(ct);
+        if (user?.VerifiedGmail == null || user.MustChangePassword || user.LockedUntilUtc > DateTime.UtcNow)
+            return Unauthorized();
+        if (input.Remove != (user.GoogleSubject != null)) return Conflict();
+        if (!passwords.Verify(input.Password, user.PasswordHash) ||
+            (mfa.Status(user).Enabled && !mfa.Verify(user, input.Factor))) return BadRequest();
+        if (input.Remove) user.GoogleSubject = null;
+        else
+        {
+            var identity = await google.Verify(input.Credential, input.Ticket, user.Id, ct);
+            if (identity == null || !identity.Email.Equals(user.VerifiedGmail, StringComparison.OrdinalIgnoreCase))
+                return BadRequest();
+            user.GoogleSubject = identity.Subject;
+        }
+        try { return await Save(ct) ? NoContent() : Conflict(); }
+        catch (DbUpdateException) { return Conflict(); }
+    }
+
     [HttpGet]
     public async Task<IActionResult> Review(CancellationToken ct)
     {
         var user = await Account(ct);
         if (user == null) return Unauthorized();
-        return Ok(new { address = user.VerifiedGmail, requiresFactor = mfa.Status(user).Enabled });
+        return Ok(new { address = user.VerifiedGmail, googleLinked = user.GoogleSubject != null, requiresFactor = mfa.Status(user).Enabled });
     }
 
     [HttpPost("start"), EnableRateLimiting("login")]

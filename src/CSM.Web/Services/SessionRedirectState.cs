@@ -8,13 +8,39 @@ public sealed class SessionRedirectState(
     NavigationManager navigation)
 {
     private bool _redirecting;
+    private readonly object sync = new();
+    private bool savingCodes, redirectPending;
+
+    public bool BeginRecoveryDisplay()
+    {
+        lock (sync)
+        {
+            if (_redirecting || savingCodes) return false;
+            savingCodes = true;
+            return true;
+        }
+    }
+
+    public Task EndRecoveryDisplayAsync(bool requireLogin)
+    {
+        bool resume;
+        lock (sync)
+        {
+            savingCodes = false;
+            resume = redirectPending;
+            redirectPending = false;
+        }
+        if (resume) NavigateToLogin();
+        return requireLogin && !resume ? RedirectToLoginAsync() : Task.CompletedTask;
+    }
 
     public async Task RedirectToLoginAsync()
     {
-        if (_redirecting)
-            return;
-
-        _redirecting = true;
+        lock (sync)
+        {
+            if (_redirecting) return;
+            _redirecting = true;
+        }
 
         try
         {
@@ -29,6 +55,20 @@ public sealed class SessionRedirectState(
             // Continue to login even if browser storage cannot be cleared.
         }
 
+        // Credentials are cleared immediately. Only defer the automatic navigation.
+        lock (sync)
+        {
+            if (savingCodes)
+            {
+                redirectPending = true;
+                return;
+            }
+        }
+        NavigateToLogin();
+    }
+
+    private void NavigateToLogin()
+    {
         var currentPath = navigation
             .ToBaseRelativePath(navigation.Uri)
             .Split('?', '#')[0]

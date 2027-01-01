@@ -3457,6 +3457,11 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
 
+                    b.Property<string>("GoogleSubject")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<string>("GmailChallenge")
                         .IsConcurrencyToken()
                         .HasColumnType("text");
@@ -3487,6 +3492,8 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeId");
+
+                    b.HasIndex("GoogleSubject").IsUnique();
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();

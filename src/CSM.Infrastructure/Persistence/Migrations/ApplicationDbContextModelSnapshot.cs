@@ -3234,6 +3234,11 @@ namespace CSM.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("GoogleSubject")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
                     b.Property<string>("GmailChallenge")
                         .IsConcurrencyToken()
                         .HasColumnType("nvarchar(max)");
@@ -3264,6 +3269,8 @@ namespace CSM.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeId");
+
+                    b.HasIndex("GoogleSubject").IsUnique().HasFilter("[GoogleSubject] IS NOT NULL");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();

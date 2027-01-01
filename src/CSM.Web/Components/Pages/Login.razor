@@ -64,6 +64,7 @@
                             @(_loading ? "Signing in..." : "Sign In")
                         </button>
                     </EditForm>
+                    <GoogleAccess OnLogin="GoogleLogin" />
 
                 </div>
             </div>
@@ -78,18 +79,26 @@
     private bool _loading;
     private string? _error;
 
-    private async Task LoginAsync()
+    private Task LoginAsync() => Submit(_model);
+    private Task GoogleLogin(LoginRequest request)
     {
+        request.Code = _model.Code;
+        return Submit(request);
+    }
+
+    private async Task Submit(LoginRequest request)
+    {
+        if (_loading) return;
         _loading = true;
         _error = null;
 
         try
         {
-            var result = await AuthService.LoginAsync(_model);
+            var result = await AuthService.LoginAsync(request);
 
             if (result is null)
             {
-                _error = "Check your email, password and verification code. If you just used a code, wait for the next one.";
+                _error = request.GoogleCredential != null ? "Google sign-in failed. Check the linked account and any required verification code, then try again." : "Check your email, password and verification code. If you just used a code, wait for the next one.";
                 return;
             }
 

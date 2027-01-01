@@ -310,6 +310,10 @@ public static class DependencyInjection
 
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<ITokenService, TokenService>();
+        services.AddSingleton(new GoogleIdentity(configuration["Google:ClientId"], new System.Net.Http.HttpClient
+        {
+            Timeout = TimeSpan.FromSeconds(12)
+        }));
         services.AddScoped<MfaService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();

@@ -2,6 +2,9 @@
 @using System.Net.Http.Json
 @inject IHttpClientFactory Factory
 @inject IAuthService Auth
+@inject SessionRedirectState Redirect
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
 <div class="p-3 border rounded-3 my-3">
     <div class="d-flex align-items-center flex-wrap gap-2 mb-2">
@@ -29,30 +32,48 @@
     }
     @if (state?.Codes is { } codes)
     {
-        <p>Save these single-use recovery codes somewhere safe. They appear only once.</p>
-        <ul class="list-unstyled d-flex flex-wrap gap-2">
-            @foreach (var item in codes)
-            {
-                <li class="border rounded px-2 py-1 text-break"><code dir="ltr" class="user-select-all">@item</code></li>
-            }
-        </ul>
-        <button type="button" class="btn mb-2 btn-primary" @onclick="Dismiss">I saved my codes</button>
+        <dialog @ref="dialog" class="border rounded-3 p-3 shadow" aria-labelledby="codes-title"
+                style="width:min(94vw,33rem);max-height:90dvh;overflow:auto;background:var(--bs-body-bg,white);color:inherit">
+            <h3 id="codes-title" class="h5">Save your recovery codes</h3>
+            <p class="small">@message Each code works once. Save them in a password manager. This screen closes after five minutes.</p>
+            <textarea class="form-control font-monospace mb-2" aria-label="Single-use recovery codes"
+                      readonly rows="@codes.Length" wrap="off" dir="ltr">@string.Join(Environment.NewLine, codes)</textarea>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-primary" data-copy>Copy codes</button>
+                <button type="button" class="btn btn-outline-secondary" data-save>Download .txt</button>
+            </div>
+            <small class="d-block my-2">Clipboard and downloaded files contain readable codes. Keep them private.</small>
+            <div role="status" data-result class="small"></div>
+            <label class="d-block my-3"><input type="checkbox" @bind="saved" /> I saved these codes securely</label>
+            <button type="button" class="btn btn-primary" disabled="@(!saved)" @onclick="Finish">
+                @(enrolled ? "Continue to sign in" : "Done")
+            </button>
+        </dialog>
     }
     else if (state != null)
     {
         <fieldset disabled="@busy">
             @if (state.Key != null)
             {
-                <p>Enter this setup key in your authenticator app within 10 minutes. Choose a time-based account with 6 digits and a 30-second interval.</p>
-                <code dir="ltr" class="d-block border rounded p-2 text-break user-select-all">@state.Key</code>
+                <p class="small">Scan with Google Authenticator or another time-based authenticator within 10 minutes. Keep the QR code and key private.</p>
+                @if (qr != null)
+                {
+                    <img src="@qr" class="d-block mx-auto mb-3 img-fluid" width="260" height="260"
+                         alt="Private authenticator setup QR code" draggable="false" />
+                }
+                <details class="mb-3">
+                    <summary>Using this phone? Enter the setup key manually</summary>
+                    <p class="small mt-2">Choose a time-based account with six digits and a 30-second interval.</p>
+                    <code dir="ltr" class="d-block border rounded p-2 text-break user-select-all">@state.Key</code>
+                </details>
             }
-            <label class="d-block my-3 small fw-semibold">Current password
-                <input class="form-control mt-1" type="password" autocomplete="current-password" @bind="password" />
+            <label class="d-block my-3 small fw-semibold">@(state.Key != null ? "Re-enter your HBG password to confirm" : "Current password")
+                <input class="form-control mt-1" type="password" autocomplete="current-password" @bind="password" @bind:event="oninput" />
             </label>
             @if (state.Enabled || state.Key != null)
             {
                 <label class="d-block my-3 small fw-semibold">@(state.Enabled ? "New authenticator code or unused recovery code" : "Six-digit authenticator code")
-                    <input class="form-control mt-1" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" maxlength="@(state.Enabled ? 24 : 6)" @bind="code" />
+                    <input class="form-control mt-1" autocomplete="one-time-code" spellcheck="false" autocapitalize="off" inputmode="@(state.Enabled ? "text" : "numeric")" maxlength="24" @bind="code" @bind:event="oninput" />
                 </label>
             }
             @if (state.Enabled)
@@ -92,14 +113,74 @@
 @code {
     private record Review(bool Enabled, int Remaining, string? Key, string[]? Codes);
     private Review? state;
+    private string? qr;
+
+    private static string SetupImage(string key, string account)
+    {
+        const string issuer = "HBG%20CSM";
+        var uri = $"otpauth://totp/{issuer}:{Uri.EscapeDataString(account)}?secret={Uri.EscapeDataString(key)}&issuer={issuer}&algorithm=SHA1&digits=6&period=30";
+        var symbol = Net.Codecrete.QrCodeGenerator.QrCode.EncodeText(uri,
+            Net.Codecrete.QrCodeGenerator.QrCode.Ecc.Medium);
+        return "data:image/svg+xml;base64," +
+            Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(symbol.ToSvgString(4)));
+    }
     private string? pending, message;
     private string password = "", code = "";
-    private bool busy;
+    private bool busy, holding, enrolled, saved;
+    private ElementReference dialog;
+    private IJSObjectReference? module;
+    private CancellationTokenSource? timeout;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (holding && state?.Codes != null && timeout == null)
+        {
+            timeout = new();
+            _ = Expire(timeout.Token);
+            try { await module!.InvokeVoidAsync("show", dialog); }
+            catch (JSException) { await CloseCodes(); }
+        }
+    }
+
+    private async Task Expire(CancellationToken ct)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromMinutes(5), ct);
+            if (!ct.IsCancellationRequested) await InvokeAsync(CloseCodes);
+        }
+        catch (OperationCanceledException) { }
+        catch (JSDisconnectedException) { }
+    }
+
+    private Task Finish() => saved ? CloseCodes() : Task.CompletedTask;
+
+    private async Task CloseCodes()
+    {
+        if (!holding) return;
+        timeout?.Cancel();
+        timeout?.Dispose();
+        timeout = null;
+        holding = saved = false;
+        if (state != null) Dismiss();
+        StateHasChanged();
+        await Redirect.EndRecoveryDisplayAsync(enrolled);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        timeout?.Cancel();
+        timeout?.Dispose();
+        if (holding) await Redirect.EndRecoveryDisplayAsync(enrolled);
+        if (module != null)
+            try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
 
     protected override Task OnInitializedAsync() => Run(null);
 
     private void Dismiss()
     {
+        qr = null;
         state = state! with { Key = null, Codes = null };
         password = code = "";
         message = pending = null;
@@ -107,18 +188,41 @@
 
     private async Task Run(string? action)
     {
-        if (busy) return;
+        if (busy || holding) return;
+        if (action == "confirm")
+        {
+            if (string.IsNullOrEmpty(password))
+            {
+                message = "Enter your HBG password again to finish setup.";
+                return;
+            }
+            code = new string(code.Where(c => !char.IsWhiteSpace(c)).ToArray());
+            if (code.Length != 6 || !code.All(char.IsAsciiDigit))
+            {
+                message = "Enter all six digits from the latest authenticator entry, including any leading zero.";
+                return;
+            }
+        }
         busy = true;
         try
         {
             using var client = Factory.CreateClient("CSM.Api");
             await Auth.ApplyAuthenticationAsync(client);
             const string path = "auth/mfa";
+            if (action is "confirm" or "replace")
+            {
+                module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./recoveryCodes.js");
+                holding = Redirect.BeginRecoveryDisplay();
+                if (!holding) return;
+                enrolled = false;
+            }
             using var response = action == null ? await client.GetAsync(path)
                 : await client.PostAsJsonAsync($"{path}/{action}", new { password, code });
             if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
             {
-                message = "Check your password and use a fresh code. Restart setup if the key expired.";
+                message = action == "confirm"
+                    ? "Re-enter your HBG password and use a fresh code from the latest setup key. After 10 minutes, restart setup and add the new key."
+                    : "Check your password and use a fresh code. Restart setup if the key expired.";
                 return;
             }
             if ((int)response.StatusCode == 429)
@@ -128,6 +232,19 @@
             }
             response.EnsureSuccessStatusCode();
             state = await response.Content.ReadFromJsonAsync<Review>() ?? throw new InvalidOperationException();
+            enrolled = action == "confirm";
+            qr = null;
+            if (action == "begin" && state.Key != null)
+            {
+                var account = "Account";
+                try
+                {
+                    if (Guid.TryParse(await Auth.GetCurrentUserIdAsync(), out var id))
+                        account += " " + id.ToString("N")[..8];
+                }
+                catch (HttpRequestException) { /* The account label is optional. */ }
+                qr = SetupImage(state.Key, account);
+            }
             pending = null;
             message = action switch {
                 "confirm" => "MFA enabled. Wait for a new code before signing in.",
@@ -138,6 +255,7 @@
         }
         catch (Exception)
         {
+            qr = null;
             state = null;
             pending = null;
             message = "Could not confirm MFA status. Review your factor before retrying.";
@@ -146,6 +264,11 @@
         {
             password = code = "";
             busy = false;
+            if (holding && state?.Codes == null)
+            {
+                holding = false;
+                await Redirect.EndRecoveryDisplayAsync(enrolled);
+            }
         }
     }
 }

@@ -26,6 +26,11 @@ public class User : AuditableEntity
     [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
     public string? VerifiedGmail { get; set; }
 
+    [System.Text.Json.Serialization.JsonIgnore]
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    [System.ComponentModel.DataAnnotations.MaxLength(255)]
+    public string? GoogleSubject { get; set; }
+
     public string PasswordHash { get; set; } = string.Empty;
 
     public string FirstName { get; set; } = string.Empty;
