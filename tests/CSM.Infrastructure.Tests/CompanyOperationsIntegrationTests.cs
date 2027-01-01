@@ -21,7 +21,15 @@ using Npgsql;
 using Xunit;
 
 public sealed class CompanyOperationsIntegrationTests
+    : IAsyncLifetime
 {
+    private readonly HashSet<Guid> _fixtureCompanyIds = new();
+    private readonly HashSet<Guid> _fixtureUserIds = new();
+    private readonly HashSet<Guid> _fixtureRoleIds = new();
+
+    public Task InitializeAsync()
+        => Task.CompletedTask;
+
     private static string Unique()
         => Guid.NewGuid().ToString("N")[..12];
 
@@ -58,7 +66,7 @@ public sealed class CompanyOperationsIntegrationTests
         Guid MaterialId,
         Guid VendorId);
 
-    private static async Task<Fixture> SeedAsync(
+    private async Task<Fixture> SeedAsync(
         ApplicationDbContext db)
     {
         var key = Unique();
@@ -72,6 +80,7 @@ public sealed class CompanyOperationsIntegrationTests
             IsActive = true
         };
 
+        _fixtureCompanyIds.Add(company.Id);
         db.Companies.Add(company);
 
         var role = await db.Roles
@@ -81,13 +90,8 @@ public sealed class CompanyOperationsIntegrationTests
 
         if (role is null)
         {
-            role = new Role
-            {
-                Name = "CompanyAdmin",
-                NormalizedName = "COMPANYADMIN"
-            };
-
-            db.Roles.Add(role);
+            throw new InvalidOperationException(
+                "CompanyAdmin role is missing from the test database.");
         }
 
         foreach (var permission in
@@ -96,11 +100,8 @@ public sealed class CompanyOperationsIntegrationTests
             if (!role.GranularPermissions.Any(
                 x => x.Permission == permission))
             {
-                role.GranularPermissions.Add(
-                    new RoleGranularPermission
-                    {
-                        Permission = permission
-                    });
+                throw new InvalidOperationException(
+                    $"CompanyAdmin is missing permission {permission}.");
             }
         }
 
@@ -147,6 +148,7 @@ public sealed class CompanyOperationsIntegrationTests
             IsActive = true
         };
 
+        _fixtureUserIds.Add(user.Id);
         db.Users.Add(user);
         db.ConstructionSites.Add(site);
         db.Materials.Add(material);
@@ -750,6 +752,325 @@ public sealed class CompanyOperationsIntegrationTests
             (await StockAsync(db, f, null)).QuantityOnHand);
     }
 
+
+    // Concurrent PostgreSQL transactions
+
+    private static bool IsSerializationConflict(Exception error)
+    {
+        for (Exception? current = error;
+             current is not null;
+             current = current.InnerException)
+        {
+            if (current is PostgresException pg &&
+                pg.SqlState ==
+                    PostgresErrorCodes.SerializationFailure)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static async Task<bool[]> RaceAsync(
+        Func<ApplicationDbContext, Task> first,
+        Func<ApplicationDbContext, Task> second)
+    {
+        var gate = new TaskCompletionSource<bool>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+
+        async Task<bool> RunAsync(
+            Func<ApplicationDbContext, Task> operation)
+        {
+            await using var db = OpenDatabase();
+
+            await gate.Task;
+
+            try
+            {
+                await operation(db);
+                return true;
+            }
+            catch (ManagementException)
+            {
+                return false;
+            }
+            catch (Exception ex)
+                when (IsSerializationConflict(ex))
+            {
+                return false;
+            }
+        }
+
+        var a = RunAsync(first);
+        var b = RunAsync(second);
+
+        gate.SetResult(true);
+
+        return await Task.WhenAll(a, b);
+    }
+
+    [Fact]
+    public async Task ConcurrentIdenticalReceipts()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+        var orderId = await ReadyOrderAsync(db, f);
+
+        var request = await ReceiptRequestAsync(
+            db, orderId, null, 5m);
+
+        var outcomes = await RaceAsync(
+            async a => await Receipts(a).CreateAsync(
+                f.UserId, request),
+            async b => await Receipts(b).CreateAsync(
+                f.UserId, request));
+
+        Assert.Contains(true, outcomes);
+
+        await using var check = OpenDatabase();
+
+        Assert.Equal(1,
+            await check.GoodsReceipts.CountAsync(
+                x => x.PurchaseOrderId == orderId));
+
+        Assert.Equal(5m,
+            (await StockAsync(check, f, null))
+                .QuantityOnHand);
+
+        // Retry after contention must remain idempotent.
+        await using var retry = OpenDatabase();
+
+        await Receipts(retry).CreateAsync(
+            f.UserId, request);
+
+        Assert.Equal(1,
+            await check.GoodsReceipts.CountAsync(
+                x => x.PurchaseOrderId == orderId));
+
+        Assert.Equal(5m,
+            (await StockAsync(check, f, null))
+                .QuantityOnHand);
+    }
+
+    [Fact]
+    public async Task ConcurrentReceiptsCannotOverReceive()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+        var orderId = await ReadyOrderAsync(db, f);
+
+        var first = await ReceiptRequestAsync(
+            db, orderId, null, 7m);
+
+        var second = await ReceiptRequestAsync(
+            db, orderId, null, 7m);
+
+        var outcomes = await RaceAsync(
+            async a => await Receipts(a).CreateAsync(
+                f.UserId, first),
+            async b => await Receipts(b).CreateAsync(
+                f.UserId, second));
+
+        Assert.Equal(1, outcomes.Count(x => x));
+
+        await using var check = OpenDatabase();
+
+        Assert.Equal(1,
+            await check.GoodsReceipts.CountAsync(
+                x => x.PurchaseOrderId == orderId));
+
+        var line = await check.PurchaseOrderLines
+            .AsNoTracking()
+            .SingleAsync(x => x.PurchaseOrderId == orderId);
+
+        Assert.Equal(7m, line.ReceivedQuantity);
+
+        Assert.Equal(7m,
+            (await StockAsync(check, f, null))
+                .QuantityOnHand);
+    }
+
+    [Fact]
+    public async Task ConcurrentTransfersCannotOverdraw()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+
+        await SeedStockAsync(db, f, null, 10m, 20m);
+        await SeedStockAsync(db, f, f.SiteId, 1m, 20m);
+
+        var outcomes = await RaceAsync(
+            async a => await Transfers(a).CreateAsync(
+                f.UserId, TransferRequest(f, true, 7m)),
+            async b => await Transfers(b).CreateAsync(
+                f.UserId, TransferRequest(f, true, 7m)));
+
+        Assert.Equal(1, outcomes.Count(x => x));
+
+        await using var check = OpenDatabase();
+
+        var source = await StockAsync(check, f, null);
+        var target = await StockAsync(check, f, f.SiteId);
+
+        Assert.Equal(3m, source.QuantityOnHand);
+        Assert.Equal(8m, target.QuantityOnHand);
+
+        Assert.Equal(11m,
+            source.QuantityOnHand + target.QuantityOnHand);
+
+        Assert.Equal(20m, source.AverageUnitCost);
+        Assert.Equal(20m, target.AverageUnitCost);
+    }
+
+    private static CreateStockAdjustmentRequest
+        ConcurrentAdjustmentRequest(
+            Fixture f, bool increase, decimal quantity)
+        => new()
+        {
+            CompanyId = f.CompanyId,
+            CompanyScope = true,
+            MaterialId = f.MaterialId,
+            Increase = increase,
+            Quantity = quantity,
+            UnitCost = increase ? 40m : null,
+            AdjustmentDateUtc = DateTime.UtcNow,
+            Reason = "Concurrent integration adjustment"
+        };
+
+    [Fact]
+    public async Task ConcurrentStockIncreasesDoNotLoseUpdates()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+
+        await SeedStockAsync(db, f, null, 10m, 20m);
+
+        var outcomes = await RaceAsync(
+            async a => await Adjustments(a).CreateAsync(
+                f.UserId,
+                ConcurrentAdjustmentRequest(f, true, 5m)),
+            async b => await Adjustments(b).CreateAsync(
+                f.UserId,
+                ConcurrentAdjustmentRequest(f, true, 5m)));
+
+        var committed = outcomes.Count(x => x);
+
+        Assert.InRange(committed, 1, 2);
+
+        await using var check = OpenDatabase();
+
+        var stock = await StockAsync(check, f, null);
+
+        Assert.Equal(
+            10m + committed * 5m,
+            stock.QuantityOnHand);
+
+        var expectedValue =
+            200m + committed * 5m * 40m;
+
+        Assert.InRange(
+            Math.Abs(
+                expectedValue -
+                stock.QuantityOnHand * stock.AverageUnitCost),
+            0m,
+            0.01m);
+    }
+
+    [Fact]
+    public async Task ConcurrentStockDecreasesCannotOverdraw()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+
+        await SeedStockAsync(db, f, null, 10m, 20m);
+
+        var outcomes = await RaceAsync(
+            async a => await Adjustments(a).CreateAsync(
+                f.UserId,
+                ConcurrentAdjustmentRequest(f, false, 7m)),
+            async b => await Adjustments(b).CreateAsync(
+                f.UserId,
+                ConcurrentAdjustmentRequest(f, false, 7m)));
+
+        Assert.Equal(1, outcomes.Count(x => x));
+
+        await using var check = OpenDatabase();
+
+        var stock = await StockAsync(check, f, null);
+
+        Assert.Equal(3m, stock.QuantityOnHand);
+        Assert.Equal(20m, stock.AverageUnitCost);
+    }
+
+    [Fact]
+    public async Task ConcurrentPaymentsCannotOverpayOrder()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+        var orderId = await ReadyOrderAsync(db, f);
+
+        var first = await Payments(db).CreateAsync(
+            f.UserId,
+            PaymentRequest(f, orderId, null)
+                with { Amount = 150m });
+
+        var second = await Payments(db).CreateAsync(
+            f.UserId,
+            PaymentRequest(f, orderId, null)
+                with { Amount = 150m });
+
+        var outcomes = await RaceAsync(
+            async a => await Payments(a)
+                .CompletePaymentAsync(f.UserId, first.Id),
+            async b => await Payments(b)
+                .CompletePaymentAsync(f.UserId, second.Id));
+
+        Assert.Equal(1, outcomes.Count(x => x));
+
+        await using var check = OpenDatabase();
+
+        var completed = await check.Payments
+            .AsNoTracking()
+            .Where(x => x.PurchaseOrderId == orderId &&
+                        x.Status == PaymentStatus.Completed)
+            .ToListAsync();
+
+        Assert.Single(completed);
+        Assert.Equal(150m, completed.Sum(x => x.Amount));
+    }
+
+    [Fact]
+    public async Task ConcurrentDuplicatePaymentCompletion()
+    {
+        await using var db = OpenDatabase();
+        var f = await SeedAsync(db);
+        var orderId = await ReadyOrderAsync(db, f);
+
+        var payment = await Payments(db).CreateAsync(
+            f.UserId, PaymentRequest(f, orderId, null));
+
+        var outcomes = await RaceAsync(
+            async a => await Payments(a)
+                .CompletePaymentAsync(f.UserId, payment.Id),
+            async b => await Payments(b)
+                .CompletePaymentAsync(f.UserId, payment.Id));
+
+        Assert.Contains(true, outcomes);
+
+        await using var check = OpenDatabase();
+
+        var completed = await check.Payments
+            .AsNoTracking()
+            .Where(x => x.PurchaseOrderId == orderId &&
+                        x.Status == PaymentStatus.Completed)
+            .ToListAsync();
+
+        Assert.Single(completed);
+        Assert.Equal(payment.Id, completed[0].Id);
+        Assert.Equal(50m, completed.Sum(x => x.Amount));
+    }
+
     // Finance
 
     [Fact]
@@ -977,6 +1298,7 @@ public sealed class CompanyOperationsIntegrationTests
         foreach (var assignment in user.UserRoles)
             assignment.IsDeleted = true;
 
+        _fixtureRoleIds.Add(role.Id);
         db.Roles.Add(role);
 
         db.UserRoles.Add(new UserRole
@@ -1101,5 +1423,160 @@ public sealed class CompanyOperationsIntegrationTests
         await Assert.ThrowsAnyAsync<ManagementException>(
             () => Orders(db).CreateAsync(
                 f.UserId, OrderRequest(f)));
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_fixtureCompanyIds.Count == 0 &&
+            _fixtureUserIds.Count == 0 &&
+            _fixtureRoleIds.Count == 0)
+        {
+            return;
+        }
+
+        await using var db = OpenDatabase();
+
+        await db.Database.OpenConnectionAsync();
+
+        var connection = db.Database.GetDbConnection();
+
+        if (connection.Database != "CSM_PHASE2_TEST" ||
+            connection is not NpgsqlConnection pg ||
+            pg.Host != "127.0.0.1")
+        {
+            throw new InvalidOperationException(
+                "Unsafe fixture cleanup database.");
+        }
+
+        await using var transaction =
+            await pg.BeginTransactionAsync();
+
+        async Task DeleteAsync(string sql)
+        {
+            await using var command =
+                new NpgsqlCommand(sql, pg, transaction);
+
+            command.Parameters.AddWithValue(
+                "companies", _fixtureCompanyIds.ToArray());
+
+            command.Parameters.AddWithValue(
+                "users", _fixtureUserIds.ToArray());
+
+            command.Parameters.AddWithValue(
+                "roles", _fixtureRoleIds.ToArray());
+
+            await command.ExecuteNonQueryAsync();
+        }
+
+        try
+        {
+            await DeleteAsync("""
+                DELETE FROM "Notifications"
+                WHERE "CompanyId" = ANY(@companies)
+                   OR "RecipientUserId" = ANY(@users)
+                """);
+
+            await DeleteAsync("""
+                DELETE FROM "UserAudits"
+                WHERE "ActorUserId" = ANY(@users)
+                   OR "TargetUserId" = ANY(@users)
+                """);
+
+            foreach (var table in new[]
+            {
+                "Payments",
+                "InvoiceLines",
+                "Invoices",
+                "GoodsReceiptLines",
+                "GoodsReceipts",
+                "PurchaseOrderLines",
+                "PurchaseOrders",
+                "DailyMaterialUsages",
+                "StockMovements",
+                "StockItems",
+                "BudgetLines",
+                "Budgets"
+            })
+            {
+                await DeleteAsync(
+                    $"DELETE FROM \"{table}\" " +
+                    "WHERE \"CompanyId\" = ANY(@companies)");
+            }
+
+            await DeleteAsync("""
+                DELETE FROM "UserSiteAccesses"
+                WHERE "UserId" = ANY(@users)
+                """);
+
+            await DeleteAsync("""
+                DELETE FROM "UserRoles"
+                WHERE "UserId" = ANY(@users)
+                """);
+
+            await DeleteAsync("""
+                DELETE FROM "Roles"
+                WHERE "Id" = ANY(@roles)
+                """);
+
+            await DeleteAsync("""
+                DELETE FROM "Users"
+                WHERE "Id" = ANY(@users)
+                  AND "CompanyId" = ANY(@companies)
+                """);
+
+            foreach (var table in new[]
+            {
+                "Vendors",
+                "Materials",
+                "ConstructionSites"
+            })
+            {
+                await DeleteAsync(
+                    $"DELETE FROM \"{table}\" " +
+                    "WHERE \"CompanyId\" = ANY(@companies)");
+            }
+
+            await DeleteAsync("""
+                DELETE FROM "Companies"
+                WHERE "Id" = ANY(@companies)
+                """);
+
+            await using var verification = new NpgsqlCommand(
+                """
+                SELECT
+                    (SELECT COUNT(*) FROM "Companies"
+                     WHERE "Id" = ANY(@companies))
+                  + (SELECT COUNT(*) FROM "Users"
+                     WHERE "Id" = ANY(@users))
+                  + (SELECT COUNT(*) FROM "Roles"
+                     WHERE "Id" = ANY(@roles))
+                """,
+                pg, transaction);
+
+            verification.Parameters.AddWithValue(
+                "companies", _fixtureCompanyIds.ToArray());
+
+            verification.Parameters.AddWithValue(
+                "users", _fixtureUserIds.ToArray());
+
+            verification.Parameters.AddWithValue(
+                "roles", _fixtureRoleIds.ToArray());
+
+            var remaining = Convert.ToInt64(
+                await verification.ExecuteScalarAsync());
+
+            if (remaining != 0)
+            {
+                throw new InvalidOperationException(
+                    $"Fixture cleanup left {remaining} root records.");
+            }
+
+            await transaction.CommitAsync();
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
     }
 }

@@ -103,10 +103,26 @@ foreach (var testClass in testClasses)
             try
             {
                 var instance = Activator.CreateInstance(testClass)!;
-                var result = method.Invoke(instance, testCase);
 
-                if (result is Task task)
-                    await task;
+                try
+                {
+                    if (instance is Xunit.IAsyncLifetime lifetime)
+                        await lifetime.InitializeAsync();
+
+                    var result = method.Invoke(instance, testCase);
+
+                    if (result is Task task)
+                        await task;
+                }
+                finally
+                {
+                    if (instance is Xunit.IAsyncLifetime lifetime)
+                        await lifetime.DisposeAsync();
+                    else if (instance is IAsyncDisposable asyncDisposable)
+                        await asyncDisposable.DisposeAsync();
+                    else if (instance is IDisposable disposable)
+                        disposable.Dispose();
+                }
 
                 Console.WriteLine($"PASS: {label}");
                 passed++;
