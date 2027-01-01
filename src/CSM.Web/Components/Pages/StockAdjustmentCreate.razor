@@ -1,6 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-adjustments/create"
 @page "/stock-adjustments/create/{SiteId:guid}"
+@page "/stock-adjustments/create/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Sites
@@ -10,6 +11,8 @@
 @inject IProjectService ProjectService
 @inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
+@inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Stock Adjustment</PageTitle>
@@ -27,10 +30,40 @@
 
             <div class="row g-3">
 
-                <div class="col-md-6">
+
+                @if (IsCompanyRoute)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label">Inventory Scope</label>
+                        <input class="form-control"
+                               value="Company Inventory" readonly />
+                    </div>
+
+                    @if (_isSuperAdmin)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Company</label>
+                            <select class="form-select"
+                                    value="@_companyId"
+                                    @onchange="CompanyChanged"
+                                    disabled="@(!CanSave)">
+                                <option value="">-- Select Company --</option>
+                                @foreach (var company in _companies)
+                                {
+                                    <option value="@company.Id">
+                                        @company.Name
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    }
+                }
+                else
+                {
+<div class="col-md-6">
                     <label class="form-label">Construction Site</label>
 
-                    <select class="form-select" value="@model.SiteId" @onchange="SiteChanged">
+                    <select class="form-select" value="@model.SiteId" @onchange="SiteChanged" disabled="@(!CanSave)">
                         <option value="">-- Select Site --</option>
 
                         @foreach (var site in sites)
@@ -41,6 +74,8 @@
                         }
                     </select>
                 </div>
+                }
+
 
                 <div class="col-md-6">
                     <label class="form-label">Adjustment Date</label>
@@ -53,7 +88,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Material</label>
 
-                    <select class="form-select" @bind="model.MaterialId">
+                    <select class="form-select" @bind="model.MaterialId" disabled="@(!CanSave)">
                         <option value="">-- Select Material --</option>
 
                         @foreach (var item in materials)
@@ -69,7 +104,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Adjustment Type</label>
 
-                    <select class="form-select" @bind="model.Increase">
+                    <select class="form-select" @bind="model.Increase" disabled="@(!CanSave)">
                         <option value="true">Increase</option>
                         <option value="false">Decrease</option>
                     </select>
@@ -86,9 +121,30 @@
 
                 <div class="col-md-6">
                     <label class="form-label">Unit Cost</label>
-                    <input type="number" step="0.01"
-                           class="form-control"
-                           @bind="model.UnitCost" />
+
+                    @if (model.Increase)
+                    {
+                        <input type="number"
+                               step="0.0001"
+                               min="0"
+                               class="form-control"
+                               @bind="model.UnitCost"
+                               disabled="@(!CanSave)" />
+
+                        <div class="form-text">
+                            Leave blank to use the current average inventory cost.
+                        </div>
+                    }
+                    else
+                    {
+                        <input class="form-control"
+                               value="Current average inventory cost"
+                               readonly />
+
+                        <div class="form-text">
+                            Stock decreases are valued at the current average cost.
+                        </div>
+                    }
                 </div>
 
                 <div class="col-md-6">
@@ -136,7 +192,7 @@
                 <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveAdjustment"
-                            disabled="@saving">
+                            disabled="@(!CanSave)">
                         @(saving ? "Saving..." : "Save Adjustment")
                     </button>
                 </PermissionView>
@@ -157,49 +213,213 @@
     private List<SiteResponse> sites = [];
     private List<StockBalanceResponse> materials = [];
 
-    private bool loaded;
+
+    private bool _ready;
+    private bool _initializing;
+    private bool _selectionLoading;
+    private bool _isSuperAdmin;
+    private bool _canCompany;
+    private string? _loadedRoute;
+    private Guid? _companyId;
+
+    private List<CompanyLookupApiResponse> _companies = [];
+
+    private bool IsCompanyRoute =>
+        new Uri(Navigation.Uri).AbsolutePath
+            .TrimEnd('/')
+            .EndsWith("/company", StringComparison.OrdinalIgnoreCase);
+
+    private bool CanSave =>
+        _ready &&
+        !_initializing &&
+        !_selectionLoading &&
+        !saving &&
+        _loadedRoute == Navigation.Uri;
+
+    private async Task ResolveScopeAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+
+        if (!permissions.Contains("Procurement_Inventory_Adjust"))
+            throw new InvalidOperationException(
+                "Inventory adjustment permission is required.");
+
+        _isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        string[] companyRoles =
+        [
+            "CompanyAdmin",
+            "Administrator",
+            "SiteManager",
+            "Accountant",
+            "HrOfficer",
+            "HROfficer"
+        ];
+
+        _canCompany =
+            _isSuperAdmin ||
+            (!scope.HasActiveSiteAccess &&
+             scope.Roles.Any(role =>
+                 companyRoles.Contains(
+                     role,
+                     StringComparer.OrdinalIgnoreCase)));
+
+        if (IsCompanyRoute && !_canCompany)
+            throw new InvalidOperationException(
+                "Company inventory is outside your authorized scope.");
+
+        _companies.Clear();
+        _companyId = null;
+
+        if (IsCompanyRoute && _isSuperAdmin)
+        {
+            _companies = (await CompanyWebService
+                .GetCompaniesAsync()).ToList();
+
+            if (_companies.Count == 1)
+                _companyId = _companies[0].Id;
+        }
+    }
+
     private bool saving;
     private string? errorMessage;
 
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || loaded)
+        if (_initializing ||
+            _selectionLoading ||
+            saving ||
+            _loadedRoute == Navigation.Uri)
             return;
 
-        loaded = true;
+        _initializing = true;
+        _ready = false;
+        _loadedRoute = Navigation.Uri;
 
-        sites = await ProjectService.GetSitesAsync();
-
-        var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
-
-        if (selectedSiteId.HasValue)
+        try
         {
-            model.SiteId = selectedSiteId.Value;
-            materials = await InventoryService.GetStockBySiteAsync(
-                selectedSiteId.Value);
+            errorMessage = null;
+            model = new AdjustmentModel();
+            materials.Clear();
+
+            await ResolveScopeAsync();
+
+            sites = IsCompanyRoute
+                ? []
+                : await ProjectService.GetOperationalSitesAsync();
+
+            if (!IsCompanyRoute)
+                model.SiteId = SiteId ?? SiteContext.SelectedSiteId;
+
+            materials = await LoadBalancesAsync(model.SiteId);
+            _ready = _loadedRoute == Navigation.Uri;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to initialize the inventory scope.";
+        }
+        finally
+        {
+            _initializing = false;
         }
 
-        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
     }
+
+    private async Task CompanyChanged(ChangeEventArgs e)
+    {
+        if (!CanSave || !IsCompanyRoute || !_isSuperAdmin)
+            return;
+
+        _companyId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            _companies.Any(x => x.Id == id)
+                ? id
+                : null;
+
+        await ReloadMaterialsAsync();
+    }
+
+    private async Task ReloadMaterialsAsync()
+    {
+        _selectionLoading = true;
+        model.MaterialId = null;
+        materials.Clear();
+        errorMessage = null;
+
+        try
+        {
+            materials = await LoadBalancesAsync(model.SiteId);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to load inventory materials.";
+        }
+        finally
+        {
+            _selectionLoading = false;
+        }
+    }
+
+    private async Task<List<StockBalanceResponse>> LoadBalancesAsync(
+        Guid? siteId)
+    {
+        if (IsCompanyRoute)
+        {
+            if (!_canCompany ||
+                (_isSuperAdmin && !_companyId.HasValue))
+                return [];
+
+            var records = await InventoryService.GetStockBalancesAsync();
+
+            return records.Where(x =>
+                    x.ConstructionSiteId == null &&
+                    x.CompanyId != Guid.Empty &&
+                    (!_companyId.HasValue ||
+                     x.CompanyId == _companyId.Value))
+                .ToList();
+        }
+
+        if (!siteId.HasValue ||
+            !sites.Any(x => x.Id == siteId.Value))
+            return [];
+
+        return await InventoryService.GetStockBySiteAsync(siteId.Value);
+    }
+
+
 
     private async Task SiteChanged(ChangeEventArgs e)
     {
-        if (!Guid.TryParse(e.Value?.ToString(), out var siteId))
-        {
-            materials.Clear();
-            model.SiteId = null;
+        if (!CanSave || IsCompanyRoute)
             return;
-        }
 
-        model.SiteId = siteId;
+        model.SiteId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            sites.Any(x => x.Id == id)
+                ? id
+                : null;
 
-        materials = await InventoryService.GetStockBySiteAsync(siteId);
-
-        StateHasChanged();
+        await ReloadMaterialsAsync();
     }
 
+
+    private string ListRoute =>
+        IsCompanyRoute
+            ? "/stock-adjustments/company"
+            : model.SiteId.HasValue
+                ? $"/stock-adjustments/site/{model.SiteId}"
+                : "/stock-adjustments";
+
     void GoBack()
-        => Navigation.NavigateTo("/stock-adjustments");
+    {
+        if (!saving)
+            Navigation.NavigateTo(ListRoute);
+    }
 
     public class AdjustmentModel
     {
@@ -223,10 +443,18 @@ private async Task SaveAdjustment()
 {
     errorMessage = null;
 
-    if (model.SiteId == null ||
-        model.MaterialId == null)
+    if (!CanSave ||
+        (!IsCompanyRoute && !model.SiteId.HasValue) ||
+        (IsCompanyRoute && !_canCompany) ||
+        (IsCompanyRoute && _isSuperAdmin && !_companyId.HasValue) ||
+        !model.MaterialId.HasValue ||
+        !materials.Any(x =>
+            x.MaterialId == model.MaterialId.Value &&
+            x.ConstructionSiteId == model.SiteId &&
+            (!_companyId.HasValue ||
+             x.CompanyId == _companyId.Value)))
     {
-        errorMessage = "Please select a site and material.";
+        errorMessage = "Please select an authorized inventory scope and material.";
         return;
     }
 
@@ -238,29 +466,44 @@ private async Task SaveAdjustment()
 
     saving = true;
 
-    var success = await InventoryService.CreateStockAdjustmentAsync(
-        new StockAdjustmentCreateRequest
-        {
-            ConstructionSiteId = model.SiteId!.Value,
-            MaterialId = model.MaterialId!.Value,
-            Increase = model.Increase,
-            Quantity = model.Quantity,
-            UnitCost = model.UnitCost,
-            AdjustmentDateUtc = model.AdjustmentDate.ToUniversalTime(),
+    bool success = false;
 
-            Reason = model.Reason,
-            ApprovedBy = string.IsNullOrWhiteSpace(model.ApprovedBy) ? null : model.ApprovedBy,
-            Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
-        });
+    try
+    {
+        success = await InventoryService.CreateStockAdjustmentAsync(
+            new StockAdjustmentCreateRequest
+            {
+                ConstructionSiteId = model.SiteId,
+                CompanyScope = IsCompanyRoute,
+                CompanyId = IsCompanyRoute ? _companyId : null,
+                MaterialId = model.MaterialId!.Value,
+                Increase = model.Increase,
+                Quantity = model.Quantity,
+                UnitCost = model.Increase ? model.UnitCost : null,
+                AdjustmentDateUtc = model.AdjustmentDate.ToUniversalTime(),
 
-    saving = false;
+                Reason = model.Reason,
+                ApprovedBy = string.IsNullOrWhiteSpace(model.ApprovedBy) ? null : model.ApprovedBy,
+                Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
+            });
+    }
+    catch (Exception)
+    {
+        errorMessage = "The inventory request could not be completed. Check transaction history before retrying.";
+        return;
+    }
+    finally
+    {
+        if (!success)
+            saving = false;
+    }
+
+
 
     if (success)
     {
         UiNotifications.Show("Stock adjustment created successfully.", UiNotificationType.Success);
-        await Task.Delay(2500);
-        Navigation.NavigateTo(
-            $"/stock-adjustments/site/{model.SiteId}");
+        Navigation.NavigateTo(ListRoute);
     }
     else
     {

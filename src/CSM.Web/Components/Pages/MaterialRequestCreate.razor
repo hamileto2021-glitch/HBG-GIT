@@ -253,7 +253,7 @@ private async Task LoadSelectedStockAsync()
 
         try
         {
-            var sitesTask = ProjectService.GetSitesAsync();
+            var sitesTask = ProjectService.GetOperationalSitesAsync();
             var materialsTask = ProcurementService.GetMaterialsAsync();
 
             await Task.WhenAll(sitesTask, materialsTask);

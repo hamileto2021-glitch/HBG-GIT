@@ -1,3 +1,4 @@
+using CSM.Application.Finance.Summaries;
 using System.Security.Claims;
 using System.Globalization;
 using System.Text;
@@ -43,6 +44,10 @@ public sealed class ReportsController : ControllerBase
                 result,
                 cancellationToken));
         }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
         catch (ManagementException ex)
         {
             return ManagementExceptionHttp.ToActionResult(this, ex);
@@ -62,6 +67,10 @@ public sealed class ReportsController : ControllerBase
                     cancellationToken);
 
             return Ok(result);
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
         }
         catch (ManagementException ex)
         {
@@ -88,6 +97,10 @@ public sealed class ReportsController : ControllerBase
                 result,
                 cancellationToken));
         }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
         catch (ManagementException ex)
         {
             return ManagementExceptionHttp.ToActionResult(this, ex);
@@ -111,6 +124,10 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
         catch (ManagementException ex)
         {
             return ManagementExceptionHttp.ToActionResult(this, ex);
@@ -133,6 +150,10 @@ public sealed class ReportsController : ControllerBase
 
             return Ok(result);
         }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
         catch (ManagementException ex)
         {
             return ManagementExceptionHttp.ToActionResult(this, ex);
@@ -154,6 +175,10 @@ public sealed class ReportsController : ControllerBase
                 cancellationToken);
 
             return Ok(result);
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
         }
         catch (ManagementException ex)
         {
@@ -307,6 +332,10 @@ public sealed class ReportsController : ControllerBase
             var fileName = $"reports-{scope.ToLowerInvariant()}-{DateTime.UtcNow:yyyyMMdd-HHmmss}.csv";
 
             return File(bytes, "text/csv; charset=utf-8", fileName);
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
         }
         catch (ManagementException ex)
         {

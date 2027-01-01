@@ -9,7 +9,7 @@ public class GoodsReceipt : TenantEntity
 
     public Guid PurchaseOrderId { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string ReceiptNumber { get; set; } = string.Empty;
 
@@ -25,7 +25,7 @@ public class GoodsReceipt : TenantEntity
 
     public PurchaseOrder PurchaseOrder { get; set; } = null!;
 
-    public ConstructionSite ConstructionSite { get; set; } = null!;
+    public ConstructionSite? ConstructionSite { get; set; }
 
     public ICollection<GoodsReceiptLine> Lines { get; set; }
         = new List<GoodsReceiptLine>();

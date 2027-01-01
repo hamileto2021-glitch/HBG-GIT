@@ -67,7 +67,7 @@ public sealed class StockIssueService : IStockIssueService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -157,7 +157,8 @@ public sealed class StockIssueService : IStockIssueService
         Guid? constructionSiteId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -192,14 +193,42 @@ public sealed class StockIssueService : IStockIssueService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
         }
         }
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockIssueManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockIssueManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(
+                x => x.StockItem.ConstructionSiteId == null);
+        }
+        else if (constructionSiteId.HasValue)
         {
             query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
         }
@@ -347,36 +376,89 @@ public sealed class StockIssueService : IStockIssueService
 
         ValidateRequest(request);
 
-        var site = await _dbContext.ConstructionSites
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.Id == request.ConstructionSiteId,
-                cancellationToken)
-            ?? throw new StockIssueManagementException(
-                "Construction site was not found.");
+        var siteId = request.ConstructionSiteId;
+        Guid companyId;
 
-        EnsureCompanyAccess(
-            actor,
-            site.CompanyId);
-
-        if (!site.IsActive ||
-            site.Status is SiteStatus.Completed or SiteStatus.Closed)
+        if (siteId.HasValue)
         {
-            throw new StockIssueManagementException(
-                "Stock cannot be issued to or from inactive, completed or closed construction sites.");
+            var site = await _dbContext.ConstructionSites
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == siteId.Value &&
+                         !x.IsDeleted,
+                    cancellationToken)
+                ?? throw new StockIssueManagementException(
+                    "Construction site was not found.");
+
+            companyId = site.CompanyId;
+
+            if (!site.IsActive ||
+                site.Status is SiteStatus.Completed or SiteStatus.Closed)
+            {
+                throw new StockIssueManagementException(
+                    "The construction site is not operational.");
+            }
+        }
+        else if (IsSuperAdmin(actor))
+        {
+            if (!request.CompanyId.HasValue ||
+                request.CompanyId.Value == Guid.Empty)
+            {
+                throw new StockIssueManagementException(
+                    "SuperAdmin must select a company.");
+            }
+
+            companyId = request.CompanyId.Value;
+        }
+        else
+        {
+            companyId = GetActorCompanyId(actor);
         }
 
-        await EnsureSiteAccessAsync(
-            actor,
-            site.Id,
-            cancellationToken);
+        if (request.CompanyId.HasValue &&
+            request.CompanyId.Value != companyId)
+        {
+            throw new StockIssueManagementException(
+                "The selected company does not match the stock scope.");
+        }
+
+        EnsureCompanyAccess(actor, companyId);
+
+        if (!await _dbContext.Companies.AnyAsync(
+                x => x.Id == companyId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
+                cancellationToken))
+        {
+            throw new StockIssueManagementException(
+                "The selected company is unavailable or inactive.");
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                siteId,
+                cancellationToken))
+        {
+            throw new StockIssueManagementException(
+                "The selected inventory scope is outside your authorization.");
+        }
+
+        var siteName = siteId.HasValue
+            ? await _dbContext.ConstructionSites
+                .Where(x => x.Id == siteId.Value &&
+                            x.CompanyId == companyId)
+                .Select(x => x.Name)
+                .SingleAsync(cancellationToken)
+            : "Company";
 
         var material = await _dbContext.Materials
             .AsNoTracking()
             .SingleOrDefaultAsync(
                 x =>
                     x.Id == request.MaterialId &&
-                    x.CompanyId == site.CompanyId,
+                    x.CompanyId == companyId,
                 cancellationToken)
             ?? throw new StockIssueManagementException(
                 "Material was not found for this company.");
@@ -387,6 +469,7 @@ public sealed class StockIssueService : IStockIssueService
             _dbContext.Database.CreateExecutionStrategy();
 
         Guid stockMovementId = Guid.Empty;
+        Guid issuedStockItemId = Guid.Empty;
         decimal quantityBefore = 0m;
         decimal quantityAfter = 0m;
         decimal unitCost = 0m;
@@ -407,14 +490,13 @@ public sealed class StockIssueService : IStockIssueService
                             .SingleOrDefaultAsync(
                                 x =>
                                     x.CompanyId ==
-                                        site.CompanyId &&
-                                    x.ConstructionSiteId ==
-                                        site.Id &&
+                                        companyId &&
+                                    x.ConstructionSiteId == siteId &&
                                     x.MaterialId ==
                                         material.Id,
                                 cancellationToken)
                         ?? throw new StockIssueManagementException(
-                            "Stock item was not found for the selected site and material.");
+                            "Stock item was not found for the selected inventory scope and material.");
 
                     var availableQuantity =
                         stockItem.QuantityOnHand -
@@ -433,7 +515,7 @@ public sealed class StockIssueService : IStockIssueService
                     var existingCodes = await _dbContext.StockMovements
                         .IgnoreQueryFilters()
                         .Where(x =>
-                            x.CompanyId == site.CompanyId &&
+                            x.CompanyId == companyId &&
                             x.MovementType == StockMovementType.Issue &&
                             x.ReferenceType == "StockIssue" &&
                             x.ReferenceNumber != null &&
@@ -454,7 +536,7 @@ public sealed class StockIssueService : IStockIssueService
                     }
 
                     generatedNumber = await _numberGenerator.NextAsync(
-                        site.CompanyId,
+                        companyId,
                         "StockIssue",
                         "ISS",
                         issueYear,
@@ -505,6 +587,7 @@ public sealed class StockIssueService : IStockIssueService
                         cancellationToken);
 
                     stockMovementId = movement.Id;
+                    issuedStockItemId = stockItem.Id;
 
                     await transaction.CommitAsync(cancellationToken);
                 }
@@ -522,17 +605,13 @@ public sealed class StockIssueService : IStockIssueService
             StockMovementId =
                 stockMovementId,
 
-            StockItemId =
-                await GetStockItemIdAsync(
-                    site.Id,
-                    material.Id,
-                    cancellationToken),
+            StockItemId = issuedStockItemId,
 
-            ConstructionSiteId =
-                site.Id,
+            CompanyId = companyId,
 
-            SiteName =
-                site.Name,
+            ConstructionSiteId = siteId,
+
+            SiteName = siteName,
 
             MaterialId =
                 material.Id,
@@ -605,8 +684,9 @@ public sealed class StockIssueService : IStockIssueService
         {
             StockMovementId = movement.Id,
             StockItemId = movement.StockItemId,
+            CompanyId = movement.CompanyId,
             ConstructionSiteId = movement.StockItem.ConstructionSiteId,
-            SiteName = movement.StockItem.ConstructionSite.Name,
+            SiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
             MaterialId = movement.StockItem.MaterialId,
             MaterialCode = movement.StockItem.Material.MaterialCode,
             MaterialName = movement.StockItem.Material.Name,
@@ -622,23 +702,6 @@ public sealed class StockIssueService : IStockIssueService
             Purpose = purpose,
             Remarks = note
         };
-    }
-
-    private async Task<Guid> GetStockItemIdAsync(
-        Guid constructionSiteId,
-        Guid materialId,
-        CancellationToken cancellationToken)
-    {
-        return await _dbContext.StockItems
-            .AsNoTracking()
-            .Where(
-                x =>
-                    x.ConstructionSiteId ==
-                        constructionSiteId &&
-                    x.MaterialId ==
-                        materialId)
-            .Select(x => x.Id)
-            .SingleAsync(cancellationToken);
     }
 
     private async Task<User> GetActorAsync(
@@ -661,11 +724,11 @@ public sealed class StockIssueService : IStockIssueService
     private static void ValidateRequest(
         CreateStockIssueRequest request)
     {
-        if (request.ConstructionSiteId ==
-            Guid.Empty)
+        if (request.ConstructionSiteId == Guid.Empty ||
+            request.CompanyScope == request.ConstructionSiteId.HasValue)
         {
             throw new StockIssueManagementException(
-                "Construction site is required.");
+                "Select either company inventory or a valid construction site.");
         }
 
         if (request.MaterialId ==
@@ -740,7 +803,7 @@ public sealed class StockIssueService : IStockIssueService
 
     private async Task EnsureSiteAccessAsync(
         User actor,
-        Guid constructionSiteId,
+        Guid? constructionSiteId,
         CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(actor))
@@ -752,6 +815,23 @@ public sealed class StockIssueService : IStockIssueService
         {
             throw new StockIssueManagementException(
                 "Current user is not assigned to a company.");
+        }
+
+        // Null identifies company-level inventory.
+        if (!constructionSiteId.HasValue)
+        {
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockIssueManagementException(
+                    "Company inventory is outside your assigned site scope.");
+            }
+
+            return;
         }
 
         var site = await _dbContext.ConstructionSites

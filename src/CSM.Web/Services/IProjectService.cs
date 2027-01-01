@@ -30,6 +30,9 @@ public interface IProjectService
     Task<bool> ReopenProjectMilestoneAsync(Guid milestoneId);
 
     Task<List<SiteResponse>> GetStockTransferSitesAsync();
+    Task<List<SiteResponse>>
+        GetOperationalSitesAsync();
+
     Task<List<SiteResponse>> GetSitesAsync();
 
     Task<List<SiteResponse>> GetMyAssignedSitesAsync();

@@ -98,8 +98,8 @@ public sealed class PaymentService : IPaymentService
                              !project.IsDeleted))
                       )
                     : x.PurchaseOrder != null
-                        ? x.PurchaseOrder.ConstructionSiteId != Guid.Empty &&
-                          visibleSites.Contains(x.PurchaseOrder.ConstructionSiteId)
+                        ? x.PurchaseOrder.ConstructionSiteId.HasValue &&
+                          visibleSites.Contains(x.PurchaseOrder.ConstructionSiteId.Value)
                         : x.ConstructionSiteId.HasValue &&
                           visibleSites.Contains(x.ConstructionSiteId.Value));
         }
@@ -167,7 +167,7 @@ public sealed class PaymentService : IPaymentService
                            project.ConstructionSiteId != Guid.Empty &&
                            !project.IsDeleted))
                     : p.PurchaseOrder != null
-                        ? p.PurchaseOrder.ConstructionSiteId == Guid.Empty
+                        ? p.PurchaseOrder.ConstructionSiteId == null
                         : p.ConstructionSiteId == null));
 
         if (!IsSuperAdmin(actor))
@@ -284,6 +284,14 @@ public sealed class PaymentService : IPaymentService
             null,
             cancellationToken);
 
+        await EnsureRequestedPaymentScopeAsync(
+            actor,
+            companyId,
+            request.ConstructionSiteId,
+            request.ProjectId,
+            request.InvoiceId,
+            cancellationToken);
+
         var payment = new Payment
         {
             CompanyId = companyId,
@@ -381,6 +389,14 @@ public sealed class PaymentService : IPaymentService
             request.Amount,
             request.Direction,
             payment.Id,
+            cancellationToken);
+
+        await EnsureRequestedPaymentScopeAsync(
+            actor,
+            payment.CompanyId,
+            request.ConstructionSiteId,
+            request.ProjectId,
+            request.InvoiceId,
             cancellationToken);
 
         payment.ConstructionSiteId = request.ConstructionSiteId;
@@ -575,7 +591,35 @@ private async Task<(Payment Payment, User Actor)> LoadForStatusChangeAsync(
 
     if (newStatus == PaymentStatus.Completed)
     {
-        await EnsureCanCompleteAsync(payment, cancellationToken);
+        ValidatePayment(
+            payment.PaymentDate,
+            payment.Amount,
+            payment.ExchangeRate,
+            payment.Direction);
+
+        await EnsureReferencesAsync(
+            payment.CompanyId,
+            payment.ConstructionSiteId,
+            payment.ProjectId,
+            payment.InvoiceId,
+            payment.VendorId,
+            payment.PayrollRecordId,
+            payment.PurchaseOrderId,
+            payment.Amount,
+            payment.Direction,
+            payment.Id,
+            cancellationToken);
+
+        await EnsureSiteAccess(
+            actor,
+            await GetEffectiveSiteIdAsync(
+                payment,
+                cancellationToken),
+            cancellationToken);
+
+        await EnsureCanCompleteAsync(
+            payment,
+            cancellationToken);
     }
 
     var previousStatus = payment.Status;
@@ -667,6 +711,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 FOR UPDATE
                 """)
             .SingleAsync(cancellationToken);
+
+        var trackedOrders = _dbContext.ChangeTracker
+            .Entries<PurchaseOrder>()
+            .Where(entry =>
+                entry.Entity.Id == purchaseOrderId)
+            .ToArray();
+
+        foreach (var entry in trackedOrders)
+        {
+            await entry.ReloadAsync(cancellationToken);
+        }
     }
 
     private async Task LockInvoiceAsync(
@@ -697,12 +752,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
     {
         var invoice = await _dbContext.Invoices
             .SingleOrDefaultAsync(
-                x => x.Id == invoiceId && !x.IsDeleted,
+                x =>
+                    x.Id == invoiceId &&
+                    x.CompanyId == changing.CompanyId &&
+                    !x.IsDeleted,
                 cancellationToken);
 
         if (invoice is null)
         {
-            return;
+            throw new PaymentManagementException(
+                "The linked invoice was not found in the payment company.",
+                ManagementErrorType.NotFound);
         }
 
         var expectedDirection = invoice.Type == InvoiceType.ClientInvoice
@@ -713,6 +773,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         var paid = await _dbContext.Payments
             .Where(x =>
                 x.InvoiceId == invoiceId &&
+                x.CompanyId == invoice.CompanyId &&
                 x.Id != changing.Id &&
                 x.Direction == expectedDirection &&
                 x.Status == PaymentStatus.Completed &&
@@ -720,8 +781,18 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             .SumAsync(x => (decimal?)x.Amount, cancellationToken) ?? 0m;
 
         // ...plus that one, at its new status.
-        if (changing.Status == PaymentStatus.Completed && !changing.IsDeleted)
+        if (changing.Status == PaymentStatus.Completed &&
+            !changing.IsDeleted)
         {
+            if (changing.Direction != expectedDirection ||
+                changing.InvoiceId != invoiceId ||
+                changing.CompanyId != invoice.CompanyId)
+            {
+                throw new PaymentManagementException(
+                    "The completed payment does not match the invoice accounting scope.",
+                    ManagementErrorType.Validation);
+            }
+
             paid += changing.Amount;
         }
 
@@ -751,6 +822,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         Payment payment,
         CancellationToken cancellationToken)
     {
+        if (!string.Equals(
+                payment.CurrencyCode,
+                "ETB",
+                StringComparison.OrdinalIgnoreCase) ||
+            payment.ExchangeRate != 1m)
+        {
+            throw new PaymentManagementException(
+                "Only ETB payments with exchange rate 1 can be completed.",
+                ManagementErrorType.Validation);
+        }
+
         if (payment.PurchaseOrderId.HasValue)
         {
             var purchaseOrder = await _dbContext.PurchaseOrders
@@ -763,6 +845,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                     cancellationToken)
                 ?? throw new PaymentManagementException(
                     "The purchase order for this payment was not found.", ManagementErrorType.NotFound);
+
+            if (!string.Equals(
+                    purchaseOrder.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                purchaseOrder.ExchangeRate != 1m)
+            {
+                throw new PaymentManagementException(
+                    "Payments require an ETB purchase order with exchange rate 1.",
+                    ManagementErrorType.Validation);
+            }
 
             if (purchaseOrder.Status is not (
                 PurchaseOrderStatus.Approved or
@@ -777,6 +870,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             var directPoPaid = await _dbContext.Payments
                 .Where(x =>
                     x.PurchaseOrderId == purchaseOrder.Id &&
+                    x.CompanyId == payment.CompanyId &&
                     x.Id != payment.Id &&
                     x.Status == PaymentStatus.Completed &&
                     x.Direction == PaymentDirection.Outgoing &&
@@ -786,6 +880,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             var invoicePaid = await _dbContext.Payments
                 .Where(x =>
                     x.PurchaseOrderId == null &&
+                    x.CompanyId == payment.CompanyId &&
                     x.InvoiceId.HasValue &&
                     _dbContext.Invoices.Any(invoice =>
                         invoice.Id == x.InvoiceId.Value &&
@@ -817,10 +912,24 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         var invoice = await _dbContext.Invoices
             .AsNoTracking()
             .SingleOrDefaultAsync(
-                x => x.Id == payment.InvoiceId.Value && !x.IsDeleted,
+                x =>
+                    x.Id == payment.InvoiceId.Value &&
+                    x.CompanyId == payment.CompanyId &&
+                    !x.IsDeleted,
                 cancellationToken)
             ?? throw new PaymentManagementException(
                 "The invoice for this payment was not found.", ManagementErrorType.NotFound);
+
+        if (!string.Equals(
+                invoice.CurrencyCode,
+                "ETB",
+                StringComparison.OrdinalIgnoreCase) ||
+            invoice.ExchangeRate != 1m)
+        {
+            throw new PaymentManagementException(
+                "The linked invoice must use ETB and exchange rate 1.",
+                ManagementErrorType.Validation);
+        }
 
         if (invoice.Status == InvoiceStatus.Cancelled)
         {
@@ -828,9 +937,16 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 "A payment cannot be completed against a cancelled invoice.", ManagementErrorType.Conflict);
         }
 
+        var expectedDirection =
+            invoice.Type == InvoiceType.ClientInvoice
+                ? PaymentDirection.Incoming
+                : PaymentDirection.Outgoing;
+
         var paidByOthers = await _dbContext.Payments
             .Where(x =>
                 x.InvoiceId == invoice.Id &&
+                x.CompanyId == invoice.CompanyId &&
+                x.Direction == expectedDirection &&
                 x.Id != payment.Id &&
                 x.Status == PaymentStatus.Completed &&
                 !x.IsDeleted)
@@ -856,9 +972,62 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 ?? throw new PaymentManagementException(
                     "The purchase order linked to this invoice was not found.", ManagementErrorType.NotFound);
 
+            if (!string.Equals(
+                    linkedPurchaseOrder.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                linkedPurchaseOrder.ExchangeRate != 1m)
+            {
+                throw new PaymentManagementException(
+                    "The invoice purchase order must use ETB and exchange rate 1.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (invoice.Type != InvoiceType.VendorBill ||
+                payment.Direction != PaymentDirection.Outgoing)
+            {
+                throw new PaymentManagementException(
+                    "Only outgoing vendor bill payments may reference an invoice-linked purchase order.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (!invoice.VendorId.HasValue ||
+                invoice.VendorId != linkedPurchaseOrder.VendorId)
+            {
+                throw new PaymentManagementException(
+                    "The invoice vendor does not match the linked purchase order vendor.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (invoice.ConstructionSiteId !=
+                linkedPurchaseOrder.ConstructionSiteId)
+            {
+                throw new PaymentManagementException(
+                    "The invoice and linked purchase order have inconsistent company or site scopes.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (invoice.ProjectId != linkedPurchaseOrder.ProjectId)
+            {
+                throw new PaymentManagementException(
+                    "The invoice project does not match the linked purchase order project.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (linkedPurchaseOrder.Status is
+                PurchaseOrderStatus.Draft or
+                PurchaseOrderStatus.PendingApproval or
+                PurchaseOrderStatus.Cancelled)
+            {
+                throw new PaymentManagementException(
+                    "The invoice-linked purchase order is not eligible for payment.",
+                    ManagementErrorType.Conflict);
+            }
+
             var directPoPaid = await _dbContext.Payments
                 .Where(x =>
                     x.PurchaseOrderId == linkedPurchaseOrder.Id &&
+                    x.CompanyId == payment.CompanyId &&
                     x.Id != payment.Id &&
                     x.Status == PaymentStatus.Completed &&
                     x.Direction == PaymentDirection.Outgoing &&
@@ -868,6 +1037,7 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             var linkedInvoicePaid = await _dbContext.Payments
                 .Where(x =>
                     x.PurchaseOrderId == null &&
+                    x.CompanyId == payment.CompanyId &&
                     x.InvoiceId.HasValue &&
                     _dbContext.Invoices.Any(i =>
                         i.Id == x.InvoiceId.Value &&
@@ -917,6 +1087,16 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         {
             throw new PaymentManagementException(
                 "Linked payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
+        }
+
+        if (!string.Equals(
+                payroll.CurrencyCode,
+                "ETB",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new PaymentManagementException(
+                "Only ETB payroll records can be paid.",
+                ManagementErrorType.Validation);
         }
 
         if (payment.Amount != payroll.NetPay)
@@ -1098,6 +1278,47 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         return assignedSiteIds;
     }
 
+    private async Task EnsureRequestedPaymentScopeAsync(
+        User actor,
+        Guid companyId,
+        Guid? constructionSiteId,
+        Guid? projectId,
+        Guid? invoiceId,
+        CancellationToken cancellationToken)
+    {
+        EnsureCompanyAccess(actor, companyId);
+
+        var effectiveSiteId = constructionSiteId;
+
+        // Preserve legacy invoice project-site resolution.
+        if (invoiceId.HasValue &&
+            !effectiveSiteId.HasValue &&
+            projectId.HasValue)
+        {
+            effectiveSiteId = await _dbContext.Projects
+                .AsNoTracking()
+                .Where(project =>
+                    project.Id == projectId.Value &&
+                    project.CompanyId == companyId &&
+                    !project.IsDeleted)
+                .Select(project => (Guid?)project.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
+
+            if (!effectiveSiteId.HasValue ||
+                effectiveSiteId.Value == Guid.Empty)
+            {
+                throw new PaymentManagementException(
+                    "The invoice project site could not be resolved.",
+                    ManagementErrorType.Validation);
+            }
+        }
+
+        await EnsureSiteAccess(
+            actor,
+            effectiveSiteId,
+            cancellationToken);
+    }
+
     private async Task EnsureSiteAccess(
         User actor,
         Guid? siteId,
@@ -1195,9 +1416,38 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
         var invoiceReference = _dbContext.Entry(payment)
             .Reference(x => x.Invoice);
 
-        invoiceReference.IsLoaded = false;
+        if (payment.InvoiceId.HasValue)
+        {
+            if (invoiceReference.CurrentValue is { } invoice &&
+                invoice.Id == payment.InvoiceId.Value)
+            {
+                await _dbContext.Entry(invoice)
+                    .ReloadAsync(cancellationToken);
+            }
+            else
+            {
+                await invoiceReference.LoadAsync(
+                    cancellationToken);
+            }
+        }
 
-        await invoiceReference.LoadAsync(cancellationToken);
+        var purchaseOrderReference = _dbContext.Entry(payment)
+            .Reference(x => x.PurchaseOrder);
+
+        if (payment.PurchaseOrderId.HasValue)
+        {
+            if (purchaseOrderReference.CurrentValue is { } order &&
+                order.Id == payment.PurchaseOrderId.Value)
+            {
+                await _dbContext.Entry(order)
+                    .ReloadAsync(cancellationToken);
+            }
+            else
+            {
+                await purchaseOrderReference.LoadAsync(
+                    cancellationToken);
+            }
+        }
     }
 
     private async Task<Payment> GetPaymentAsync(
@@ -1257,18 +1507,37 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
 
         if (projectId.HasValue)
         {
-            var projectExists = await _dbContext.Projects
-                .AnyAsync(
-                    x =>
-                        x.Id == projectId.Value &&
-                        x.CompanyId == companyId &&
-                        !x.IsDeleted,
-                    cancellationToken);
+            var projectSiteId = await _dbContext.Projects
+                .AsNoTracking()
+                .Where(x =>
+                    x.Id == projectId.Value &&
+                    x.CompanyId == companyId &&
+                    !x.IsDeleted)
+                .Select(x => (Guid?)x.ConstructionSiteId)
+                .SingleOrDefaultAsync(cancellationToken);
 
-            if (!projectExists)
+            if (!projectSiteId.HasValue ||
+                projectSiteId.Value == Guid.Empty)
             {
                 throw new PaymentManagementException(
-                    "Project was not found or does not belong to the current company.", ManagementErrorType.NotFound);
+                    "Project was not found or does not belong to the current company.",
+                    ManagementErrorType.NotFound);
+            }
+
+            if (constructionSiteId.HasValue &&
+                constructionSiteId.Value != projectSiteId.Value)
+            {
+                throw new PaymentManagementException(
+                    "The selected project does not belong to the payment construction site.",
+                    ManagementErrorType.Validation);
+            }
+
+            if (!constructionSiteId.HasValue &&
+                !invoiceId.HasValue)
+            {
+                throw new PaymentManagementException(
+                    "A payment linked to a site project must specify its construction site.",
+                    ManagementErrorType.Validation);
             }
         }
 
@@ -1287,6 +1556,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
             {
                 throw new PaymentManagementException(
                     "Invoice was not found or does not belong to the current company.", ManagementErrorType.NotFound);
+            }
+
+            if (!string.Equals(
+                    invoice.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                invoice.ExchangeRate != 1m)
+            {
+                throw new PaymentManagementException(
+                    "Payments require an ETB invoice with exchange rate 1.",
+                    ManagementErrorType.Validation);
             }
 
             if (invoice.Status is
@@ -1387,6 +1667,17 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 throw new PaymentManagementException(
                     "Purchase order was not found or does not belong to the current company.", ManagementErrorType.NotFound);
 
+            if (!string.Equals(
+                    purchaseOrder.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                purchaseOrder.ExchangeRate != 1m)
+            {
+                throw new PaymentManagementException(
+                    "Payments require an ETB purchase order with exchange rate 1.",
+                    ManagementErrorType.Validation);
+            }
+
             if (purchaseOrder.Status is not (
                 PurchaseOrderStatus.Approved or
                 PurchaseOrderStatus.SentToVendor or
@@ -1463,6 +1754,16 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                 throw new PaymentManagementException(
                     "Payroll record was not found or does not belong to the current company.", ManagementErrorType.NotFound);
 
+            if (!string.Equals(
+                    payroll.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new PaymentManagementException(
+                    "Only ETB payroll records can be paid.",
+                    ManagementErrorType.Validation);
+            }
+
             if (payroll.Status != PayrollStatus.Approved)
                 throw new PaymentManagementException(
                     "Only approved payroll can be paid.", ManagementErrorType.Conflict);
@@ -1499,6 +1800,8 @@ private Task UpdatePurchaseOrderPaymentReminderAsync(
                     .AnyAsync(
                         a =>
                             a.EmployeeId == payroll.EmployeeId &&
+                            a.CompanyId == companyId &&
+                            !a.IsDeleted &&
                             a.ConstructionSiteId == constructionSiteId.Value &&
                             a.StartDate <= payroll.PeriodEnd &&
                             (!a.EndDate.HasValue ||

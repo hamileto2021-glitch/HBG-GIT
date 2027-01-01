@@ -2,7 +2,11 @@ namespace CSM.Web.Models.Procurement;
 
 public class StockAdjustmentCreateRequest
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? CompanyId { get; set; }
+
+    public bool CompanyScope { get; set; }
+
+    public Guid? ConstructionSiteId { get; set; }
     public Guid MaterialId { get; set; }
 
     public bool Increase { get; set; }

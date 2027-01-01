@@ -87,6 +87,11 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
         // Includes company-level records AND all site-level records.
         // ============================================================
 
+        await EnsureCurrencyIntegrityAsync(
+            companyId,
+            null,
+            cancellationToken);
+
         var totalBudget = await _dbContext.Budgets
             .Where(x =>
                 (companyId == null || x.CompanyId == companyId) &&
@@ -583,6 +588,11 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                 "The requested site is outside your assigned site scope.");
         }
 
+        await EnsureCurrencyIntegrityAsync(
+            companyId,
+            constructionSiteId,
+            cancellationToken);
+
         var budget = await _dbContext.Budgets
             .Where(x =>
                 x.CompanyId == companyId &&
@@ -863,4 +873,111 @@ public sealed class FinancialSummaryService : IFinancialSummaryService
                     roleName,
                     StringComparison.OrdinalIgnoreCase));
     }
+
+    private async Task EnsureCurrencyIntegrityAsync(
+        Guid? companyId,
+        Guid? siteId,
+        CancellationToken cancellationToken)
+    {
+        var invalidBudgets = await _dbContext.Budgets
+            .AnyAsync(x =>
+                (!companyId.HasValue ||
+                 x.CompanyId == companyId) &&
+                (!siteId.HasValue ||
+                 x.ConstructionSiteId == siteId) &&
+                !x.IsDeleted &&
+                x.Status != BudgetStatus.Cancelled &&
+                x.Status != BudgetStatus.Draft &&
+                x.CurrencyCode != "ETB",
+                cancellationToken);
+
+        if (invalidBudgets)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Financial summary unavailable: budget currency reconciliation is required.");
+        }
+
+        var invalidExpenses = await _dbContext.Expenses
+            .AnyAsync(x =>
+                (!companyId.HasValue ||
+                 x.CompanyId == companyId) &&
+                (!siteId.HasValue ||
+                 x.ConstructionSiteId == siteId) &&
+                !x.IsDeleted &&
+                (x.Status == ExpenseStatus.Approved ||
+                 x.Status == ExpenseStatus.Paid) &&
+                (x.CurrencyCode != "ETB" ||
+                 x.ExchangeRate != 1m),
+                cancellationToken);
+
+        if (invalidExpenses)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Financial summary unavailable: expense currency reconciliation is required.");
+        }
+
+        var invalidInvoices = await _dbContext.Invoices
+            .AnyAsync(x =>
+                (!companyId.HasValue ||
+                 x.CompanyId == companyId) &&
+                !x.IsDeleted &&
+                (!siteId.HasValue ||
+                 x.ConstructionSiteId == siteId ||
+                 (x.ConstructionSiteId == null &&
+                  x.ProjectId.HasValue &&
+                  _dbContext.Projects.Any(project =>
+                      project.Id == x.ProjectId.Value &&
+                      project.CompanyId == x.CompanyId &&
+                      project.ConstructionSiteId == siteId &&
+                      !project.IsDeleted))) &&
+                x.Status != InvoiceStatus.Draft &&
+                x.Status != InvoiceStatus.Cancelled &&
+                (x.CurrencyCode != "ETB" ||
+                 x.ExchangeRate != 1m),
+                cancellationToken);
+
+        if (invalidInvoices)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Financial summary unavailable: invoice currency reconciliation is required.");
+        }
+
+        var invalidPayments = await _dbContext.Payments
+            .AnyAsync(x =>
+                (!companyId.HasValue ||
+                 x.CompanyId == companyId) &&
+                !x.IsDeleted &&
+                x.Status == PaymentStatus.Completed &&
+                (!siteId.HasValue ||
+                 (x.InvoiceId.HasValue
+                    ? _dbContext.Invoices.Any(invoice =>
+                        invoice.Id == x.InvoiceId.Value &&
+                        invoice.CompanyId == x.CompanyId &&
+                        !invoice.IsDeleted &&
+                        (invoice.ConstructionSiteId == siteId ||
+                         (invoice.ConstructionSiteId == null &&
+                          invoice.ProjectId.HasValue &&
+                          _dbContext.Projects.Any(project =>
+                              project.Id == invoice.ProjectId.Value &&
+                              project.CompanyId == invoice.CompanyId &&
+                              project.ConstructionSiteId == siteId &&
+                              !project.IsDeleted))))
+                    : x.PurchaseOrderId.HasValue
+                        ? _dbContext.PurchaseOrders.Any(po =>
+                            po.Id == x.PurchaseOrderId.Value &&
+                            po.CompanyId == x.CompanyId &&
+                            po.ConstructionSiteId == siteId &&
+                            !po.IsDeleted)
+                        : x.ConstructionSiteId == siteId)) &&
+                (x.CurrencyCode != "ETB" ||
+                 x.ExchangeRate != 1m),
+                cancellationToken);
+
+        if (invalidPayments)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Financial summary unavailable: payment currency reconciliation is required.");
+        }
+    }
+
 }

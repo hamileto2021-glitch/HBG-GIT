@@ -1,6 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-transfers/create"
 @page "/stock-transfers/create/{SiteId:guid}"
+@page "/stock-transfers/create/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Services
@@ -11,6 +12,7 @@
 @inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
 @inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Stock Transfer</PageTitle>
@@ -25,7 +27,7 @@
     <div class="mb-4">
         <h2>New Stock Transfer</h2>
         <p class="text-muted mb-0">
-            Transfer materials from one construction site to another.
+            Transfer materials between authorized inventory locations.
         </p>
     </div>
 
@@ -34,9 +36,39 @@
 
             <div class="row g-3">
 
-                <div class="col-md-6">
+
+                @if (IsCompanyRoute)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label">Inventory Scope</label>
+                        <input class="form-control"
+                               value="Company Inventory" readonly />
+                    </div>
+
+                    @if (_isSuperAdmin)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Company</label>
+                            <select class="form-select"
+                                    value="@_companyId"
+                                    @onchange="CompanyChanged"
+                                    disabled="@(!CanSave)">
+                                <option value="">-- Select Company --</option>
+                                @foreach (var company in _companies)
+                                {
+                                    <option value="@company.Id">
+                                        @company.Name
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    }
+                }
+                else
+                {
+<div class="col-md-6">
                     <label class="form-label">Transfer From Site</label>
-                    <select class="form-select" value="@model.FromSiteId" @onchange="FromSiteChanged" disabled="@lockSourceSite">
+                    <select class="form-select" value="@model.FromSiteId" @onchange="FromSiteChanged" disabled="@(lockSourceSite || !CanSave)">
                         <option value="">-- Select Source Site --</option>
 
                         @foreach (var site in sites)
@@ -47,13 +79,25 @@
                         }
                     </select>
                 </div>
+                }
+
 
                 <div class="col-md-6">
                     <label class="form-label">Transfer To Site</label>
-                    <select class="form-select" @bind="model.ToSiteId">
-                        <option value="">-- Select Destination Site --</option>
+                    <select class="form-select"
+                            value="@DestinationValue"
+                            @onchange="DestinationChanged"
+                            disabled="@(!CanSave)">
+                        <option value="">-- Select Destination --</option>
 
-                        @foreach (var site in sites.Where(x => x.Id != model.FromSiteId))
+                        @if (_canCompany &&
+                             !IsCompanyRoute &&
+                             model.FromSiteId.HasValue)
+                        {
+                            <option value="company">Company Inventory</option>
+                        }
+
+                        @foreach (var site in DestinationSites)
                         {
                             <option value="@site.Id">
                                 @site.SiteCode - @site.Name
@@ -85,7 +129,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Material</label>
 
-                    <select class="form-select" @onchange="MaterialChanged">
+                    <select class="form-select" value="@model.MaterialId" @onchange="MaterialChanged" disabled="@(!CanSave)">
                         <option value="">-- Select Material --</option>
 
                         @foreach (var item in materials)
@@ -139,7 +183,7 @@
                 <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveTransfer"
-                            disabled="@saving">
+                            disabled="@(!CanSave)">
                         @(saving ? "Saving..." : "Save Transfer")
                     </button>
                 </PermissionView>
@@ -159,57 +203,278 @@
 
     private List<SiteResponse> sites = [];
     private List<StockBalanceResponse> materials = [];
-    private bool loaded;
+
+    private bool _ready;
+    private bool _initializing;
+    private bool _selectionLoading;
+    private bool _isSuperAdmin;
+    private bool _canCompany;
+    private string? _loadedRoute;
+    private Guid? _companyId;
+
+    private List<CompanyLookupApiResponse> _companies = [];
+
+    private bool IsCompanyRoute =>
+        new Uri(Navigation.Uri).AbsolutePath
+            .TrimEnd('/')
+            .EndsWith("/company", StringComparison.OrdinalIgnoreCase);
+
+    private bool CanSave =>
+        _ready &&
+        !_initializing &&
+        !_selectionLoading &&
+        !saving &&
+        _loadedRoute == Navigation.Uri;
+
+    private async Task ResolveScopeAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+
+        if (!permissions.Contains("Procurement_Inventory_Adjust"))
+            throw new InvalidOperationException(
+                "Inventory adjustment permission is required.");
+
+        _isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        string[] companyRoles =
+        [
+            "CompanyAdmin",
+            "Administrator",
+            "SiteManager",
+            "Accountant",
+            "HrOfficer",
+            "HROfficer"
+        ];
+
+        _canCompany =
+            _isSuperAdmin ||
+            (!scope.HasActiveSiteAccess &&
+             scope.Roles.Any(role =>
+                 companyRoles.Contains(
+                     role,
+                     StringComparer.OrdinalIgnoreCase)));
+
+        if (IsCompanyRoute && !_canCompany)
+            throw new InvalidOperationException(
+                "Company inventory is outside your authorized scope.");
+
+        _companies.Clear();
+        _companyId = null;
+
+        if (IsCompanyRoute && _isSuperAdmin)
+        {
+            _companies = (await CompanyWebService
+                .GetCompaniesAsync()).ToList();
+
+            if (_companies.Count == 1)
+                _companyId = _companies[0].Id;
+        }
+    }
+
     private bool lockSourceSite;
+
+
+    private bool _destinationCompany;
+
+    private Guid? SourceCompanyId =>
+        IsCompanyRoute
+            ? _companyId ??
+              materials.Select(x => (Guid?)x.CompanyId)
+                  .FirstOrDefault()
+            : sites.FirstOrDefault(x =>
+                x.Id == model.FromSiteId)?.CompanyId;
+
+    private IEnumerable<SiteResponse> DestinationSites =>
+        sites.Where(x =>
+            SourceCompanyId.HasValue &&
+            x.CompanyId == SourceCompanyId.Value &&
+            x.Id != model.FromSiteId);
+
+    private string DestinationValue =>
+        _destinationCompany
+            ? "company"
+            : model.ToSiteId?.ToString() ?? "";
+
+    private void ResetDestination()
+    {
+        model.ToSiteId = null;
+        _destinationCompany = false;
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || loaded)
+        if (_initializing ||
+            _selectionLoading ||
+            saving ||
+            _loadedRoute == Navigation.Uri)
             return;
 
-        loaded = true;
+        _initializing = true;
+        _ready = false;
+        _loadedRoute = Navigation.Uri;
 
-        sites = await ProjectService.GetStockTransferSitesAsync();
-
-        var userScope = await AuthService.GetCurrentUserScopeAsync();
-        lockSourceSite = userScope.Roles.Contains("SiteManager") &&
-                         userScope.HasActiveSiteAccess;
-
-        var selectedSiteId = lockSourceSite
-            ? await AuthService.GetCurrentDefaultSiteIdAsync()
-            : SiteId ?? SiteContext.SelectedSiteId;
-
-        if (selectedSiteId.HasValue)
+        try
         {
-            model.FromSiteId = selectedSiteId.Value;
-            materials = await InventoryService.GetStockBySiteAsync(
-                selectedSiteId.Value);
+            errorMessage = null;
+            model = new StockTransferCreateModel();
+            materials.Clear();
+            ResetDestination();
+
+            await ResolveScopeAsync();
+
+            sites = await ProjectService.GetStockTransferSitesAsync();
+
+            var userScope =
+                await AuthService.GetCurrentUserScopeAsync();
+
+            lockSourceSite =
+                userScope.Roles.Contains("SiteManager") &&
+                userScope.HasActiveSiteAccess;
+
+            if (!IsCompanyRoute)
+            {
+                model.FromSiteId = lockSourceSite
+                    ? await AuthService.GetCurrentDefaultSiteIdAsync()
+                    : SiteId ?? SiteContext.SelectedSiteId;
+            }
+
+            materials = await LoadBalancesAsync(model.FromSiteId);
+
+            _ready = _loadedRoute == Navigation.Uri;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to initialize the stock transfer scope.";
+        }
+        finally
+        {
+            _initializing = false;
         }
 
-        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
     }
+
+    private async Task CompanyChanged(ChangeEventArgs e)
+    {
+        if (!CanSave || !IsCompanyRoute || !_isSuperAdmin)
+            return;
+
+        _companyId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            _companies.Any(x => x.Id == id)
+                ? id
+                : null;
+
+        await ReloadSourceAsync();
+    }
+
+    private async Task ReloadSourceAsync()
+    {
+        _selectionLoading = true;
+        model.MaterialId = null;
+        model.UnitOfMeasure = "";
+        ResetDestination();
+        materials.Clear();
+        errorMessage = null;
+
+        try
+        {
+            materials = await LoadBalancesAsync(model.FromSiteId);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to load source inventory.";
+        }
+        finally
+        {
+            _selectionLoading = false;
+        }
+    }
+
+    private void DestinationChanged(ChangeEventArgs e)
+    {
+        if (!CanSave)
+            return;
+
+        ResetDestination();
+
+        var value = e.Value?.ToString();
+
+        if (value == "company")
+        {
+            _destinationCompany =
+                _canCompany &&
+                !IsCompanyRoute &&
+                model.FromSiteId.HasValue;
+
+            return;
+        }
+
+        if (Guid.TryParse(value, out var id) &&
+            DestinationSites.Any(x => x.Id == id))
+        {
+            model.ToSiteId = id;
+        }
+    }
+
+
+    private async Task<List<StockBalanceResponse>> LoadBalancesAsync(
+        Guid? siteId)
+    {
+        if (IsCompanyRoute)
+        {
+            if (!_canCompany ||
+                (_isSuperAdmin && !_companyId.HasValue))
+                return [];
+
+            var records = await InventoryService.GetStockBalancesAsync();
+
+            return records.Where(x =>
+                    x.ConstructionSiteId == null &&
+                    x.CompanyId != Guid.Empty &&
+                    (!_companyId.HasValue ||
+                     x.CompanyId == _companyId.Value))
+                .ToList();
+        }
+
+        if (!siteId.HasValue ||
+            !sites.Any(x => x.Id == siteId.Value))
+            return [];
+
+        return await InventoryService.GetStockBySiteAsync(siteId.Value);
+    }
+
+
 
     private async Task FromSiteChanged(ChangeEventArgs e)
     {
-        if (!Guid.TryParse(e.Value?.ToString(), out var siteId))
-        {
-            model.FromSiteId = null;
-            model.MaterialId = null;
-            materials.Clear();
-            StateHasChanged();
+        if (!CanSave || lockSourceSite || IsCompanyRoute)
             return;
-        }
 
-        model.FromSiteId = siteId;
-        model.MaterialId = null;
+        model.FromSiteId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            sites.Any(x => x.Id == id)
+                ? id
+                : null;
 
-        materials = await InventoryService.GetStockBySiteAsync(siteId);
-
-        StateHasChanged();
+        await ReloadSourceAsync();
     }
 
+    private string ListRoute =>
+        IsCompanyRoute
+            ? "/stock-transfers/company"
+            : model.FromSiteId.HasValue
+                ? $"/stock-transfers/site/{model.FromSiteId}"
+                : "/stock-transfers";
+
     void GoBack()
-        => Navigation.NavigateTo("/stock-transfers");
+    {
+        if (!saving)
+            Navigation.NavigateTo(ListRoute);
+    }
 
     public class StockTransferCreateModel
     {
@@ -252,9 +517,20 @@ private async Task SaveTransfer()
 {
     errorMessage = null;
 
-    if (model.FromSiteId == null ||
-        model.ToSiteId == null ||
-        model.MaterialId == null)
+    if (!CanSave ||
+        !SourceCompanyId.HasValue ||
+        (!IsCompanyRoute && !model.FromSiteId.HasValue) ||
+        (IsCompanyRoute && !_canCompany) ||
+        (IsCompanyRoute && _isSuperAdmin && !_companyId.HasValue) ||
+        (!_destinationCompany && !model.ToSiteId.HasValue) ||
+        (_destinationCompany && (!_canCompany || IsCompanyRoute)) ||
+        (!_destinationCompany &&
+         !DestinationSites.Any(x => x.Id == model.ToSiteId)) ||
+        !model.MaterialId.HasValue ||
+        !materials.Any(x =>
+            x.MaterialId == model.MaterialId.Value &&
+            x.CompanyId == SourceCompanyId.Value &&
+            x.ConstructionSiteId == model.FromSiteId))
     {
         errorMessage = "Please complete all required fields.";
         return;
@@ -262,7 +538,7 @@ private async Task SaveTransfer()
 
     if (model.FromSiteId == model.ToSiteId)
     {
-        errorMessage = "Transfer From and Transfer To must be different sites.";
+        errorMessage = "Source and destination inventory locations must be different.";
         return;
     }
 
@@ -274,27 +550,44 @@ private async Task SaveTransfer()
 
     saving = true;
 
-    var success = await InventoryService.CreateStockTransferAsync(
-        new StockTransferCreateRequest
-        {
-            SourceConstructionSiteId = model.FromSiteId!.Value,
-            DestinationConstructionSiteId = model.ToSiteId!.Value,
-            MaterialId = model.MaterialId!.Value,
-            Quantity = model.Quantity,
-            TransferDateUtc = model.TransferDate.ToUniversalTime(),
+    bool success = false;
 
-            RequestedBy = string.IsNullOrWhiteSpace(model.RequestedBy) ? null : model.RequestedBy,
-            ApprovedBy = string.IsNullOrWhiteSpace(model.ApprovedBy) ? null : model.ApprovedBy,
-            Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
-        });
+    try
+    {
+        success = await InventoryService.CreateStockTransferAsync(
+            new StockTransferCreateRequest
+            {
+                SourceConstructionSiteId = model.FromSiteId,
+                SourceCompanyScope = IsCompanyRoute,
+                CompanyId = SourceCompanyId,
+                DestinationConstructionSiteId = model.ToSiteId,
+                DestinationCompanyScope = _destinationCompany,
+                MaterialId = model.MaterialId!.Value,
+                Quantity = model.Quantity,
+                TransferDateUtc = model.TransferDate.ToUniversalTime(),
 
-    saving = false;
+                RequestedBy = string.IsNullOrWhiteSpace(model.RequestedBy) ? null : model.RequestedBy,
+                ApprovedBy = string.IsNullOrWhiteSpace(model.ApprovedBy) ? null : model.ApprovedBy,
+                Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
+            });
+    }
+    catch (Exception)
+    {
+        errorMessage = "The inventory request could not be completed. Check transaction history before retrying.";
+        return;
+    }
+    finally
+    {
+        if (!success)
+            saving = false;
+    }
+
+
 
     if (success)
     {
         UiNotifications.Show("Stock transfer created successfully.", UiNotificationType.Success);
-        await Task.Delay(2500);
-       Navigation.NavigateTo($"/stock-transfers/site/{model.FromSiteId}");
+       Navigation.NavigateTo(ListRoute);
     }
     else
     {

@@ -9,6 +9,11 @@ public interface ISiteService
         Guid companyId,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyCollection<SiteResponse>>
+        GetOperationalSitesAsync(
+            Guid currentUserId,
+            CancellationToken cancellationToken = default);
+
     Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
         Guid currentUserId,
         CancellationToken cancellationToken = default);

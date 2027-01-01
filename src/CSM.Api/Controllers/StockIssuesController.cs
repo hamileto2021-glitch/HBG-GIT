@@ -49,12 +49,13 @@ public sealed class StockIssuesController : ControllerBase
         [FromQuery] Guid? constructionSiteId = null,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] bool companyOnly = false)
     {
         try
         {
             var result = await _stockIssueService.GetPagedAsync(
-                GetCurrentUserId(), constructionSiteId, pageNumber, pageSize, cancellationToken);
+                GetCurrentUserId(), constructionSiteId, pageNumber, pageSize, cancellationToken, companyOnly);
             return Ok(result);
         }
         catch (ManagementException ex)

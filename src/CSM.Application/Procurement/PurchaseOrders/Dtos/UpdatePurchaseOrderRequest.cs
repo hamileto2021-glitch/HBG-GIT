@@ -2,7 +2,7 @@ namespace CSM.Application.Procurement.PurchaseOrders.Dtos;
 
 public sealed class UpdatePurchaseOrderRequest
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid? ProjectId { get; set; }
 

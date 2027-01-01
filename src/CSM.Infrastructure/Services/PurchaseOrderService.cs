@@ -66,7 +66,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.ConstructionSiteId));
+                query = query.Where(x => (x.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -164,46 +164,100 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         ValidateLines(request.Lines);
 
-        var site = await _dbContext.ConstructionSites
-            .SingleOrDefaultAsync(
-                x => x.Id == request.ConstructionSiteId,
-                cancellationToken)
-            ?? throw new PurchaseOrderManagementException(
-                "Construction site was not found.");
+        var siteId = request.ConstructionSiteId;
 
-        EnsureCompanyAccess(
-            actor,
-            site.CompanyId);
+        if (siteId == Guid.Empty)
+        {
+            throw new PurchaseOrderManagementException(
+                "Invalid construction site.");
+        }
 
-        await EnsureOperationalSiteAsync(
-            site.CompanyId,
-            site.Id,
-            cancellationToken);
+        Guid companyId;
+
+        if (siteId.HasValue)
+        {
+            var site = await _dbContext.ConstructionSites
+                .SingleOrDefaultAsync(
+                    x => x.Id == siteId.Value,
+                    cancellationToken)
+                ?? throw new PurchaseOrderManagementException(
+                    "Construction site was not found.");
+
+            companyId = site.CompanyId;
+
+            EnsureCompanyAccess(actor, companyId);
+
+            await EnsureOperationalSiteAsync(
+                companyId,
+                siteId.Value,
+                cancellationToken);
+        }
+        else
+        {
+            if (IsSuperAdmin(actor))
+            {
+                if (!request.CompanyId.HasValue ||
+                    request.CompanyId.Value == Guid.Empty)
+                {
+                    throw new PurchaseOrderManagementException(
+                        "SuperAdmin must select a company for company-level purchase orders.");
+                }
+
+                companyId = request.CompanyId.Value;
+            }
+            else
+            {
+                companyId = GetActorCompanyId(actor);
+            }
+        }
+
+        // A supplied company must match the resolved scope.
+        if (request.CompanyId.HasValue &&
+            request.CompanyId.Value != companyId)
+        {
+            throw new PurchaseOrderManagementException(
+                "The selected company does not match the purchase order scope.");
+        }
+
+        EnsureCompanyAccess(actor, companyId);
+
+        var companyExists = await _dbContext.Companies
+            .AnyAsync(
+                x => x.Id == companyId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
+                cancellationToken);
+
+        if (!companyExists)
+        {
+            throw new PurchaseOrderManagementException(
+                "The selected company was not found or is inactive.");
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,
-                site.CompanyId,
-                site.Id,
+                companyId,
+                siteId,
                 cancellationToken))
         {
             throw new PurchaseOrderManagementException(
-                "You are not assigned to this construction site's purchase order scope.");
+                "You are not authorized for this purchase order scope.");
         }
 
         await ValidateProjectAsync(
-            site.CompanyId,
-            site.Id,
+            companyId,
+            siteId,
             request.ProjectId,
             cancellationToken);
 
         await ValidateVendorAsync(
-            site.CompanyId,
+            companyId,
             request.VendorId,
             cancellationToken);
 
         await ValidateMaterialsAndCostCodesAsync(
-            site.CompanyId,
+            companyId,
             request.Lines,
             cancellationToken);
 
@@ -224,8 +278,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         }
 
         await ValidateMaterialRequestAsync(
-            site.CompanyId,
-            site.Id,
+            companyId,
+            siteId,
             request.ProjectId,
             request.MaterialRequestId,
             request.Lines,
@@ -238,7 +292,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         var existingNumbers = await _dbContext.PurchaseOrders
             .IgnoreQueryFilters()
             .Where(x =>
-                x.CompanyId == site.CompanyId &&
+                x.CompanyId == companyId &&
                 x.PurchaseOrderNumber.StartsWith(numberPrefix))
             .Select(x => x.PurchaseOrderNumber)
             .ToListAsync(cancellationToken);
@@ -257,7 +311,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         }
 
         var generatedNumber = await _numberGenerator.NextAsync(
-            site.CompanyId,
+            companyId,
             "PurchaseOrder",
             "PO",
             orderYear,
@@ -266,8 +320,8 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         var record = new PurchaseOrder
         {
-            CompanyId = site.CompanyId,
-            ConstructionSiteId = site.Id,
+            CompanyId = companyId,
+            ConstructionSiteId = siteId,
             ProjectId = request.ProjectId,
             VendorId = request.VendorId,
             MaterialRequestId =
@@ -297,7 +351,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
         {
             record.Lines.Add(
                 CreateLine(
-                    site.CompanyId,
+                    companyId,
                     currentUserId,
                     input));
         }
@@ -400,38 +454,36 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         ValidateLines(request.Lines);
 
-        var site = await _dbContext.ConstructionSites
-            .SingleOrDefaultAsync(
-                x => x.Id == request.ConstructionSiteId,
-                cancellationToken)
-            ?? throw new PurchaseOrderManagementException(
-                "Construction site was not found.");
+        var siteId = request.ConstructionSiteId;
 
-        if (site.CompanyId != record.CompanyId)
+        if (siteId == Guid.Empty)
         {
             throw new PurchaseOrderManagementException(
-                "The selected construction site does not belong to this company.");
+                "Invalid construction site.");
         }
 
-        await EnsureOperationalSiteAsync(
-            site.CompanyId,
-            site.Id,
-            cancellationToken);
+        if (siteId.HasValue)
+        {
+            await EnsureOperationalSiteAsync(
+                record.CompanyId,
+                siteId.Value,
+                cancellationToken);
+        }
 
         if (!await UserSiteScope.HasAccessToSiteAsync(
                 _dbContext,
                 actor,
                 record.CompanyId,
-                site.Id,
+                siteId,
                 cancellationToken))
         {
             throw new PurchaseOrderManagementException(
-                "You are not assigned to the selected purchase order site.");
+                "You are not authorized for the selected purchase order scope.");
         }
 
         await ValidateProjectAsync(
             record.CompanyId,
-            site.Id,
+            siteId,
             request.ProjectId,
             cancellationToken);
 
@@ -465,7 +517,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
         await ValidateMaterialRequestAsync(
             record.CompanyId,
-            site.Id,
+            siteId,
             request.ProjectId,
             request.MaterialRequestId,
             request.Lines,
@@ -492,7 +544,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
                 "A purchase order with this purchase order number already exists in the company.");
         }
 
-        record.ConstructionSiteId = site.Id;
+        record.ConstructionSiteId = siteId;
         record.ProjectId = request.ProjectId;
         record.VendorId = request.VendorId;
         record.MaterialRequestId =
@@ -1127,10 +1179,17 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
     private async Task ValidateProjectAsync(
         Guid companyId,
-        Guid constructionSiteId,
+        Guid? constructionSiteId,
         Guid? projectId,
         CancellationToken cancellationToken)
     {
+        if (!constructionSiteId.HasValue &&
+            projectId.HasValue)
+        {
+            throw new PurchaseOrderManagementException(
+                "Company purchase orders cannot reference site projects.");
+        }
+
         if (!projectId.HasValue)
         {
             return;
@@ -1256,13 +1315,20 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
 
     private async Task ValidateMaterialRequestAsync(
         Guid companyId,
-        Guid constructionSiteId,
+        Guid? constructionSiteId,
         Guid? projectId,
         Guid? materialRequestId,
         IReadOnlyCollection<PurchaseOrderLineRequest> lines,
         Guid? currentPurchaseOrderId,
         CancellationToken cancellationToken)
     {
+        if (!constructionSiteId.HasValue &&
+            materialRequestId.HasValue)
+        {
+            throw new PurchaseOrderManagementException(
+                "Company purchase orders cannot reference site material requests.");
+        }
+
         if (!materialRequestId.HasValue)
         {
             return;
@@ -1630,7 +1696,7 @@ public sealed class PurchaseOrderService : IPurchaseOrderService
             ConstructionSiteId =
                 record.ConstructionSiteId,
             SiteName =
-                record.ConstructionSite.Name,
+                record.ConstructionSite?.Name ?? "Company",
             ProjectId =
                 record.ProjectId,
             ProjectName =

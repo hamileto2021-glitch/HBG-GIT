@@ -62,7 +62,7 @@ public sealed class StockReturnService : IStockReturnService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -81,7 +81,8 @@ public sealed class StockReturnService : IStockReturnService
         Guid? constructionSiteId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -116,14 +117,42 @@ public sealed class StockReturnService : IStockReturnService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
         }
         }
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockReturnManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockReturnManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(
+                x => x.StockItem.ConstructionSiteId == null);
+        }
+        else if (constructionSiteId.HasValue)
         {
             query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
         }
@@ -213,7 +242,7 @@ var strategy =
 
         Guid returnMovementId = Guid.Empty;
         Guid stockItemId = Guid.Empty;
-        Guid constructionSiteId = Guid.Empty;
+        Guid? constructionSiteId = null;
         Guid materialId = Guid.Empty;
 
         string siteName = string.Empty;
@@ -255,8 +284,9 @@ var strategy =
                                     x.Material)
                             .SingleOrDefaultAsync(
                                 x =>
-                                    x.Id ==
-                                        request.OriginalIssueMovementId,
+                                    x.Id == request.OriginalIssueMovementId &&
+                                    !x.IsDeleted &&
+                                    !x.StockItem.IsDeleted,
                                 cancellationToken)
                         ?? throw new StockReturnManagementException(
                             "Original stock issue movement was not found.");
@@ -293,9 +323,11 @@ var strategy =
                             "The stock item does not belong to the original issue company.");
                     }
 
-                    if (!stockItem.ConstructionSite.IsActive ||
-                        stockItem.ConstructionSite.Status is
-                            SiteStatus.Completed or SiteStatus.Closed)
+                    if (stockItem.ConstructionSiteId.HasValue &&
+                        (stockItem.ConstructionSite is null ||
+                         !stockItem.ConstructionSite.IsActive ||
+                         stockItem.ConstructionSite.Status is
+                             SiteStatus.Completed or SiteStatus.Closed))
                     {
                         throw new StockReturnManagementException(
                             "Stock cannot be returned to inactive, completed or closed construction sites.");
@@ -407,8 +439,7 @@ var strategy =
                     materialId =
                         stockItem.MaterialId;
 
-                    siteName =
-                        stockItem.ConstructionSite.Name;
+                    siteName = stockItem.ConstructionSite?.Name ?? "Company";
 
                     materialCode =
                         stockItem.Material.MaterialCode;
@@ -426,8 +457,18 @@ var strategy =
                         originalIssue.UnitCost ??
                         stockItem.AverageUnitCost;
 
+                    var existingInventoryValue =
+                        quantityBefore * stockItem.AverageUnitCost;
+
+                    var returnedInventoryValue =
+                        request.Quantity * unitCost;
+
                     stockItem.QuantityOnHand +=
                         request.Quantity;
+
+                    stockItem.AverageUnitCost =
+                        (existingInventoryValue + returnedInventoryValue) /
+                        stockItem.QuantityOnHand;
 
                     quantityAfter =
                         stockItem.QuantityOnHand;
@@ -705,7 +746,7 @@ var strategy =
             OriginalIssueMovementId = originalIssueMovementId,
             StockItemId = movement.StockItemId,
             ConstructionSiteId = movement.StockItem.ConstructionSiteId,
-            SiteName = movement.StockItem.ConstructionSite.Name,
+            SiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
             MaterialId = movement.StockItem.MaterialId,
             MaterialCode = movement.StockItem.Material.MaterialCode,
             MaterialName = movement.StockItem.Material.Name,

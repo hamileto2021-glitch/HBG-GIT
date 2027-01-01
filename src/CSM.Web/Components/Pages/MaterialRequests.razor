@@ -68,7 +68,7 @@ else
         SiteContext.Changed += HandleSiteChanged;
         try
         {
-            sites = await ProjectService.GetSitesAsync();
+            sites = await ProjectService.GetOperationalSitesAsync();
         }
         finally
         {

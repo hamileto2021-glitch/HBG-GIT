@@ -5,12 +5,13 @@ public class PurchaseOrderResponse
     public Guid Id { get; set; }
 
     public Guid CompanyId { get; set; }
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string SiteName { get; set; } = string.Empty;
     public Guid? ProjectId { get; set; }
     public Guid VendorId { get; set; }
     public string CurrencyCode { get; set; } = "ETB";
+    public decimal ExchangeRate { get; set; } = 1m;
 
     public string PurchaseOrderNumber { get; set; } = string.Empty;
 

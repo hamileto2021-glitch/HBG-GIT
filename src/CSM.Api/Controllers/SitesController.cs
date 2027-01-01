@@ -39,6 +39,27 @@ public sealed class SitesController : ControllerBase
         }
     }
 
+    [HttpGet("operational-options")]
+    public async Task<ActionResult<IReadOnlyCollection<SiteResponse>>>
+        GetOperationalSites(
+            CancellationToken cancellationToken)
+    {
+        try
+        {
+            var sites =
+                await _siteService.GetOperationalSitesAsync(
+                    GetCurrentUserId(),
+                    cancellationToken);
+
+            return Ok(sites);
+        }
+        catch (ManagementException ex)
+        {
+            return ManagementExceptionHttp.ToActionResult(
+                this, ex);
+        }
+    }
+
     [HttpGet("stock-transfer-options")]
     [Authorize(Policy = "Procurement.Inventory.Adjust")]
     public async Task<ActionResult<IReadOnlyCollection<SiteResponse>>> GetStockTransferOptions(

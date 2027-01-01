@@ -4,8 +4,10 @@ public class StockBalanceResponse
 {
     public Guid StockItemId { get; set; }
 
+    public Guid CompanyId { get; set; }
+
     public Guid MaterialId { get; set; }
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string MaterialCode { get; set; } = "";
     public string MaterialName { get; set; } = "";

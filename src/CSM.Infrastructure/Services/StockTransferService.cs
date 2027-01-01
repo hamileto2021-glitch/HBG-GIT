@@ -65,15 +65,16 @@ public sealed partial class StockTransferService
             if (assignedSiteIds.Count > 0)
             {
                 query = query.Where(movement =>
-                    assignedSiteIds.Contains(
-                        movement.StockItem.ConstructionSiteId) ||
+                    (movement.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(movement.StockItem.ConstructionSiteId.Value)) ||
                     _dbContext.StockMovements.Any(destination =>
                         destination.ReferenceType == "StockTransfer" &&
-                        destination.ReferenceNumber == movement.ReferenceNumber &&
+                        destination.ReferenceId == movement.Id &&
                         destination.MovementType == StockMovementType.TransferIn &&
                         destination.CompanyId == movement.CompanyId &&
-                        assignedSiteIds.Contains(
-                            destination.StockItem.ConstructionSiteId)));
+                        destination.StockItem.CompanyId == movement.CompanyId &&
+                        destination.StockItem.MaterialId == movement.StockItem.MaterialId &&
+                        destination.Quantity == movement.Quantity &&
+                        (destination.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(destination.StockItem.ConstructionSiteId.Value))));
             }
             else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
@@ -85,20 +86,50 @@ public sealed partial class StockTransferService
             .OrderByDescending(x => x.MovementDateUtc)
             .ToListAsync(cancellationToken);
 
+        var transferIds = transfers
+            .Select(x => x.Id)
+            .ToArray();
+
+        var companyIds = transfers
+            .Select(x => x.CompanyId)
+            .Distinct()
+            .ToArray();
+
+        var destinations = await _dbContext.StockMovements
+            .AsNoTracking()
+            .Include(x => x.StockItem)
+                .ThenInclude(x => x.ConstructionSite)
+            .Where(x =>
+                !x.IsDeleted &&
+                !x.StockItem.IsDeleted &&
+                x.ReferenceType == "StockTransfer" &&
+                x.MovementType == StockMovementType.TransferIn &&
+                x.ReferenceId.HasValue &&
+                transferIds.Contains(x.ReferenceId.Value) &&
+                companyIds.Contains(x.CompanyId) &&
+                x.StockItem.CompanyId == x.CompanyId)
+            .ToListAsync(cancellationToken);
+
+        var destinationLookup = destinations
+            .GroupBy(x => (x.CompanyId, x.ReferenceId!.Value))
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single());
+
         var results = new List<StockTransferResponse>();
 
         foreach (var movement in transfers)
         {
-            var destination = await _dbContext.StockMovements
-                .AsNoTracking()
-                .Include(x => x.StockItem)
-                    .ThenInclude(x => x.ConstructionSite)
-                .FirstOrDefaultAsync(x =>
-                    x.ReferenceType == "StockTransfer" &&
-                    x.ReferenceNumber == movement.ReferenceNumber &&
-                    x.CompanyId == movement.CompanyId &&
-                    x.MovementType == StockMovementType.TransferIn,
-                    cancellationToken);
+            destinationLookup.TryGetValue(
+                (movement.CompanyId, movement.Id),
+                out var destination);
+
+            if (destination is not null &&
+                (destination.StockItem.MaterialId !=
+                    movement.StockItem.MaterialId ||
+                 destination.Quantity != movement.Quantity))
+            {
+                destination = null;
+            }
 
             results.Add(new StockTransferResponse
             {
@@ -111,24 +142,24 @@ public sealed partial class StockTransferService
                 UnitOfMeasure = movement.StockItem.Material.UnitOfMeasure,
 
                 SourceConstructionSiteId = movement.StockItem.ConstructionSiteId,
-                SourceSiteName = movement.StockItem.ConstructionSite.Name,
+                SourceSiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
 
-                DestinationConstructionSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
-                DestinationSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+                DestinationConstructionSiteId = destination?.StockItem.ConstructionSiteId,
+                DestinationSiteName = destination == null ? "" : destination.StockItem.ConstructionSite?.Name ?? "Company",
 
                 FromSiteId = movement.StockItem.ConstructionSiteId,
-                ToSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
+                ToSiteId = destination?.StockItem.ConstructionSiteId,
 
-                FromSiteName = movement.StockItem.ConstructionSite.Name,
-                ToSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+                FromSiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
+                ToSiteName = destination == null ? "" : destination.StockItem.ConstructionSite?.Name ?? "Company",
 
                 Quantity = movement.Quantity,
                 UnitCost = movement.UnitCost ?? 0m,
 
-                SourceQuantityBefore = 0,
-                SourceQuantityAfter = 0,
-                DestinationQuantityBefore = 0,
-                DestinationQuantityAfter = 0,
+                SourceQuantityBefore = movement.StockBalanceBefore ?? 0m,
+                SourceQuantityAfter = movement.StockBalanceAfter ?? 0m,
+                DestinationQuantityBefore = destination?.StockBalanceBefore ?? 0m,
+                DestinationQuantityAfter = destination?.StockBalanceAfter ?? 0m,
 
                 TransferDateUtc = movement.MovementDateUtc,
                 TransferNumber = movement.ReferenceNumber ?? "",
@@ -145,7 +176,8 @@ public sealed partial class StockTransferService
         Guid? constructionSiteId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -181,15 +213,16 @@ public sealed partial class StockTransferService
             if (assignedSiteIds.Count > 0)
             {
                 query = query.Where(movement =>
-                    assignedSiteIds.Contains(
-                        movement.StockItem.ConstructionSiteId) ||
+                    (movement.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(movement.StockItem.ConstructionSiteId.Value)) ||
                     _dbContext.StockMovements.Any(destination =>
                         destination.ReferenceType == "StockTransfer" &&
-                        destination.ReferenceNumber == movement.ReferenceNumber &&
+                        destination.ReferenceId == movement.Id &&
                         destination.MovementType == StockMovementType.TransferIn &&
                         destination.CompanyId == movement.CompanyId &&
-                        assignedSiteIds.Contains(
-                            destination.StockItem.ConstructionSiteId)));
+                        destination.StockItem.CompanyId == movement.CompanyId &&
+                        destination.StockItem.MaterialId == movement.StockItem.MaterialId &&
+                        destination.Quantity == movement.Quantity &&
+                        (destination.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(destination.StockItem.ConstructionSiteId.Value))));
             }
             else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
@@ -197,16 +230,56 @@ public sealed partial class StockTransferService
         }
         }
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockTransferManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockTransferManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(movement =>
+                movement.StockItem.ConstructionSiteId == null ||
+                _dbContext.StockMovements.Any(destination =>
+                    destination.ReferenceType == "StockTransfer" &&
+                    destination.ReferenceId == movement.Id &&
+                    destination.MovementType == StockMovementType.TransferIn &&
+                    destination.CompanyId == movement.CompanyId &&
+                        destination.StockItem.CompanyId == movement.CompanyId &&
+                        destination.StockItem.MaterialId == movement.StockItem.MaterialId &&
+                        destination.Quantity == movement.Quantity &&
+                    destination.StockItem.ConstructionSiteId == null));
+        }
+        else if (constructionSiteId.HasValue)
         {
             var requestedSiteId = constructionSiteId.Value;
             query = query.Where(movement =>
                 movement.StockItem.ConstructionSiteId == requestedSiteId ||
                 _dbContext.StockMovements.Any(destination =>
                     destination.ReferenceType == "StockTransfer" &&
-                    destination.ReferenceNumber == movement.ReferenceNumber &&
+                    destination.ReferenceId == movement.Id &&
                     destination.MovementType == StockMovementType.TransferIn &&
                     destination.CompanyId == movement.CompanyId &&
+                        destination.StockItem.CompanyId == movement.CompanyId &&
+                        destination.StockItem.MaterialId == movement.StockItem.MaterialId &&
+                        destination.Quantity == movement.Quantity &&
                     destination.StockItem.ConstructionSiteId == requestedSiteId));
         }
 
@@ -222,9 +295,8 @@ public sealed partial class StockTransferService
             .Take(pageSize)
             .ToListAsync(cancellationToken);
 
-        var referenceNumbers = transfers
-            .Select(x => x.ReferenceNumber)
-            .Distinct()
+        var transferIds = transfers
+            .Select(x => x.Id)
             .ToArray();
 
         var companyIds = transfers
@@ -237,23 +309,36 @@ public sealed partial class StockTransferService
             .Include(x => x.StockItem)
                 .ThenInclude(x => x.ConstructionSite)
             .Where(x =>
+                !x.IsDeleted &&
+                !x.StockItem.IsDeleted &&
                 x.ReferenceType == "StockTransfer" &&
                 x.MovementType == StockMovementType.TransferIn &&
+                x.ReferenceId.HasValue &&
+                transferIds.Contains(x.ReferenceId.Value) &&
                 companyIds.Contains(x.CompanyId) &&
-                referenceNumbers.Contains(x.ReferenceNumber))
+                x.StockItem.CompanyId == x.CompanyId)
             .ToListAsync(cancellationToken);
 
         var destinationLookup = destinations
-            .GroupBy(x => (x.CompanyId, x.ReferenceNumber))
-            .ToDictionary(group => group.Key, group => group.First());
+            .GroupBy(x => (x.CompanyId, x.ReferenceId!.Value))
+            .Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single());
 
         var results = new List<StockTransferResponse>();
 
         foreach (var movement in transfers)
         {
             destinationLookup.TryGetValue(
-                (movement.CompanyId, movement.ReferenceNumber),
+                (movement.CompanyId, movement.Id),
                 out var destination);
+
+            if (destination is not null &&
+                (destination.StockItem.MaterialId !=
+                    movement.StockItem.MaterialId ||
+                 destination.Quantity != movement.Quantity))
+            {
+                destination = null;
+            }
 
             results.Add(new StockTransferResponse
             {
@@ -266,24 +351,24 @@ public sealed partial class StockTransferService
                 UnitOfMeasure = movement.StockItem.Material.UnitOfMeasure,
 
                 SourceConstructionSiteId = movement.StockItem.ConstructionSiteId,
-                SourceSiteName = movement.StockItem.ConstructionSite.Name,
+                SourceSiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
 
-                DestinationConstructionSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
-                DestinationSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+                DestinationConstructionSiteId = destination?.StockItem.ConstructionSiteId,
+                DestinationSiteName = destination == null ? "" : destination.StockItem.ConstructionSite?.Name ?? "Company",
 
                 FromSiteId = movement.StockItem.ConstructionSiteId,
-                ToSiteId = destination?.StockItem.ConstructionSiteId ?? Guid.Empty,
+                ToSiteId = destination?.StockItem.ConstructionSiteId,
 
-                FromSiteName = movement.StockItem.ConstructionSite.Name,
-                ToSiteName = destination?.StockItem.ConstructionSite.Name ?? "",
+                FromSiteName = movement.StockItem.ConstructionSite?.Name ?? "Company",
+                ToSiteName = destination == null ? "" : destination.StockItem.ConstructionSite?.Name ?? "Company",
 
                 Quantity = movement.Quantity,
                 UnitCost = movement.UnitCost ?? 0m,
 
-                SourceQuantityBefore = 0,
-                SourceQuantityAfter = 0,
-                DestinationQuantityBefore = 0,
-                DestinationQuantityAfter = 0,
+                SourceQuantityBefore = movement.StockBalanceBefore ?? 0m,
+                SourceQuantityAfter = movement.StockBalanceAfter ?? 0m,
+                DestinationQuantityBefore = destination?.StockBalanceBefore ?? 0m,
+                DestinationQuantityAfter = destination?.StockBalanceAfter ?? 0m,
 
                 TransferDateUtc = movement.MovementDateUtc,
                 TransferNumber = movement.ReferenceNumber ?? "",
@@ -312,6 +397,77 @@ public sealed partial class StockTransferService
 
         ValidateRequest(request);
 
+        var siteId = request.SourceConstructionSiteId ?? request.DestinationConstructionSiteId;
+        Guid companyId;
+
+        if (siteId.HasValue)
+        {
+            var site = await _dbContext.ConstructionSites
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == siteId.Value &&
+                         !x.IsDeleted,
+                    cancellationToken)
+                ?? throw new StockTransferManagementException(
+                    "Construction site was not found.");
+
+            companyId = site.CompanyId;
+
+            if (!site.IsActive ||
+                site.Status is SiteStatus.Completed or SiteStatus.Closed)
+            {
+                throw new StockTransferManagementException(
+                    "The construction site is not operational.");
+            }
+        }
+        else if (IsSuperAdmin(actor))
+        {
+            if (!request.CompanyId.HasValue ||
+                request.CompanyId.Value == Guid.Empty)
+            {
+                throw new StockTransferManagementException(
+                    "SuperAdmin must select a company.");
+            }
+
+            companyId = request.CompanyId.Value;
+        }
+        else
+        {
+            companyId = GetActorCompanyId(actor);
+        }
+
+        if (request.CompanyId.HasValue &&
+            request.CompanyId.Value != companyId)
+        {
+            throw new StockTransferManagementException(
+                "The selected company does not match the stock scope.");
+        }
+
+        EnsureCompanyAccess(actor, companyId);
+
+        if (!await _dbContext.Companies.AnyAsync(
+                x => x.Id == companyId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
+                cancellationToken))
+        {
+            throw new StockTransferManagementException(
+                "The selected company is unavailable or inactive.");
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                siteId,
+                cancellationToken))
+        {
+            throw new StockTransferManagementException(
+                "The selected inventory scope is outside your authorization.");
+        }
+
+
+
         string normalizedTransferNumber = string.Empty;
 
         var strategy =
@@ -337,7 +493,6 @@ public sealed partial class StockTransferService
         string unitOfMeasure = string.Empty;
 
         Guid materialId = Guid.Empty;
-        Guid companyId;
 
         await strategy.ExecuteAsync(
             async () =>
@@ -356,6 +511,8 @@ public sealed partial class StockTransferService
                             .Include(x => x.Material)
                             .SingleOrDefaultAsync(
                                 x =>
+                                    x.CompanyId == companyId &&
+                                    !x.IsDeleted &&
                                     x.ConstructionSiteId ==
                                         request.SourceConstructionSiteId &&
                                     x.MaterialId ==
@@ -364,9 +521,7 @@ public sealed partial class StockTransferService
                         ?? throw new StockTransferManagementException(
                             "Source stock item was not found.");
 
-                    companyId = IsSuperAdmin(actor)
-                        ? sourceStock.CompanyId
-                        : GetActorCompanyId(actor);
+
 
                     EnsureCompanyAccess(actor, sourceStock.CompanyId);
 
@@ -408,15 +563,18 @@ public sealed partial class StockTransferService
                         existingMaximum,
                         cancellationToken);
 
-                    if (!sourceStock.ConstructionSite.IsActive ||
-                        sourceStock.ConstructionSite.Status is
-                            SiteStatus.Completed or SiteStatus.Closed)
+                    if (sourceStock.ConstructionSiteId.HasValue &&
+                        (sourceStock.ConstructionSite is null ||
+                         !sourceStock.ConstructionSite.IsActive ||
+                         sourceStock.ConstructionSite.Status is
+                             SiteStatus.Completed or SiteStatus.Closed))
                     {
                         throw new StockTransferManagementException(
                             "Stock transfers cannot originate from inactive, completed or closed sites.");
                     }
 
                     var destinationSiteExists =
+                        !request.DestinationConstructionSiteId.HasValue ||
                         await _dbContext.ConstructionSites.AnyAsync(
                             x =>
                                 x.Id == request.DestinationConstructionSiteId &&
@@ -433,34 +591,40 @@ public sealed partial class StockTransferService
                             "The destination site must be active and belong to the same company.");
                     }
 
-                    if (!IsSuperAdmin(actor))
-                    {
-                        var assignedSiteIds = await UserSiteScope.GetActiveSiteIdsAsync(
+                    if (!await UserSiteScope.HasAccessToSiteAsync(
                             _dbContext,
                             actor,
                             companyId,
-                            cancellationToken);
+                            request.SourceConstructionSiteId,
+                            cancellationToken) ||
+                        !await UserSiteScope.HasAccessToSiteAsync(
+                            _dbContext,
+                            actor,
+                            companyId,
+                            request.DestinationConstructionSiteId,
+                            cancellationToken))
+                    {
+                        throw new StockTransferManagementException(
+                            "Both transfer locations must be within your authorized inventory scope.");
+                    }
 
-                        if (HasRole(actor, AppRoles.SiteManager))
-                        {
-                            if (assignedSiteIds.Count > 0 &&
-                                (!actor.DefaultSiteId.HasValue ||
-                                 !assignedSiteIds.Contains(actor.DefaultSiteId.Value) ||
-                                 request.SourceConstructionSiteId != actor.DefaultSiteId.Value ||
-                                 !assignedSiteIds.Contains(request.DestinationConstructionSiteId)))
-                            {
-                                throw new StockTransferManagementException(
-                                    "SiteManagers with site assignments can transfer stock only from their default site to another assigned site.");
-                            }
-                        }
-                        else if ((assignedSiteIds.Count == 0 &&
-                                  !UserSiteScope.HasCompanyWideSiteAccess(actor)) ||
-                                 (assignedSiteIds.Count > 0 &&
-                                  (!assignedSiteIds.Contains(request.SourceConstructionSiteId) ||
-                                   !assignedSiteIds.Contains(request.DestinationConstructionSiteId))))
+                    if (!IsSuperAdmin(actor) &&
+                        HasRole(actor, AppRoles.SiteManager))
+                    {
+                        var assignedSiteIds =
+                            await UserSiteScope.GetActiveSiteIdsAsync(
+                                _dbContext,
+                                actor,
+                                companyId,
+                                cancellationToken);
+
+                        if (assignedSiteIds.Count > 0 &&
+                            (!actor.DefaultSiteId.HasValue ||
+                             !assignedSiteIds.Contains(actor.DefaultSiteId.Value) ||
+                             request.SourceConstructionSiteId != actor.DefaultSiteId.Value))
                         {
                             throw new StockTransferManagementException(
-                                "Both transfer sites must be within your assigned site scope.");
+                                "SiteManagers with assignments must transfer from their default site.");
                         }
                     }
 
@@ -479,6 +643,8 @@ public sealed partial class StockTransferService
                             .Include(x => x.Material)
                             .SingleOrDefaultAsync(
                                 x =>
+                                    x.CompanyId == companyId &&
+                                    !x.IsDeleted &&
                                     x.ConstructionSiteId ==
                                         request.DestinationConstructionSiteId &&
                                     x.MaterialId ==
@@ -545,8 +711,20 @@ public sealed partial class StockTransferService
                                     sourceStock.QuantityOnHand -=
                                         request.Quantity;
 
+                                    var existingDestinationValue =
+                                        destinationQuantityBefore *
+                                        destinationStock.AverageUnitCost;
+
+                                    var transferredValue =
+                                        request.Quantity *
+                                        sourceStock.AverageUnitCost;
+
                                     destinationStock.QuantityOnHand +=
                                         request.Quantity;
+
+                                    destinationStock.AverageUnitCost =
+                                        (existingDestinationValue + transferredValue) /
+                                        destinationStock.QuantityOnHand;
 
                                     sourceQuantityAfter =
                                         sourceStock.QuantityOnHand;
@@ -557,11 +735,11 @@ public sealed partial class StockTransferService
                                     unitCost =
                                         sourceStock.AverageUnitCost;
 
-                                    sourceSiteName =
-                                        sourceStock.ConstructionSite.Name;
+                                    sourceSiteName = sourceStock.ConstructionSite?.Name ?? "Company";
 
                                     destinationSiteName =
-                                        destinationStock.ConstructionSite.Name;
+                                        destinationStock.ConstructionSite?.Name
+                                        ?? "Company";
 
                                     materialId =
                                         sourceStock.MaterialId;
@@ -707,23 +885,27 @@ public sealed partial class StockTransferService
     private static void ValidateRequest(
         CreateStockTransferRequest request)
     {
-        if (request.SourceConstructionSiteId == Guid.Empty)
+        if (request.SourceConstructionSiteId == Guid.Empty ||
+            request.SourceCompanyScope ==
+                request.SourceConstructionSiteId.HasValue)
         {
             throw new StockTransferManagementException(
-                "Source construction site is required.");
+                "Select a valid source inventory scope.");
         }
 
-        if (request.DestinationConstructionSiteId == Guid.Empty)
+        if (request.DestinationConstructionSiteId == Guid.Empty ||
+            request.DestinationCompanyScope ==
+                request.DestinationConstructionSiteId.HasValue)
         {
             throw new StockTransferManagementException(
-                "Destination construction site is required.");
+                "Select a valid destination inventory scope.");
         }
 
         if (request.SourceConstructionSiteId ==
             request.DestinationConstructionSiteId)
         {
             throw new StockTransferManagementException(
-                "Source and destination construction sites must be different.");
+                "Source and destination inventory locations must be different.");
         }
 
         if (request.MaterialId == Guid.Empty)

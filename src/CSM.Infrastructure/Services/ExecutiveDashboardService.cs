@@ -1,3 +1,5 @@
+using CSM.Infrastructure.Security;
+using CSM.Application.Finance.Summaries;
 using CSM.Application.Dashboard;
 using CSM.Application.Dashboard.Dtos;
 using CSM.Domain.Constants;
@@ -10,10 +12,14 @@ public sealed class ExecutiveDashboardService
     : IExecutiveDashboardService
 {
     private readonly ApplicationDbContext _context;
+    private readonly IPermissionEvaluator _permissionEvaluator;
 
-    public ExecutiveDashboardService(ApplicationDbContext context)
+    public ExecutiveDashboardService(
+        ApplicationDbContext context,
+        IPermissionEvaluator permissionEvaluator)
     {
         _context = context;
+        _permissionEvaluator = permissionEvaluator;
     }
 
     public async Task<ExecutiveDashboardResponse> GetAsync(
@@ -81,6 +87,55 @@ public sealed class ExecutiveDashboardService
                 .Select(x => x.Id)
                 .ToListAsync(cancellationToken)
             : [];
+
+        var permissions = (await _permissionEvaluator
+            .GetPermissionsAsync(userId, cancellationToken))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var canViewFinancial = permissions.Contains(
+            "Reports_FinancialSummary_View");
+
+        var canViewPayments = permissions.Contains(
+            "Finance_Payment_View");
+
+        var invalidBudgetCurrency =
+            canViewFinancial && await _context.Budgets
+            .AsNoTracking()
+            .AnyAsync(x =>
+                (isSuperAdmin || x.CompanyId == companyId) &&
+                (!isSiteScoped ||
+                 (x.ConstructionSiteId.HasValue &&
+                  authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
+                 (x.ProjectId.HasValue &&
+                  authorizedProjectIds.Contains(x.ProjectId.Value))) &&
+                x.CurrencyCode != "ETB",
+                cancellationToken);
+
+        if (invalidBudgetCurrency)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Dashboard unavailable: budget currency reconciliation is required.");
+        }
+
+        var invalidExpenseCurrency =
+            canViewFinancial && await _context.Expenses
+            .AsNoTracking()
+            .AnyAsync(x =>
+                (isSuperAdmin || x.CompanyId == companyId) &&
+                (!isSiteScoped ||
+                 (x.ConstructionSiteId.HasValue &&
+                  authorizedSiteIds.Contains(x.ConstructionSiteId.Value)) ||
+                 (x.ProjectId.HasValue &&
+                  authorizedProjectIds.Contains(x.ProjectId.Value))) &&
+                (x.CurrencyCode != "ETB" ||
+                 x.ExchangeRate != 1m),
+                cancellationToken);
+
+        if (invalidExpenseCurrency)
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Dashboard unavailable: expense currency reconciliation is required.");
+        }
 
         var projectStatusCounts = await _context.Projects
             .AsNoTracking()
@@ -151,7 +206,7 @@ public sealed class ExecutiveDashboardService
                         (isSuperAdmin || x.CompanyId == companyId) &&
                         x.QuantityOnHand <= x.ReorderLevel &&
                         (!isSiteScoped ||
-                         authorizedSiteIds.Contains(x.ConstructionSiteId))),
+                         (x.ConstructionSiteId.HasValue && authorizedSiteIds.Contains(x.ConstructionSiteId.Value)))),
 
                 OpenSafetyIncidents = _context.SafetyIncidents
                     .Count(x =>
@@ -185,7 +240,7 @@ public sealed class ExecutiveDashboardService
             .Where(x =>
                 (isSuperAdmin || x.CompanyId == companyId) &&
                 (!isSiteScoped ||
-                    authorizedSiteIds.Contains(x.ConstructionSiteId)) &&
+                    (x.ConstructionSiteId.HasValue && authorizedSiteIds.Contains(x.ConstructionSiteId.Value))) &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.Draft &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.PendingApproval &&
                 x.Status != Domain.Enums.PurchaseOrderStatus.Cancelled &&
@@ -195,30 +250,62 @@ public sealed class ExecutiveDashboardService
                 x.Id,
                 x.PurchaseOrderNumber,
                 x.TotalAmount,
+                x.CompanyId,
+                x.CurrencyCode,
+                x.ExchangeRate,
                 VendorName = x.Vendor.Name,
-                SiteName = x.ConstructionSite.Name
+                SiteName = x.ConstructionSite == null ? "Company" : x.ConstructionSite.Name
             })
             .ToListAsync(cancellationToken);
+
+        if (canViewPayments && purchaseOrders.Any(x =>
+                x.CurrencyCode != "ETB" ||
+                x.ExchangeRate != 1m))
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Dashboard unavailable: purchase order currency reconciliation is required.");
+        }
 
         var purchaseOrderIds = purchaseOrders
             .Select(x => x.Id)
             .ToArray();
 
-        var purchaseOrderPayments = await _context.Payments
+        var purchaseOrderPaymentQuery = _context.Payments
             .AsNoTracking()
             .Where(payment =>
+                (isSuperAdmin || payment.CompanyId == companyId) &&
                 payment.Status == Domain.Enums.PaymentStatus.Completed &&
                 payment.Direction == Domain.Enums.PaymentDirection.Outgoing &&
                 (
                     (payment.PurchaseOrderId.HasValue &&
-                     purchaseOrderIds.Contains(payment.PurchaseOrderId.Value))
+                     purchaseOrderIds.Contains(payment.PurchaseOrderId.Value) &&
+                     payment.PurchaseOrder!.CompanyId == payment.CompanyId)
                     ||
                     (payment.PurchaseOrderId == null &&
                      payment.InvoiceId.HasValue &&
-                     payment.Invoice!.PurchaseOrderId.HasValue &&
+                     payment.Invoice!.CompanyId == payment.CompanyId &&
+                     payment.Invoice.PurchaseOrderId.HasValue &&
+                     payment.Invoice.PurchaseOrder!.CompanyId == payment.CompanyId &&
                      purchaseOrderIds.Contains(
                          payment.Invoice.PurchaseOrderId.Value))
-                ))
+                ));
+
+        if (canViewPayments &&
+            await purchaseOrderPaymentQuery.AnyAsync(
+                payment =>
+                    payment.CurrencyCode != "ETB" ||
+                    payment.ExchangeRate != 1m ||
+                    (payment.InvoiceId.HasValue &&
+                     (payment.Invoice!.CurrencyCode != "ETB" ||
+                      payment.Invoice.ExchangeRate != 1m)),
+                cancellationToken))
+        {
+            throw new FinancialCurrencyIntegrityException(
+                "Dashboard unavailable: purchase order payment currency reconciliation is required.");
+        }
+
+        var purchaseOrderPayments =
+            await purchaseOrderPaymentQuery
             .GroupBy(payment =>
                 payment.PurchaseOrderId ??
                 payment.Invoice!.PurchaseOrderId!.Value)

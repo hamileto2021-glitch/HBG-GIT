@@ -17,7 +17,8 @@ public interface IStockBalanceService
         Guid? materialId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false);
 
     Task<StockBalanceResponse> GetByIdAsync(
         Guid currentUserId,

@@ -61,7 +61,7 @@ public sealed class StockAdjustmentService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -86,7 +86,7 @@ public sealed class StockAdjustmentService
                 UnitOfMeasure = x.StockItem.Material.UnitOfMeasure,
 
                 ConstructionSiteId = x.StockItem.ConstructionSiteId,
-                ConstructionSiteName = x.StockItem.ConstructionSite.Name,
+                ConstructionSiteName = x.StockItem.ConstructionSite?.Name ?? "Company",
 
                 Increase = x.MovementType == StockMovementType.AdjustmentIncrease,
 
@@ -111,7 +111,8 @@ public sealed class StockAdjustmentService
         Guid? constructionSiteId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -142,14 +143,42 @@ public sealed class StockAdjustmentService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
         }
         }
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockAdjustmentManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockAdjustmentManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(
+                x => x.StockItem.ConstructionSiteId == null);
+        }
+        else if (constructionSiteId.HasValue)
         {
             query = query.Where(x => x.StockItem.ConstructionSiteId == constructionSiteId.Value);
         }
@@ -179,7 +208,7 @@ public sealed class StockAdjustmentService
                 UnitOfMeasure = x.StockItem.Material.UnitOfMeasure,
 
                 ConstructionSiteId = x.StockItem.ConstructionSiteId,
-                ConstructionSiteName = x.StockItem.ConstructionSite.Name,
+                ConstructionSiteName = x.StockItem.ConstructionSite?.Name ?? "Company",
 
                 Increase = x.MovementType == StockMovementType.AdjustmentIncrease,
 
@@ -221,6 +250,77 @@ public sealed class StockAdjustmentService
 
     ValidateRequest(request);
 
+        var siteId = request.ConstructionSiteId;
+        Guid companyId;
+
+        if (siteId.HasValue)
+        {
+            var site = await _dbContext.ConstructionSites
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.Id == siteId.Value &&
+                         !x.IsDeleted,
+                    cancellationToken)
+                ?? throw new StockAdjustmentManagementException(
+                    "Construction site was not found.");
+
+            companyId = site.CompanyId;
+
+            if (!site.IsActive ||
+                site.Status is SiteStatus.Completed or SiteStatus.Closed)
+            {
+                throw new StockAdjustmentManagementException(
+                    "The construction site is not operational.");
+            }
+        }
+        else if (IsSuperAdmin(actor))
+        {
+            if (!request.CompanyId.HasValue ||
+                request.CompanyId.Value == Guid.Empty)
+            {
+                throw new StockAdjustmentManagementException(
+                    "SuperAdmin must select a company.");
+            }
+
+            companyId = request.CompanyId.Value;
+        }
+        else
+        {
+            companyId = GetActorCompanyId(actor);
+        }
+
+        if (request.CompanyId.HasValue &&
+            request.CompanyId.Value != companyId)
+        {
+            throw new StockAdjustmentManagementException(
+                "The selected company does not match the stock scope.");
+        }
+
+        EnsureCompanyAccess(actor, companyId);
+
+        if (!await _dbContext.Companies.AnyAsync(
+                x => x.Id == companyId &&
+                     x.IsActive &&
+                     !x.IsDeleted,
+                cancellationToken))
+        {
+            throw new StockAdjustmentManagementException(
+                "The selected company is unavailable or inactive.");
+        }
+
+        if (!await UserSiteScope.HasAccessToSiteAsync(
+                _dbContext,
+                actor,
+                companyId,
+                siteId,
+                cancellationToken))
+        {
+            throw new StockAdjustmentManagementException(
+                "The selected inventory scope is outside your authorization.");
+        }
+
+
+
     string normalizedAdjustmentNumber = string.Empty;
 
     var strategy =
@@ -247,8 +347,10 @@ decimal quantityAfter = 0m;
                         .Include(x => x.ConstructionSite)
                         .SingleOrDefaultAsync(
                             x =>
+                                x.CompanyId == companyId &&
                                 x.ConstructionSiteId ==
                                     request.ConstructionSiteId &&
+                                !x.IsDeleted &&
                                 x.MaterialId ==
                                     request.MaterialId,
                             cancellationToken)
@@ -259,9 +361,11 @@ decimal quantityAfter = 0m;
                     actor,
                     stockItem.CompanyId);
 
-                if (!stockItem.ConstructionSite.IsActive ||
-                    stockItem.ConstructionSite.Status is
-                        SiteStatus.Completed or SiteStatus.Closed)
+                if (stockItem.ConstructionSiteId.HasValue &&
+                        (stockItem.ConstructionSite is null ||
+                         !stockItem.ConstructionSite.IsActive ||
+                         stockItem.ConstructionSite.Status is
+                             SiteStatus.Completed or SiteStatus.Closed))
                 {
                     throw new StockAdjustmentManagementException(
                         "Stock cannot be adjusted at inactive, completed or closed construction sites.");
@@ -319,32 +423,42 @@ decimal quantityAfter = 0m;
 
 
 
-                                quantityBefore =
-    stockItem.QuantityOnHand;
+                                quantityBefore = stockItem.QuantityOnHand;
 
-if (request.Increase)
-{
-    stockItem.QuantityOnHand +=
-        request.Quantity;
-}
-else
-{
-    var available =
-        stockItem.QuantityOnHand -
-        stockItem.QuantityReserved;
+                var adjustmentUnitCost = request.Increase
+                    ? request.UnitCost ?? stockItem.AverageUnitCost
+                    : stockItem.AverageUnitCost;
 
-    if (available < request.Quantity)
-    {
-        throw new StockAdjustmentManagementException(
-            "Insufficient available stock.");
-    }
+                if (request.Increase)
+                {
+                    var existingInventoryValue =
+                        quantityBefore * stockItem.AverageUnitCost;
 
-    stockItem.QuantityOnHand -=
-        request.Quantity;
-}
+                    var addedInventoryValue =
+                        request.Quantity * adjustmentUnitCost;
 
-quantityAfter =
-    stockItem.QuantityOnHand;
+                    stockItem.QuantityOnHand += request.Quantity;
+
+                    stockItem.AverageUnitCost =
+                        (existingInventoryValue + addedInventoryValue) /
+                        stockItem.QuantityOnHand;
+                }
+                else
+                {
+                    var available =
+                        stockItem.QuantityOnHand -
+                        stockItem.QuantityReserved;
+
+                    if (available < request.Quantity)
+                    {
+                        throw new StockAdjustmentManagementException(
+                            "Insufficient available stock.");
+                    }
+
+                    stockItem.QuantityOnHand -= request.Quantity;
+                }
+
+                quantityAfter = stockItem.QuantityOnHand;
 
                 var movement = new StockMovement
                 {
@@ -363,7 +477,7 @@ quantityAfter =
                     StockBalanceBefore = quantityBefore,
                     StockBalanceAfter = quantityAfter,
 
-                    UnitCost = request.UnitCost ?? stockItem.AverageUnitCost,
+                    UnitCost = adjustmentUnitCost,
 
                     ReferenceType = "StockAdjustment",
                     ReferenceNumber = normalizedAdjustmentNumber,
@@ -502,10 +616,11 @@ quantityAfter =
     private static void ValidateRequest(
         CreateStockAdjustmentRequest request)
     {
-        if (request.ConstructionSiteId == Guid.Empty)
+        if (request.ConstructionSiteId == Guid.Empty ||
+            request.CompanyScope == request.ConstructionSiteId.HasValue)
         {
             throw new StockAdjustmentManagementException(
-                "Construction site is required.");
+                "Select either company inventory or a valid construction site.");
         }
 
         if (request.MaterialId == Guid.Empty)
@@ -518,6 +633,13 @@ quantityAfter =
         {
             throw new StockAdjustmentManagementException(
                 "Quantity must be greater than zero.");
+        }
+
+        if (request.UnitCost.HasValue &&
+            request.UnitCost.Value < 0m)
+        {
+            throw new StockAdjustmentManagementException(
+                "Unit cost cannot be negative.");
         }
 
         if (string.IsNullOrWhiteSpace(
@@ -568,7 +690,7 @@ quantityAfter =
             movement.StockItem.ConstructionSiteId,
 
         ConstructionSiteName =
-            movement.StockItem.ConstructionSite.Name,
+            movement.StockItem.ConstructionSite?.Name ?? "Company",
 
         Increase =
             movement.MovementType ==

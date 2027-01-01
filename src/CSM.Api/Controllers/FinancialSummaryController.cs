@@ -25,11 +25,18 @@ public sealed class FinancialSummaryController : ControllerBase
     {
         var currentUserId = GetCurrentUserId();
 
-        var result = await _service.GetCompanySummaryAsync(
-            currentUserId,
-            cancellationToken);
+        try
+        {
+            var result = await _service.GetCompanySummaryAsync(
+                currentUserId,
+                cancellationToken);
 
-        return Ok(result);
+            return Ok(result);
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     [HttpGet("site/{constructionSiteId:guid}")]
@@ -39,12 +46,19 @@ public sealed class FinancialSummaryController : ControllerBase
     {
         var currentUserId = GetCurrentUserId();
 
-        var result = await _service.GetSiteSummaryAsync(
-            currentUserId,
-            constructionSiteId,
-            cancellationToken);
+        try
+        {
+            var result = await _service.GetSiteSummaryAsync(
+                currentUserId,
+                constructionSiteId,
+                cancellationToken);
 
-        return Ok(result);
+            return Ok(result);
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
     }
 
     private Guid GetCurrentUserId()

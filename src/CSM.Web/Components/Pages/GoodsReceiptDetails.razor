@@ -43,8 +43,12 @@ else
             <div class="row g-3">
 
                 <div class="col-md-6">
-                    <div class="text-muted small">Construction Site</div>
-                    <div class="fw-semibold">@receipt.SiteName</div>
+                    <div class="text-muted small">Receiving Scope</div>
+                    <div class="fw-semibold">
+                        @(receipt.ConstructionSiteId.HasValue
+                            ? receipt.SiteName
+                            : "Company")
+                    </div>
                 </div>
 
                 <div class="col-md-6">
@@ -139,7 +143,7 @@ else
                         @if (!string.IsNullOrWhiteSpace(line.RejectionReason))
                         {
                             <tr class="table-warning">
-                                <td colspan="6">
+                                <td colspan="8">
                                     <strong>Rejection Reason:</strong>
                                     @line.RejectionReason
                                 </td>
@@ -169,10 +173,13 @@ else
     {
         if (receipt is null)
         {
-            Navigation.NavigateTo("/sites");
+            Navigation.NavigateTo("/goods-receipts");
             return;
         }
 
-        Navigation.NavigateTo($"/goods-receipts/site/{receipt.ConstructionSiteId}");
+        Navigation.NavigateTo(
+            receipt.ConstructionSiteId.HasValue
+                ? $"/goods-receipts/site/{receipt.ConstructionSiteId.Value}"
+                : "/goods-receipts/company");
     }
 }

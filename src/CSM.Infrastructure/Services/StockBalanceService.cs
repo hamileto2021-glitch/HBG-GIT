@@ -60,7 +60,7 @@ if (!IsSuperAdmin(actor))
     if (assignedSiteIds.Count > 0)
     {
         query = query.Where(
-            x => assignedSiteIds.Contains(x.ConstructionSiteId));
+            x => (x.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.ConstructionSiteId.Value)));
     } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -83,7 +83,7 @@ if (!IsSuperAdmin(actor))
         }
 
         var records = await query
-            .OrderBy(x => x.ConstructionSite.Name)
+            .OrderBy(x => x.ConstructionSite == null ? "Company" : x.ConstructionSite.Name)
             .ThenBy(x => x.Material.Name)
             .ToListAsync(cancellationToken);
 
@@ -98,7 +98,8 @@ if (!IsSuperAdmin(actor))
         Guid? materialId = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -131,7 +132,7 @@ if (!IsSuperAdmin(actor))
     if (assignedSiteIds.Count > 0)
     {
         query = query.Where(
-            x => assignedSiteIds.Contains(x.ConstructionSiteId));
+            x => (x.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.ConstructionSiteId.Value)));
     } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -139,7 +140,35 @@ if (!IsSuperAdmin(actor))
 }
 
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockBalanceManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockBalanceManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(
+                x => x.ConstructionSiteId == null);
+        }
+        else if (constructionSiteId.HasValue)
         {
             query = query.Where(
                 x => x.ConstructionSiteId ==
@@ -158,7 +187,7 @@ if (!IsSuperAdmin(actor))
         var skip = (int)Math.Min((long)(pageNumber - 1) * pageSize, int.MaxValue);
 
         var records = await query
-            .OrderBy(x => x.ConstructionSite.Name)
+            .OrderBy(x => x.ConstructionSite == null ? "Company" : x.ConstructionSite.Name)
             .ThenBy(x => x.Material.Name)
             .ThenBy(x => x.Id)
             .Skip(skip)
@@ -234,7 +263,7 @@ if (!IsSuperAdmin(actor))
 
     private async Task EnsureSiteAccessAsync(
         User actor,
-        Guid constructionSiteId,
+        Guid? constructionSiteId,
         CancellationToken cancellationToken)
     {
         if (IsSuperAdmin(actor))
@@ -246,6 +275,23 @@ if (!IsSuperAdmin(actor))
         {
             throw new StockBalanceManagementException(
                 "Current user is not assigned to a company.");
+        }
+
+        // Null identifies company-level inventory.
+        if (!constructionSiteId.HasValue)
+        {
+            if (!await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockBalanceManagementException(
+                    "Company inventory is outside your assigned site scope.");
+            }
+
+            return;
         }
 
         var site = await _dbContext.ConstructionSites
@@ -347,6 +393,8 @@ if (!IsSuperAdmin(actor))
     {
         return new StockBalanceResponse
         {
+            CompanyId = record.CompanyId,
+
             StockItemId =
                 record.Id,
 
@@ -354,7 +402,7 @@ if (!IsSuperAdmin(actor))
                 record.ConstructionSiteId,
 
             SiteName =
-                record.ConstructionSite.Name,
+                record.ConstructionSite?.Name ?? "Company",
 
             MaterialId =
                 record.MaterialId,

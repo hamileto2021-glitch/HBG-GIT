@@ -9,12 +9,14 @@ public class StockIssueResponse
 
     public Guid StockItemId { get; set; }
 
+    public Guid CompanyId { get; set; }
+
     public Guid MaterialId { get; set; }
     public string MaterialCode { get; set; } = "";
     public string MaterialName { get; set; } = "";
     public string UnitOfMeasure { get; set; } = "";
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
     public string ConstructionSiteName { get; set; } = "";
 
     public decimal QuantityIssued { get; set; }

@@ -8,6 +8,7 @@
 
 @inject IFinanceService FinanceService
 @inject IVendorService VendorService
+@inject IProcurementService ProcurementService
 @inject NavigationManager Navigation
 @inject IAuthService AuthService
 @inject CompanyWebService CompanyWebService
@@ -33,7 +34,8 @@
         <div class="card shadow-sm border-0 mb-3">
             <div class="card-body">
                 <label class="form-label">Company *</label>
-                <InputSelect class="form-select" @bind-Value="_model.CompanyId">
+                <InputSelect class="form-select" @bind-Value="_model.CompanyId"
+                             @bind-Value:after="CompanyChanged">
                     <option value="">-- Select Company --</option>
                     @foreach (var company in _companies)
                     {
@@ -63,11 +65,14 @@
                         <label class="form-label">Vendor</label>
 
                         <InputSelect class="form-select"
-                                     @bind-Value="_model.VendorId">
+                                     @bind-Value="_model.VendorId"
+                                     @bind-Value:after="VendorChanged">
 
                             <option value="">Select Vendor</option>
 
-                            @foreach (var vendor in _vendors)
+                            @foreach (var vendor in _vendors.Where(v =>
+                                !_isSuperAdmin ||
+                                v.CompanyId == _model.CompanyId))
                             {
                                 <option value="@vendor.Id">
                                     @vendor.Name
@@ -78,6 +83,32 @@
                     </div>
 
 
+
+                    <div class="col-md-6">
+                        <label class="form-label">Purchase Order (optional)</label>
+
+                        <InputSelect TValue="Guid?"
+                                     class="form-select"
+                                     @bind-Value="_model.PurchaseOrderId"
+                                     @bind-Value:after="PurchaseOrderChanged">
+
+                            <option value="">-- No Purchase Order --</option>
+
+                            @foreach (var order in _purchaseOrders.Where(IsEligiblePurchaseOrder))
+                            {
+                                <option value="@order.Id">
+                                    @order.PurchaseOrderNumber -
+                                    @order.OutstandingAmount.ToString("N2")
+                                    @order.CurrencyCode
+                                </option>
+                            }
+                        </InputSelect>
+
+                        <small class="text-muted">
+                            Only eligible company-level purchase orders
+                            for the selected vendor are listed.
+                        </small>
+                    </div>
 
                     <div class="col-md-6">
                         <label class="form-label">Invoice Date</label>
@@ -98,13 +129,13 @@
                         <div class="col-md-6">
                             <label class="form-label">Currency</label>
 
-                            <input class="form-control" value="ETB" readonly />
+                            <input class="form-control" value="@_model.CurrencyCode" readonly />
                         </div>
 
                         <div class="col-md-6">
                             <label class="form-label">Exchange Rate</label>
 
-                            <input class="form-control" value="1" readonly />
+                            <input class="form-control" value="@_model.ExchangeRate" readonly />
                         </div>
 
                         <div class="col-md-4">
@@ -191,6 +222,7 @@
     };
 
     private List<VendorResponse> _vendors = [];
+    private List<PurchaseOrderResponse> _purchaseOrders = [];
     private List<CompanyLookupApiResponse> _companies = [];
     private bool _isSuperAdmin;
     private string? _errorMessage;
@@ -209,6 +241,64 @@
             _companies = (await CompanyWebService.GetCompaniesAsync()).ToList();
 
         _vendors = (await vendorsTask).ToList();
+        _purchaseOrders = await ProcurementService.GetPurchaseOrdersAsync();
+    }
+
+    private bool IsEligiblePurchaseOrder(PurchaseOrderResponse order)
+    {
+        return order.ConstructionSiteId == null &&
+               _model.VendorId.HasValue &&
+               order.VendorId == _model.VendorId.Value &&
+               (!_isSuperAdmin || order.CompanyId == _model.CompanyId) &&
+               order.OutstandingAmount > 0m &&
+               (order.Status is "Approved" or "SentToVendor"
+                   or "PartiallyDelivered" or "Delivered");
+    }
+
+    private void ResetPurchaseOrder()
+    {
+        _model.PurchaseOrderId = null;
+        _model.ConstructionSiteId = null;
+        _model.ProjectId = null;
+        _model.CurrencyCode = "ETB";
+        _model.ExchangeRate = 1m;
+    }
+
+    private void CompanyChanged()
+    {
+        _model.VendorId = null;
+        ResetPurchaseOrder();
+    }
+
+    private void VendorChanged()
+    {
+        ResetPurchaseOrder();
+    }
+
+    private void PurchaseOrderChanged()
+    {
+        if (!_model.PurchaseOrderId.HasValue)
+        {
+            ResetPurchaseOrder();
+            return;
+        }
+
+        var order = _purchaseOrders.FirstOrDefault(x =>
+            x.Id == _model.PurchaseOrderId.Value &&
+            IsEligiblePurchaseOrder(x));
+
+        if (order is null)
+        {
+            ResetPurchaseOrder();
+            _errorMessage = "Select an eligible company purchase order.";
+            return;
+        }
+
+        _errorMessage = null;
+        _model.ProjectId = null;
+        _model.ConstructionSiteId = null;
+        _model.CurrencyCode = order.CurrencyCode;
+        _model.ExchangeRate = order.ExchangeRate;
     }
 
     private void CalculateTotal()
@@ -219,8 +309,9 @@
     private async Task Save()
     {
         _errorMessage = null;
-        _model.CurrencyCode = "ETB";
-        _model.ExchangeRate = 1m;
+        _model.ConstructionSiteId = null;
+        _model.ProjectId = null;
+        _model.Type = 2;
 
         if (_isSuperAdmin &&
             (!_model.CompanyId.HasValue || _model.CompanyId.Value == Guid.Empty))
@@ -228,6 +319,38 @@
             _errorMessage = "Please select a company.";
             return;
         }
+
+        if (!_model.VendorId.HasValue ||
+            !_vendors.Any(v =>
+                v.Id == _model.VendorId.Value &&
+                (!_isSuperAdmin || v.CompanyId == _model.CompanyId)))
+        {
+            _errorMessage = "Please select a vendor for this company.";
+            return;
+        }
+
+        if (_model.PurchaseOrderId.HasValue)
+        {
+            var order = _purchaseOrders.FirstOrDefault(x =>
+                x.Id == _model.PurchaseOrderId.Value &&
+                IsEligiblePurchaseOrder(x));
+
+            if (order is null)
+            {
+                _errorMessage = "The selected purchase order is not eligible.";
+                return;
+            }
+
+            _model.CurrencyCode = order.CurrencyCode;
+            _model.ExchangeRate = order.ExchangeRate;
+        }
+        else
+        {
+            _model.CurrencyCode = "ETB";
+            _model.ExchangeRate = 1m;
+        }
+
+        CalculateTotal();
 
         try
         {

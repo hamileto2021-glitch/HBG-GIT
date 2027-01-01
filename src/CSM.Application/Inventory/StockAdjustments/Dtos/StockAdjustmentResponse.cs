@@ -14,7 +14,7 @@ public sealed class StockAdjustmentResponse
 
     public string UnitOfMeasure { get; set; } = string.Empty;
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string ConstructionSiteName { get; set; } = string.Empty;
 

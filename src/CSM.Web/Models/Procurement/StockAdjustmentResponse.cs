@@ -11,7 +11,7 @@ public class StockAdjustmentResponse
     public string MaterialName { get; set; } = "";
     public string UnitOfMeasure { get; set; } = "";
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
     public string ConstructionSiteName { get; set; } = "";
 
     public bool Increase { get; set; }

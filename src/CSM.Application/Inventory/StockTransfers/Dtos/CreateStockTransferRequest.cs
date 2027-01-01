@@ -2,9 +2,15 @@ namespace CSM.Application.Inventory.StockTransfers.Dtos;
 
 public sealed class CreateStockTransferRequest
 {
-    public Guid SourceConstructionSiteId { get; set; }
+    public Guid? CompanyId { get; set; }
 
-    public Guid DestinationConstructionSiteId { get; set; }
+    public bool SourceCompanyScope { get; set; }
+
+    public bool DestinationCompanyScope { get; set; }
+
+    public Guid? SourceConstructionSiteId { get; set; }
+
+    public Guid? DestinationConstructionSiteId { get; set; }
 
     public Guid MaterialId { get; set; }
 

@@ -1,5 +1,6 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/purchase-orders/create/{SiteId:guid}"
+@page "/purchase-orders/create/company"
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 @using CSM.Web.Models.Procurement
@@ -7,6 +8,9 @@
 @using Microsoft.AspNetCore.Components.Web
 
 @inject IProcurementService ProcurementService
+@inject IAuthService AuthService
+@inject IProjectService ProjectService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Purchase Order</PageTitle>
@@ -26,7 +30,13 @@ else
             <i class="bi bi-arrow-left"></i> Back
         </button>
 
-        <h2 class="mb-4">New Purchase Order</h2>
+        <h2 class="mb-2">New Purchase Order</h2>
+
+        <div class="text-muted mb-4">
+            @(SiteId.HasValue
+                ? "Construction site procurement"
+                : "Company procurement")
+        </div>
 
         @if (!string.IsNullOrWhiteSpace(errorMessage))
         {
@@ -58,6 +68,29 @@ else
                                        @bind-Value="request.OrderDate"/>
                         </div>
 
+                        @if (_isSuperAdmin && !SiteId.HasValue)
+                        {
+                            <div class="col-md-12">
+                                <label class="form-label">Company *</label>
+
+                                <InputSelect TValue="Guid?"
+                                             class="form-select"
+                                             @bind-Value="request.CompanyId"
+                                             @bind-Value:after="CompanyChanged">
+
+                                    <option value="">-- Select Company --</option>
+
+                                    @foreach (var company in _companies)
+                                    {
+                                        <option value="@company.Id">
+                                            @company.Name
+                                        </option>
+                                    }
+
+                                </InputSelect>
+                            </div>
+                        }
+
                         <div class="col-md-12">
                             <label class="form-label">Supplier</label>
 
@@ -65,7 +98,7 @@ else
                                          @bind-Value="request.VendorId">
                                 <option value="@Guid.Empty">-- Select Supplier --</option>
 
-                                @foreach (var s in suppliers)
+                                @foreach (var s in suppliers.Where(IsEligibleSupplier))
                                 {
                                     <option value="@s.Id">@s.Name</option>
                                 }
@@ -112,7 +145,7 @@ else
                                                  @bind-Value="line.MaterialId">
                                         <option value="">Select Material</option>
 
-                                        @foreach (var m in materials)
+                                        @foreach (var m in materials.Where(IsEligibleMaterial))
                                         {
                                             <option value="@m.Id">@m.Name</option>
                                         }
@@ -168,7 +201,7 @@ else
                     <PermissionView AnyOf="@PurchaseOrderManagePermission">
 <button type="submit"
                             class="btn btn-success"
-                            disabled="@saving">
+                            disabled="@(saving || !_scopeReady)">
                         @(saving ? "Saving..." : "Save Purchase Order")
                     </button>
 </PermissionView>
@@ -184,9 +217,26 @@ else
 
 @code {
     private static readonly string[] PurchaseOrderManagePermission = ["Procurement_PurchaseOrder_Manage"];
-    [Parameter] public Guid SiteId { get; set; }
+    [Parameter] public Guid? SiteId { get; set; }
 
     private bool _loaded;
+    private bool _scopeReady;
+    private bool _isSuperAdmin;
+    private bool _scopeInitialized;
+    private bool _scopeLoading;
+    private Guid? _loadedSiteId;
+
+    private List<CompanyLookupApiResponse> _companies = [];
+
+    private static readonly string[] CompanyWideRoles =
+    [
+        "CompanyAdmin",
+        "Administrator",
+        "SiteManager",
+        "Accountant",
+        "HrOfficer",
+        "HROfficer"
+    ];
     private bool saving;
     private string? errorMessage;
 
@@ -201,33 +251,129 @@ else
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || _loaded)
+        if (_scopeLoading ||
+            (_scopeInitialized && _loadedSiteId == SiteId))
             return;
 
-        _loaded = true;
+        _scopeLoading = true;
+        _scopeInitialized = true;
+        _loadedSiteId = SiteId;
+        _scopeReady = false;
+        _loaded = false;
+        errorMessage = null;
+
+        var targetSiteId = SiteId;
+
+        request = new CreatePurchaseOrderRequest
+        {
+            OrderDate = DateOnly.FromDateTime(DateTime.Today),
+            ConstructionSiteId = targetSiteId
+        };
+
+        materials.Clear();
+        suppliers.Clear();
+        _companies.Clear();
 
         try
         {
-            request.ConstructionSiteId = SiteId;
+            var scope = await AuthService.GetCurrentUserScopeAsync();
+
+            _isSuperAdmin = scope.Roles.Contains(
+                "SuperAdmin",
+                StringComparer.OrdinalIgnoreCase);
+
+            var permissions = await AuthService.GetPermissionsAsync();
+
+            if (!permissions.Contains("Procurement_PurchaseOrder_Manage"))
+                throw new InvalidOperationException(
+                    "You are not authorized to manage purchase orders.");
+
+            if (targetSiteId.HasValue)
+            {
+                var sites = await ProjectService.GetOperationalSitesAsync();
+
+                var site = sites.FirstOrDefault(x =>
+                    x.Id == targetSiteId.Value && x.IsActive);
+
+                if (site is null)
+                    throw new InvalidOperationException(
+                        "The selected site is unavailable or inaccessible.");
+
+                request.CompanyId = site.CompanyId;
+            }
+            else
+            {
+                var canAccessCompanyScope =
+                    _isSuperAdmin ||
+                    (!scope.HasActiveSiteAccess &&
+                     scope.Roles.Any(role =>
+                         CompanyWideRoles.Contains(
+                             role,
+                             StringComparer.OrdinalIgnoreCase)));
+
+                if (!canAccessCompanyScope)
+                    throw new InvalidOperationException(
+                        "Company procurement is outside your authorized scope.");
+
+                if (_isSuperAdmin)
+                {
+                    _companies = (await CompanyWebService
+                        .GetCompaniesAsync()).ToList();
+
+                    if (_companies.Count == 1)
+                        request.CompanyId = _companies[0].Id;
+                }
+            }
 
             materials = await ProcurementService.GetMaterialsAsync();
             suppliers = await ProcurementService.GetVendorsAsync();
 
-            if (request.Lines.Count == 0)
-                request.Lines.Add(new PurchaseOrderLineRequest());
+            request.Lines.Add(new PurchaseOrderLineRequest());
+
+            _scopeReady = SiteId == targetSiteId;
         }
         catch (Exception ex)
         {
             errorMessage = ex.Message;
             Console.WriteLine(ex);
         }
+        finally
+        {
+            _scopeLoading = false;
+            _loaded = true;
+        }
 
         await InvokeAsync(StateHasChanged);
     }
 
+    private bool IsEligibleSupplier(SupplierResponse supplier)
+    {
+        return supplier.IsActive &&
+               (request.CompanyId.HasValue
+                   ? supplier.CompanyId == request.CompanyId.Value
+                   : !_isSuperAdmin);
+    }
+
+    private bool IsEligibleMaterial(MaterialResponse material)
+    {
+        return material.IsActive &&
+               (request.CompanyId.HasValue
+                   ? material.CompanyId == request.CompanyId.Value
+                   : !_isSuperAdmin);
+    }
+
+    private void CompanyChanged()
+    {
+        request.VendorId = Guid.Empty;
+        request.Lines.Clear();
+        request.Lines.Add(new PurchaseOrderLineRequest());
+        errorMessage = null;
+    }
+
     private string GetMaterialUnit(Guid materialId)
     {
-        return materials.FirstOrDefault(x => x.Id == materialId)?.UnitOfMeasure ?? "";
+        return materials.FirstOrDefault(x =>
+            x.Id == materialId && IsEligibleMaterial(x))?.UnitOfMeasure ?? "";
     }
 
     void AddLine() => request.Lines.Add(new PurchaseOrderLineRequest());
@@ -236,14 +382,54 @@ else
 
     async Task Save()
     {
+        if (saving)
+            return;
+
+        errorMessage = null;
+
+        if (!_scopeReady || _loadedSiteId != SiteId)
+        {
+            errorMessage = "The procurement scope is not ready.";
+            return;
+        }
+
+        if (_isSuperAdmin &&
+            (!request.CompanyId.HasValue ||
+             request.CompanyId.Value == Guid.Empty))
+        {
+            errorMessage = "Please select a company.";
+            return;
+        }
+
+        if (!suppliers.Any(x =>
+                x.Id == request.VendorId && IsEligibleSupplier(x)))
+        {
+            errorMessage = "Select an eligible supplier.";
+            return;
+        }
+
+        if (request.Lines.Count == 0 ||
+            request.Lines.Any(line =>
+                !materials.Any(x =>
+                    x.Id == line.MaterialId &&
+                    IsEligibleMaterial(x)) ||
+                line.OrderedQuantity <= 0m ||
+                line.UnitPrice < 0m))
+        {
+            errorMessage =
+                "Provide valid materials, quantities and unit prices.";
+            return;
+        }
+
+        request.ConstructionSiteId = SiteId;
+
         saving = true;
 
         try
         {
             await ProcurementService.CreatePurchaseOrderAsync(request);
             UiNotifications.Show("Purchase order created successfully.", UiNotificationType.Success);
-            await Task.Delay(2500);
-            Navigation.NavigateTo($"/purchase-orders/site/{SiteId}", true);
+            Navigation.NavigateTo(ListRoute, true);
         }
         catch (Exception ex)
         {
@@ -255,5 +441,9 @@ else
         }
     }
 
-    void Cancel() => Navigation.NavigateTo($"/purchase-orders/site/{SiteId}");
+    private string ListRoute => SiteId.HasValue
+        ? $"/purchase-orders/site/{SiteId.Value}"
+        : "/purchase-orders/company";
+
+    void Cancel() => Navigation.NavigateTo(ListRoute);
 }

@@ -1,6 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-returns/create"
 @page "/stock-returns/create/{SiteId:guid}"
+@page "/stock-returns/create/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Sites
@@ -10,6 +11,8 @@
 @inject IProjectService ProjectService
 @inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
+@inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Stock Return</PageTitle>
@@ -33,9 +36,39 @@
 
         <div class="row g-3">
 
-            <div class="col-md-6">
+
+                @if (IsCompanyRoute)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label">Inventory Scope</label>
+                        <input class="form-control"
+                               value="Company Inventory" readonly />
+                    </div>
+
+                    @if (_isSuperAdmin)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Company</label>
+                            <select class="form-select"
+                                    value="@_companyId"
+                                    @onchange="CompanyChanged"
+                                    disabled="@(!CanSave)">
+                                <option value="">-- Select Company --</option>
+                                @foreach (var company in _companies)
+                                {
+                                    <option value="@company.Id">
+                                        @company.Name
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    }
+                }
+                else
+                {
+<div class="col-md-6">
                 <label class="form-label">Construction Site</label>
-                <select class="form-select" value="@SiteId" @onchange="SiteChanged">
+                <select class="form-select" value="@_returnSiteId" @onchange="SiteChanged" disabled="@(!CanSave)">
                     <option value="">-- Select Site --</option>
                     @foreach (var site in sites)
                     {
@@ -43,11 +76,13 @@
                     }
                 </select>
             </div>
+                }
+
 
             <div class="col-12">
                 <label class="form-label">Original Stock Issue</label>
 
-                <select class="form-select" @onchange="IssueChanged">
+                <select class="form-select" value="@model.OriginalIssueMovementId" @onchange="IssueChanged" disabled="@(!CanSave)">
                     <option value="">-- Select Issue --</option>
 
                     @foreach (var issue in issueMovements)
@@ -127,7 +162,7 @@
             <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveReturn"
-                            disabled="@saving">
+                            disabled="@(!CanSave)">
                         @(saving ? "Saving..." : "Save Return")
                     </button>
                 </PermissionView>
@@ -146,53 +181,197 @@
     private List<StockIssueResponse> issueMovements = [];
 
     private static readonly string[] InventoryAdjustPermission = ["Procurement_Inventory_Adjust"];
-    private bool loaded;
+
+    private bool _ready;
+    private bool _initializing;
+    private bool _isSuperAdmin;
+    private bool _canCompany;
+    private string? _loadedRoute;
+    private Guid? _companyId;
+
+    private List<CompanyLookupApiResponse> _companies = [];
+
+    private bool IsCompanyRoute =>
+        new Uri(Navigation.Uri).AbsolutePath
+            .TrimEnd('/')
+            .EndsWith("/company", StringComparison.OrdinalIgnoreCase);
+
+    private bool CanSave =>
+        _ready &&
+        !_initializing &&
+        !saving &&
+        _loadedRoute == Navigation.Uri;
+
+    private async Task ResolveScopeAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+
+        if (!permissions.Contains("Procurement_Inventory_Adjust"))
+            throw new InvalidOperationException(
+                "Inventory adjustment permission is required.");
+
+        _isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        string[] companyRoles =
+        [
+            "CompanyAdmin",
+            "Administrator",
+            "SiteManager",
+            "Accountant",
+            "HrOfficer",
+            "HROfficer"
+        ];
+
+        _canCompany =
+            _isSuperAdmin ||
+            (!scope.HasActiveSiteAccess &&
+             scope.Roles.Any(role =>
+                 companyRoles.Contains(
+                     role,
+                     StringComparer.OrdinalIgnoreCase)));
+
+        if (IsCompanyRoute && !_canCompany)
+            throw new InvalidOperationException(
+                "Company inventory is outside your authorized scope.");
+
+        _companies.Clear();
+        _companyId = null;
+
+        if (IsCompanyRoute && _isSuperAdmin)
+        {
+            _companies = (await CompanyWebService
+                .GetCompaniesAsync()).ToList();
+
+            if (_companies.Count == 1)
+                _companyId = _companies[0].Id;
+        }
+    }
+
     private bool saving;
     private string? errorMessage;
 
+
+    private Guid? _returnSiteId;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || loaded)
+        if (_initializing ||
+            saving ||
+            _loadedRoute == Navigation.Uri)
             return;
 
-        loaded = true;
+        _initializing = true;
+        _ready = false;
+        _loadedRoute = Navigation.Uri;
 
-        sites = await ProjectService.GetSitesAsync();
-        allIssueMovements = await InventoryService.GetStockIssuesAsync();
+        try
+        {
+            errorMessage = null;
+            model = new ReturnModel();
+            selectedIssue = null;
+            issueMovements.Clear();
 
-        SiteId ??= SiteContext.SelectedSiteId;
-        FilterIssuesBySite();
+            await ResolveScopeAsync();
 
-        StateHasChanged();
+            sites = IsCompanyRoute
+                ? []
+                : await ProjectService.GetOperationalSitesAsync();
+
+            _returnSiteId = IsCompanyRoute
+                ? null
+                : SiteId ?? SiteContext.SelectedSiteId;
+
+            allIssueMovements =
+                await InventoryService.GetStockIssuesAsync();
+
+            FilterIssuesBySite();
+
+            _ready = _loadedRoute == Navigation.Uri;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to initialize the stock return scope.";
+        }
+        finally
+        {
+            _initializing = false;
+        }
+
+        await InvokeAsync(StateHasChanged);
     }
+
+    private void CompanyChanged(ChangeEventArgs e)
+    {
+        if (!CanSave || !IsCompanyRoute || !_isSuperAdmin)
+            return;
+
+        _companyId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            _companies.Any(x => x.Id == id)
+                ? id
+                : null;
+
+        ResetIssue();
+        FilterIssuesBySite();
+    }
+
+    private void ResetIssue()
+    {
+        model.OriginalIssueMovementId = null;
+        selectedIssue = null;
+        model.Quantity = 0m;
+    }
+
+
+
 
     private void FilterIssuesBySite()
     {
         issueMovements = allIssueMovements
-            .Where(x => SiteId.HasValue &&
-                        x.ConstructionSiteId == SiteId.Value &&
-                        x.RemainingReturnableQuantity > 0m)
+            .Where(x =>
+                x.CompanyId != Guid.Empty &&
+                x.RemainingReturnableQuantity > 0m &&
+                (IsCompanyRoute
+                    ? _canCompany &&
+                      x.ConstructionSiteId == null &&
+                      (!_isSuperAdmin || _companyId.HasValue) &&
+                      (!_companyId.HasValue ||
+                       x.CompanyId == _companyId.Value)
+                    : _returnSiteId.HasValue &&
+                      x.ConstructionSiteId == _returnSiteId.Value))
             .OrderByDescending(x => x.IssueDateUtc)
             .ToList();
     }
 
     private void SiteChanged(ChangeEventArgs e)
     {
-        SiteId = Guid.TryParse(e.Value?.ToString(), out var siteId)
-            ? siteId
-            : null;
+        if (!CanSave || IsCompanyRoute)
+            return;
 
-        model.OriginalIssueMovementId = null;
-        selectedIssue = null;
+        _returnSiteId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            sites.Any(x => x.Id == id)
+                ? id
+                : null;
+
+        ResetIssue();
         FilterIssuesBySite();
     }
 
+    private string ListRoute =>
+        IsCompanyRoute
+            ? "/stock-returns/company"
+            : _returnSiteId.HasValue
+                ? $"/stock-returns/site/{_returnSiteId}"
+                : "/stock-returns";
+
     void GoBack()
     {
-        if (SiteId.HasValue)
-            Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
-        else
-            Navigation.NavigateTo("/stock-returns");
+        if (!saving)
+            Navigation.NavigateTo(ListRoute);
     }
 
     private StockIssueResponse? selectedIssue;
@@ -216,21 +395,33 @@
         public string Remarks { get; set; } = "";
     }
 
+
     private void IssueChanged(ChangeEventArgs e)
     {
+        if (!CanSave)
+            return;
+
+        ResetIssue();
+
         if (!Guid.TryParse(e.Value?.ToString(), out var id))
             return;
 
-        model.OriginalIssueMovementId = id;
-
         selectedIssue = issueMovements
             .FirstOrDefault(x => x.MovementId == id);
+
+        model.OriginalIssueMovementId = selectedIssue?.MovementId;
     }
+
 private async Task SaveReturn()
 {
     errorMessage = null;
 
-    if (model.OriginalIssueMovementId == null)
+    if (!CanSave ||
+        selectedIssue is null ||
+        !model.OriginalIssueMovementId.HasValue ||
+        selectedIssue.MovementId != model.OriginalIssueMovementId.Value ||
+        !issueMovements.Any(x =>
+            x.MovementId == selectedIssue.MovementId))
     {
         errorMessage = "Please select an original stock issue.";
         return;
@@ -242,30 +433,47 @@ private async Task SaveReturn()
         return;
     }
 
+    if (model.Quantity > selectedIssue.RemainingReturnableQuantity)
+    {
+        errorMessage = "Quantity exceeds the remaining returnable stock.";
+        return;
+    }
+
     saving = true;
 
-    var success = await InventoryService.CreateStockReturnAsync(
-        new CreateStockReturnRequest
-        {
-            OriginalIssueMovementId = model.OriginalIssueMovementId.Value,
-            Quantity = model.Quantity,
-            ReturnDateUtc = model.ReturnDate,
-            ReferenceNumber = model.ReferenceNumber,
-            ReturnedBy = model.ReturnedBy,
-            Reason = model.Reason,
-            Remarks = model.Remarks
-        });
+    bool success = false;
 
-    saving = false;
+    try
+    {
+        success = await InventoryService.CreateStockReturnAsync(
+            new CreateStockReturnRequest
+            {
+                OriginalIssueMovementId = model.OriginalIssueMovementId.Value,
+                Quantity = model.Quantity,
+                ReturnDateUtc = model.ReturnDate,
+                ReferenceNumber = model.ReferenceNumber,
+                ReturnedBy = model.ReturnedBy,
+                Reason = model.Reason,
+                Remarks = model.Remarks
+            });
+    }
+    catch (Exception)
+    {
+        errorMessage = "The inventory request could not be completed. Check transaction history before retrying.";
+        return;
+    }
+    finally
+    {
+        if (!success)
+            saving = false;
+    }
+
+
 
     if (success)
     {
         UiNotifications.Show("Stock return created successfully.", UiNotificationType.Success);
-        await Task.Delay(2500);
-        if (SiteId.HasValue)
-            Navigation.NavigateTo($"/stock-returns/site/{SiteId}");
-        else
-            Navigation.NavigateTo("/stock-returns");
+        Navigation.NavigateTo(ListRoute);
     }
     else
     {

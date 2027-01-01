@@ -24,7 +24,8 @@ public interface IStockMovementService
         DateTime? toUtc = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false);
 
     Task<StockMovementResponse> GetByIdAsync(
         Guid currentUserId,

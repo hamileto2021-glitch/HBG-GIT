@@ -8,7 +8,7 @@ public sealed class StockMovementResponse
 
     public Guid StockItemId { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string SiteName { get; set; } = string.Empty;
 

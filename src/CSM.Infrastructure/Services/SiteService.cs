@@ -65,6 +65,89 @@ public async Task<IReadOnlyCollection<BusinessUnitOptionResponse>> GetBusinessUn
         .ToArrayAsync(cancellationToken);
 }
 
+public async Task<IReadOnlyCollection<SiteResponse>>
+    GetOperationalSitesAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+{
+    var actor = await GetActorAsync(
+        currentUserId,
+        cancellationToken);
+
+    var query = _dbContext.ConstructionSites
+        .AsNoTracking()
+        .Where(site => !site.IsDeleted);
+
+    if (!IsSuperAdmin(actor))
+    {
+        var canViewProcurement =
+            await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission
+                    .Procurement_PurchaseOrder_View.ToString(),
+                cancellationToken);
+
+        var canViewInventory =
+            await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission
+                    .Procurement_Inventory_View.ToString(),
+                cancellationToken);
+
+        var canViewMaterialRequests =
+            await _permissionEvaluator.HasPermissionAsync(
+                currentUserId,
+                GranularPermission
+                    .Procurement_MaterialRequest_View.ToString(),
+                cancellationToken);
+
+        if (!canViewProcurement &&
+            !canViewInventory &&
+            !canViewMaterialRequests)
+        {
+            throw new SiteManagementException(
+                "You do not have permission to view operational sites.",
+                ManagementErrorType.Forbidden);
+        }
+
+        if (!actor.CompanyId.HasValue)
+        {
+            throw new SiteManagementException(
+                "Current user is not assigned to a company.",
+                ManagementErrorType.Forbidden);
+        }
+
+        var companyId = actor.CompanyId.Value;
+
+        query = query.Where(
+            site => site.CompanyId == companyId);
+
+        var assignedSiteIds =
+            await UserSiteScope.GetActiveSiteIdsAsync(
+                _dbContext,
+                actor,
+                companyId,
+                cancellationToken);
+
+        if (assignedSiteIds.Count > 0)
+        {
+            query = query.Where(
+                site => assignedSiteIds.Contains(site.Id));
+        }
+        else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
+        {
+            query = query.Where(site => false);
+        }
+    }
+
+    var sites = await query
+        .OrderBy(site => site.Name)
+        .ThenBy(site => site.Id)
+        .ToListAsync(cancellationToken);
+
+    return sites.Select(Map).ToArray();
+}
+
 public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
     Guid currentUserId,
     CancellationToken cancellationToken = default)
@@ -145,75 +228,32 @@ public async Task<IReadOnlyCollection<SiteResponse>> GetAllAsync(
         .ToArray();
 }
 
-public async Task<IReadOnlyCollection<SiteResponse>> GetStockTransferOptionsAsync(
-    Guid currentUserId,
-    CancellationToken cancellationToken = default)
+public async Task<IReadOnlyCollection<SiteResponse>>
+    GetStockTransferOptionsAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
 {
     var actor = await GetActorAsync(
         currentUserId,
         cancellationToken);
 
-    if (IsSuperAdmin(actor) ||
-        !HasRole(actor, AppRoles.SiteManager))
-    {
-        var allSites = await GetAllAsync(
-            currentUserId,
-            cancellationToken);
-
-        return allSites
-            .Where(site =>
-                site.IsActive &&
-                site.Status is not SiteStatus.Completed and not SiteStatus.Closed)
-            .ToArray();
-    }
-
     await EnsurePermissionAsync(
-                currentUserId,
-                actor,
-                GranularPermission.Sites_View,
-                "You do not have permission to view construction sites.",
-                cancellationToken);
+        currentUserId,
+        actor,
+        GranularPermission.Procurement_Inventory_Adjust,
+        "You do not have permission to transfer stock.",
+        cancellationToken);
 
-    if (!actor.CompanyId.HasValue)
-    {
-        throw new SiteManagementException(
-            "Current user is not assigned to a company.",
-            CSM.Application.Common.Exceptions.ManagementErrorType.Forbidden);
-    }
+    var sites = await GetOperationalSitesAsync(
+        currentUserId,
+        cancellationToken);
 
-    var companyId = actor.CompanyId.Value;
-
-    var assignedSiteIds = _dbContext.UserSiteAccesses
-        .AsNoTracking()
-        .Where(access =>
-            access.UserId == currentUserId &&
-            access.CompanyId == companyId &&
-            access.IsActive && !access.IsDeleted)
-        .Select(access => access.SiteId);
-
-    var hasSiteAssignments = await assignedSiteIds
-        .AnyAsync(cancellationToken);
-
-    var query = _dbContext.ConstructionSites
-        .AsNoTracking()
+    return sites
         .Where(site =>
-            site.CompanyId == companyId &&
             site.IsActive &&
-            !site.IsDeleted &&
-            site.Status != SiteStatus.Completed &&
-            site.Status != SiteStatus.Closed);
-
-    if (hasSiteAssignments)
-    {
-        query = query.Where(
-            site => assignedSiteIds.Contains(site.Id));
-    }
-
-    var sites = await query
-        .OrderBy(site => site.Name)
-        .ToListAsync(cancellationToken);
-
-    return sites.Select(Map).ToArray();
+            site.Status is not SiteStatus.Completed
+                and not SiteStatus.Closed)
+        .ToArray();
 }
 
 public async Task<IReadOnlyCollection<SiteResponse>> GetMyAssignedSitesAsync(

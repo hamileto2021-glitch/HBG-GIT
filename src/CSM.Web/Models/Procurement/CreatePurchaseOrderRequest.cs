@@ -2,7 +2,8 @@ namespace CSM.Web.Models.Procurement;
 
 public class CreatePurchaseOrderRequest
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? CompanyId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid VendorId { get; set; }
 

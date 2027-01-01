@@ -1,4 +1,5 @@
 @page "/goods-receipts/site/{SiteId:guid}"
+@page "/goods-receipts/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Procurement
@@ -6,11 +7,29 @@
 
 @inject IProcurementService ProcurementService
 @inject IAuthService AuthService
+@inject IProjectService ProjectService
 @inject NavigationManager Navigation
 
 <PageTitle>Goods Receipts</PageTitle>
 
-@if (loading)
+@if (_loadError is not null &&
+         _loadedSiteId == SiteId)
+    {
+        <div class="alert alert-warning" role="alert">
+            @_loadError
+            <div class="mt-2">
+                <button class="btn btn-outline-secondary"
+                        @onclick="RetryLoad">
+                    Retry
+                </button>
+                <button class="btn btn-outline-secondary"
+                        @onclick="Back">
+                    Back
+                </button>
+            </div>
+        </div>
+    }
+    else if (!CanDisplayScope)
 {
     <div class="container py-4">
         <h4>Loading goods receipts...</h4>
@@ -28,24 +47,31 @@ else
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h2>Goods Receipts</h2>
-                <div class="text-muted">Selected construction site</div>
+                <div class="text-muted">
+                    @(SiteId.HasValue
+                        ? "Selected construction site"
+                        : "Company procurement")
+                </div>
             </div>
 
             @if (canManageGoodsReceipts)
             {
-            <PermissionView AnyOf="@GoodsReceiptCreatePermission">
-                        <button class="btn btn-primary"
-                                @onclick="NewReceipt">
-                            + New Goods Receipt
-                        </button>
-                    </PermissionView>
+            @if (CanDisplayScope)
+            {
+                <PermissionView AnyOf="@GoodsReceiptCreatePermission">
+                            <button class="btn btn-primary"
+                                    @onclick="NewReceipt">
+                                + New Goods Receipt
+                            </button>
+                        </PermissionView>
+            }
             }
         </div>
 
         @if (receipts.Count == 0)
         {
             <div class="alert alert-info">
-                No goods receipts found for this site.
+                No goods receipts found for this scope.
             </div>
         }
         else
@@ -78,39 +104,101 @@ else
     private static readonly string[] GoodsReceiptCreatePermission = ["Procurement_PurchaseOrder_Manage"];
 
     [Parameter]
-    public Guid SiteId { get; set; }
+    public Guid? SiteId { get; set; }
 
     private bool loading = true;
+    private string? _loadError;
+    private bool _accessGranted;
+
+    private bool CanDisplayScope =>
+        _accessGranted &&
+        !loading &&
+        _loadedSiteId == SiteId &&
+        _loadError is null;
+
+    private bool _scopeLoaded;
+    private bool _scopeLoading;
+    private Guid? _loadedSiteId;
     private bool canManageGoodsReceipts;
 
     private List<GoodsReceiptResponse> receipts = [];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (_scopeLoading ||
+            (_scopeLoaded && _loadedSiteId == SiteId))
+            return;
 
-        var scope = await AuthService.GetCurrentUserScopeAsync();
-        var permissions = await AuthService.GetPermissionsAsync();
-        canManageGoodsReceipts =
-            permissions.Contains("Procurement_PurchaseOrder_Manage");
+        _scopeLoading = true;
+        _scopeLoaded = false;
+        loading = true;
+        _accessGranted = false;
+        _loadError = null;
+        receipts.Clear();
 
-        var all = await ProcurementService.GetGoodsReceiptsAsync();
+        var targetSiteId = SiteId;
 
-        receipts = all
-            .Where(x => x.ConstructionSiteId == SiteId)
-            .OrderByDescending(x => x.ReceivedAtUtc)
-            .ToList();
+        try
+        {
+            await ListingScopeGuard.EnsureAccessAsync(
+                AuthService, ProjectService, targetSiteId);
 
-        loading = false;
+            var permissions =
+                await AuthService.GetPermissionsAsync();
 
-        await InvokeAsync(StateHasChanged);
+            canManageGoodsReceipts =
+                permissions.Contains(
+                    "Procurement_PurchaseOrder_Manage");
+
+            var all = await ProcurementService.GetGoodsReceiptsAsync();
+
+            if (SiteId != targetSiteId)
+                return;
+
+            receipts = all
+                .Where(x => x.ConstructionSiteId == targetSiteId)
+                .OrderByDescending(x => x.ReceivedAtUtc)
+                .ToList();
+
+            _accessGranted = true;
+        }
+        catch (Exception ex)
+        {
+            if (SiteId == targetSiteId)
+            {
+                receipts.Clear();
+                _loadError = ListingScopeGuard.ErrorMessage(ex);
+            }
+        }
+        finally
+        {
+            _scopeLoading = false;
+
+            if (SiteId == targetSiteId)
+            {
+                _scopeLoaded = true;
+                _loadedSiteId = targetSiteId;
+                loading = false;
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void RetryLoad()
+    {
+        _scopeLoaded = false;
+        loading = true;
+        _loadError = null;
     }
 
     void Open(Guid id)
         => Navigation.NavigateTo($"/goods-receipts/{id}");
 
     void NewReceipt()
-        => Navigation.NavigateTo($"/goods-receipts/create/{SiteId}");
+        => Navigation.NavigateTo(SiteId.HasValue
+            ? $"/goods-receipts/create/{SiteId.Value}"
+            : "/goods-receipts/create/company");
 
     void Back()
         => Navigation.NavigateTo("/goods-receipts");

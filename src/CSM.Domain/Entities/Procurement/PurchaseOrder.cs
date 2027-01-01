@@ -8,7 +8,7 @@ namespace CSM.Domain.Entities.Procurement;
 
 public class PurchaseOrder : TenantEntity
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid? ProjectId { get; set; }
 
@@ -47,7 +47,7 @@ public class PurchaseOrder : TenantEntity
 
     public DateTime? ApprovedAtUtc { get; set; }
 
-    public ConstructionSite ConstructionSite { get; set; } = null!;
+    public ConstructionSite? ConstructionSite { get; set; }
 
     public Project? Project { get; set; }
 

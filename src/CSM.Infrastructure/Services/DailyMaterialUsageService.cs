@@ -237,6 +237,7 @@ public sealed class DailyMaterialUsageService :
                         x => x.Id == request.StockIssueMovementId.Value &&
                              x.CompanyId == site.CompanyId &&
                              x.StockItemId == stockItem.Id &&
+                             !x.IsDeleted &&
                              x.MovementType == Domain.Enums.StockMovementType.Issue &&
                              x.ReferenceType == "StockIssue",
                         cancellationToken)
@@ -282,8 +283,33 @@ public sealed class DailyMaterialUsageService :
                             $"Issued quantity exceeds the remaining allocation of {Math.Max(0m, availableAllocation)}.", ManagementErrorType.Conflict);
                     }
 
-                    stockItem.QuantityOnHand +=
-                        request.QuantityReturned;
+                    var returnQuantityBefore =
+                        stockItem.QuantityOnHand;
+
+                    var returnUnitCost =
+                        originalIssue.UnitCost ??
+                        stockItem.AverageUnitCost;
+
+                    if (request.QuantityReturned > 0m)
+                    {
+                        var existingInventoryValue =
+                            returnQuantityBefore *
+                            stockItem.AverageUnitCost;
+
+                        var returnedInventoryValue =
+                            request.QuantityReturned *
+                            returnUnitCost;
+
+                        stockItem.QuantityOnHand +=
+                            request.QuantityReturned;
+
+                        stockItem.AverageUnitCost =
+                            (existingInventoryValue + returnedInventoryValue) /
+                            stockItem.QuantityOnHand;
+                    }
+
+                    var returnQuantityAfter =
+                        stockItem.QuantityOnHand;
 
                     if (stockItem.QuantityOnHand < 0m)
                     {
@@ -376,8 +402,14 @@ public sealed class DailyMaterialUsageService :
                                 Quantity =
                                     request.QuantityReturned,
 
+                                StockBalanceBefore =
+                                    returnQuantityBefore,
+
+                                StockBalanceAfter =
+                                    returnQuantityAfter,
+
                                 UnitCost =
-                                    stockItem.AverageUnitCost,
+                                    returnUnitCost,
 
                                 ReferenceType =
                                     "DailyMaterialUsage",

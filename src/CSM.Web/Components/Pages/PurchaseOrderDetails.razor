@@ -83,6 +83,15 @@ else
             <div class="card-body">
                 <div class="row">
 
+                    <div class="col-md-6 mb-3">
+                        <div class="text-muted small">Procurement Scope</div>
+                        <div class="fw-semibold">
+                            @(order.ConstructionSiteId.HasValue
+                                ? order.SiteName
+                                : "Company")
+                        </div>
+                    </div>
+
                   <div class="col-md-6 mb-3">
                       <div class="text-muted small">Supplier</div>
                       <div class="fw-semibold">@order.VendorName</div>
@@ -98,7 +107,7 @@ else
                     <div class="col-md-6 mb-3">
                         <div class="text-muted small">Total Amount</div>
                         <div class="fw-semibold">
-                            ETB @order.TotalAmount.ToString("N2")
+                            @order.CurrencyCode @order.TotalAmount.ToString("N2")
                         </div>
 
                                 </div>
@@ -234,16 +243,16 @@ private async Task ApprovePurchaseOrder()
 
     private void GoBackToPurchaseOrders()
     {
-        if (order == null || order.ConstructionSiteId == Guid.Empty)
+        if (order is null)
         {
-            Console.WriteLine("SiteId is missing.");
+            Navigation.NavigateTo("/purchase-orders");
             return;
         }
 
-        var url = $"/purchase-orders/site/{order.ConstructionSiteId}";
-        Console.WriteLine($"Back URL: {url}");
-
-        Navigation.NavigateTo(url);
+        Navigation.NavigateTo(
+            order.ConstructionSiteId.HasValue
+                ? $"/purchase-orders/site/{order.ConstructionSiteId.Value}"
+                : "/purchase-orders/company");
     }
 
 

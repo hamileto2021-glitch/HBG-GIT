@@ -2,7 +2,7 @@ namespace CSM.Web.Models.Procurement;
 
 public class CreateGoodsReceiptRequest
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid ClientRequestId { get; set; } = Guid.NewGuid();
 

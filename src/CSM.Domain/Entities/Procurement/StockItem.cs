@@ -5,7 +5,7 @@ namespace CSM.Domain.Entities.Procurement;
 
 public class StockItem : TenantEntity
 {
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public Guid MaterialId { get; set; }
 
@@ -21,7 +21,7 @@ public class StockItem : TenantEntity
 
     public string? StorageLocation { get; set; }
 
-    public ConstructionSite ConstructionSite { get; set; } = null!;
+    public ConstructionSite? ConstructionSite { get; set; }
 
     public Material Material { get; set; } = null!;
 

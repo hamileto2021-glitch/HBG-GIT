@@ -124,8 +124,7 @@ else
                                          x.Status == "Delivered") &&
                                         (x.OutstandingAmount > 0 ||
                                          x.Id == _invoice.PurchaseOrderId) &&
-                                        (!SiteId.HasValue ||
-                                         x.ConstructionSiteId == SiteId.Value)))
+                                        (x.ConstructionSiteId == SiteId)))
                                     {
                                         <option value="@order.Id">
                                             @($"{order.PurchaseOrderNumber} - {order.OutstandingAmount:N2} {order.CurrencyCode}")
@@ -207,8 +206,8 @@ else
 
             <div class="mt-4 d-flex gap-2">
 
-                <button class="btn btn-primary" type="submit">
-                    Save Changes
+                <button class="btn btn-primary" type="submit" disabled="@(!_scopeValidated || _saving)">
+                    @(_saving ? "Saving..." : "Save Changes")
                 </button>
 
                 <button class="btn btn-outline-secondary"
@@ -233,12 +232,24 @@ else
     private List<VendorResponse> _vendors = new();
     private List<PurchaseOrderResponse> _purchaseOrders = new();
     private bool _loading = true;
+    private bool _scopeValidated;
+    private bool _saving;
+    private Guid? _originalDirectSiteId;
+    private Guid? _originalProjectId;
     private string? _error;
 
     protected override async Task OnParametersSetAsync()
     {
         _loading = true;
+        _scopeValidated = false;
         _error = null;
+
+        _invoice = new();
+        _projects = new();
+        _vendors = new();
+        _purchaseOrders = new();
+        _originalDirectSiteId = null;
+        _originalProjectId = null;
 
         try
         {
@@ -250,8 +261,41 @@ else
                 return;
             }
 
+            if (SiteId.HasValue)
+            {
+                _projects = await ProjectService
+                    .GetProjectsBySiteAsync(SiteId.Value);
+            }
+
+            var effectiveSiteId = data.ConstructionSiteId;
+
+            if (!effectiveSiteId.HasValue &&
+                data.ProjectId.HasValue)
+            {
+                var project = _projects.FirstOrDefault(
+                    x => x.Id == data.ProjectId.Value &&
+                         x.ConstructionSiteId == SiteId);
+
+                if (project is null)
+                {
+                    _error = "This project-linked invoice must be edited from its authorized site.";
+                    return;
+                }
+
+                effectiveSiteId = project.ConstructionSiteId;
+            }
+
+            if (effectiveSiteId != SiteId)
+            {
+                _error = "This invoice belongs to a different company or site scope.";
+                return;
+            }
+
+            _originalDirectSiteId = data.ConstructionSiteId;
+            _originalProjectId = data.ProjectId;
+
             _invoice.InvoiceNumber = data.InvoiceNumber;
-            _invoice.ConstructionSiteId = SiteId ?? data.ConstructionSiteId;
+            _invoice.ConstructionSiteId = data.ConstructionSiteId;
             _invoice.ProjectId = data.ProjectId;
             _invoice.VendorId = data.VendorId;
             _invoice.PurchaseOrderId = data.PurchaseOrderId;
@@ -269,11 +313,9 @@ else
             _invoice.TaxAmount = data.TaxAmount;
             _invoice.TotalAmount = data.TotalAmount;
 
-            if (SiteId.HasValue)
-                _projects = await ProjectService.GetProjectsBySiteAsync(SiteId.Value);
-
             _vendors = await VendorService.GetVendorsAsync();
             _purchaseOrders = await ProcurementService.GetPurchaseOrdersAsync();
+            _scopeValidated = true;
         }
         catch (Exception ex)
         {
@@ -301,9 +343,15 @@ else
         var order = _purchaseOrders.FirstOrDefault(
             x => x.Id == _invoice.PurchaseOrderId.Value);
 
-        if (order is null)
+        if (order is null || order.ConstructionSiteId != SiteId)
+        {
+            _invoice.PurchaseOrderId = null;
+            _invoice.ConstructionSiteId = SiteId;
+            _error = "Select a purchase order matching the invoice scope.";
             return;
+        }
 
+        _error = null;
         _invoice.VendorId = order.VendorId;
         _invoice.ConstructionSiteId = order.ConstructionSiteId;
         _invoice.ProjectId = order.ProjectId;
@@ -312,8 +360,20 @@ else
 
     private async Task Save()
     {
+        if (_saving || !_scopeValidated)
+            return;
+
+        _saving = true;
+        _error = null;
+
         try
         {
+            if (!_scopeValidated)
+            {
+                _error = "The invoice scope could not be validated.";
+                return;
+            }
+
             Recalculate();
 
             if (_invoice.PurchaseOrderId.HasValue)
@@ -327,10 +387,9 @@ else
                     return;
                 }
 
-                if (SiteId.HasValue &&
-                    order.ConstructionSiteId != SiteId.Value)
+                if (order.ConstructionSiteId != SiteId)
                 {
-                    _error = "Selected purchase order belongs to another site.";
+                    _error = "Selected purchase order belongs to a different company or site scope.";
                     return;
                 }
 
@@ -339,19 +398,41 @@ else
             }
             else
             {
-                _invoice.ConstructionSiteId = SiteId ?? _invoice.ConstructionSiteId;
-
                 if (_invoice.ProjectId == Guid.Empty)
                     _invoice.ProjectId = null;
 
                 if (!SiteId.HasValue)
                     _invoice.ProjectId = null;
+
+                if (_invoice.ProjectId.HasValue &&
+                    !_projects.Any(x =>
+                        x.Id == _invoice.ProjectId.Value &&
+                        x.ConstructionSiteId == SiteId))
+                {
+                    _error = "Select a project belonging to the invoice site.";
+                    return;
+                }
+
+                _invoice.ConstructionSiteId =
+                    _invoice.ProjectId == _originalProjectId
+                        ? _originalDirectSiteId
+                        : SiteId;
             }
 
 
             if (_invoice.Type == 2 && _invoice.VendorId == null)
             {
                 _error = "Please select a vendor.";
+                return;
+            }
+
+            if (!string.Equals(
+                    _invoice.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                _invoice.ExchangeRate != 1m)
+            {
+                _error = "Only ETB invoices with exchange rate 1 are supported.";
                 return;
             }
 
@@ -366,6 +447,10 @@ else
         catch (Exception ex)
         {
             _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
         }
     }
 

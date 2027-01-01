@@ -6,6 +6,7 @@
 @using CSM.Web.Services
 
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject CurrentSiteContext SiteContext
 @inject NavigationManager Navigation
 
@@ -28,8 +29,33 @@ else
 
         <h2>Stock Movements</h2>
         <div class="text-muted mb-4">
-            Select a construction site.
+            Select company inventory or a construction site.
         </div>
+
+        @if (_canAccessCompanyScope &&
+             !SiteContext.SelectedSiteId.HasValue)
+        {
+            <a class="card shadow-sm mb-3 text-decoration-none text-reset"
+               href="/stock-movements/company">
+
+                <div class="card-body d-flex justify-content-between align-items-center">
+
+                    <div>
+                        <div class="fw-bold fs-5">
+                            <i class="bi bi-building me-2"></i>
+                            Company Stock Movements
+                        </div>
+
+                        <div class="text-muted">
+                            View company inventory movement history.
+                        </div>
+                    </div>
+
+                    <i class="bi bi-chevron-right fs-4"></i>
+
+                </div>
+            </a>
+        }
 
         @foreach (var site in FilteredSites)
         {
@@ -55,6 +81,17 @@ else
 @code {
     private List<SiteResponse> sites = [];
     private bool loading = true;
+    private bool _canAccessCompanyScope;
+
+    private static readonly string[] CompanyWideRoles =
+    [
+        "CompanyAdmin",
+        "Administrator",
+        "SiteManager",
+        "Accountant",
+        "HrOfficer",
+        "HROfficer"
+    ];
 
     private IEnumerable<SiteResponse> FilteredSites =>
         sites.Where(site =>
@@ -66,7 +103,8 @@ else
         SiteContext.Changed += HandleSiteChanged;
         try
         {
-            sites = await ProjectService.GetSitesAsync();
+            await ResolveCompanyScopeAsync();
+            sites = await ProjectService.GetOperationalSitesAsync();
         }
         finally
         {
@@ -84,6 +122,29 @@ else
         SiteContext.Changed -= HandleSiteChanged;
     }
 
+
+    private async Task ResolveCompanyScopeAsync()
+    {
+        _canAccessCompanyScope = false;
+
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+
+        if (!permissions.Contains("Procurement_Inventory_View"))
+            return;
+
+        var isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        _canAccessCompanyScope =
+            isSuperAdmin ||
+            (!scope.HasActiveSiteAccess &&
+             scope.Roles.Any(role =>
+                 CompanyWideRoles.Contains(
+                     role,
+                     StringComparer.OrdinalIgnoreCase)));
+    }
 
     void OpenSite(Guid siteId)
         => Navigation.NavigateTo($"/stock-movements/site/{siteId}");

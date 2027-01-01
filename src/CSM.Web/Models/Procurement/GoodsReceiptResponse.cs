@@ -4,7 +4,7 @@ public class GoodsReceiptResponse
 {
     public Guid Id { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string SiteName { get; set; } = string.Empty;
 

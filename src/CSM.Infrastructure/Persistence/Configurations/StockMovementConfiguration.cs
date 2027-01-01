@@ -50,6 +50,16 @@ public class StockMovementConfiguration :
             .HasFilter(
                 "\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" = 'StockTransfer'");
 
+        // Supports transfer counterpart lookups by tenant
+        // and the original TransferOut movement identity.
+        builder.HasIndex(x => new
+        {
+            x.CompanyId,
+            x.ReferenceType,
+            x.MovementType,
+            x.ReferenceId
+        });
+
         builder.HasOne(x => x.StockItem)
             .WithMany(x => x.Movements)
             .HasForeignKey(x => x.StockItemId)

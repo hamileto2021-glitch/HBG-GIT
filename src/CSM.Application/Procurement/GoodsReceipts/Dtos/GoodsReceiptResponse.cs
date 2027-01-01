@@ -8,7 +8,7 @@ public sealed class GoodsReceiptResponse
 
     public string PurchaseOrderNumber { get; set; } = string.Empty;
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string SiteName { get; set; } = string.Empty;
 

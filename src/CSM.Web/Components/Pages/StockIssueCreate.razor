@@ -1,6 +1,7 @@
 @inject CSM.Web.Services.UiNotificationService UiNotifications
 @page "/stock-issues/create"
 @page "/stock-issues/create/{SiteId:guid}"
+@page "/stock-issues/create/company"
 
 @rendermode InteractiveServer
 
@@ -11,6 +12,8 @@
 @inject IProjectService ProjectService
 @inject CurrentSiteContext SiteContext
 @inject IInventoryService InventoryService
+@inject IAuthService AuthService
+@inject CompanyWebService CompanyWebService
 @inject NavigationManager Navigation
 
 <PageTitle>New Stock Issue</PageTitle>
@@ -29,10 +32,40 @@
 
             <div class="row g-3">
 
-                <div class="col-md-6">
+
+                @if (IsCompanyRoute)
+                {
+                    <div class="col-md-6">
+                        <label class="form-label">Inventory Scope</label>
+                        <input class="form-control"
+                               value="Company Inventory" readonly />
+                    </div>
+
+                    @if (_isSuperAdmin)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Company</label>
+                            <select class="form-select"
+                                    value="@_companyId"
+                                    @onchange="CompanyChanged"
+                                    disabled="@(!CanSave)">
+                                <option value="">-- Select Company --</option>
+                                @foreach (var company in _companies)
+                                {
+                                    <option value="@company.Id">
+                                        @company.Name
+                                    </option>
+                                }
+                            </select>
+                        </div>
+                    }
+                }
+                else
+                {
+<div class="col-md-6">
                     <label class="form-label">Construction Site</label>
 
-                    <select class="form-select" value="@model.SiteId" @onchange="SiteChanged">
+                    <select class="form-select" value="@model.SiteId" @onchange="SiteChanged" disabled="@(!CanSave)">
                         <option value="">-- Select Site --</option>
 
                         @foreach (var site in sites)
@@ -43,6 +76,8 @@
                         }
                     </select>
                 </div>
+                }
+
 
                 <div class="col-md-6">
                     <label class="form-label">Issue Date</label>
@@ -55,7 +90,7 @@
                 <div class="col-md-6">
                     <label class="form-label">Material</label>
 
-                    <select class="form-select" @bind="model.MaterialId">
+                    <select class="form-select" @bind="model.MaterialId" disabled="@(!CanSave)">
                         <option value="">-- Select Material --</option>
 
                         @foreach (var item in materials)
@@ -109,12 +144,7 @@
 
             <hr />
 
-            @if (!string.IsNullOrWhiteSpace(errorMessage))
-            {
-                <div class="alert alert-danger">
-                    @errorMessage
-                </div>
-            }
+
 
             @if (!string.IsNullOrWhiteSpace(errorMessage))
             {
@@ -133,7 +163,7 @@
                 <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveIssue"
-                            disabled="@saving">
+                            disabled="@(!CanSave)">
                         @(saving ? "Saving..." : "Save Issue")
                     </button>
                 </PermissionView>
@@ -156,56 +186,214 @@
     private List<SiteResponse> sites = [];
     private List<StockBalanceResponse> materials = [];
 
-    private bool loaded;
+
+    private bool _ready;
+    private bool _initializing;
+    private bool _selectionLoading;
+    private bool _isSuperAdmin;
+    private bool _canCompany;
+    private string? _loadedRoute;
+    private Guid? _companyId;
+
+    private List<CompanyLookupApiResponse> _companies = [];
+
+    private bool IsCompanyRoute =>
+        new Uri(Navigation.Uri).AbsolutePath
+            .TrimEnd('/')
+            .EndsWith("/company", StringComparison.OrdinalIgnoreCase);
+
+    private bool CanSave =>
+        _ready &&
+        !_initializing &&
+        !_selectionLoading &&
+        !saving &&
+        _loadedRoute == Navigation.Uri;
+
+    private async Task ResolveScopeAsync()
+    {
+        var scope = await AuthService.GetCurrentUserScopeAsync();
+        var permissions = await AuthService.GetPermissionsAsync();
+
+        if (!permissions.Contains("Procurement_Inventory_Adjust"))
+            throw new InvalidOperationException(
+                "Inventory adjustment permission is required.");
+
+        _isSuperAdmin = scope.Roles.Contains(
+            "SuperAdmin",
+            StringComparer.OrdinalIgnoreCase);
+
+        string[] companyRoles =
+        [
+            "CompanyAdmin",
+            "Administrator",
+            "SiteManager",
+            "Accountant",
+            "HrOfficer",
+            "HROfficer"
+        ];
+
+        _canCompany =
+            _isSuperAdmin ||
+            (!scope.HasActiveSiteAccess &&
+             scope.Roles.Any(role =>
+                 companyRoles.Contains(
+                     role,
+                     StringComparer.OrdinalIgnoreCase)));
+
+        if (IsCompanyRoute && !_canCompany)
+            throw new InvalidOperationException(
+                "Company inventory is outside your authorized scope.");
+
+        _companies.Clear();
+        _companyId = null;
+
+        if (IsCompanyRoute && _isSuperAdmin)
+        {
+            _companies = (await CompanyWebService
+                .GetCompaniesAsync()).ToList();
+
+            if (_companies.Count == 1)
+                _companyId = _companies[0].Id;
+        }
+    }
+
     private string? errorMessage = null;
 
     private bool saving;
 
 
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || loaded)
+        if (_initializing ||
+            _selectionLoading ||
+            saving ||
+            _loadedRoute == Navigation.Uri)
             return;
 
-        loaded = true;
+        _initializing = true;
+        _ready = false;
+        _loadedRoute = Navigation.Uri;
 
-        sites = await ProjectService.GetSitesAsync();
-
-        var selectedSiteId = SiteId ?? SiteContext.SelectedSiteId;
-
-        if (selectedSiteId.HasValue)
+        try
         {
-            model.SiteId = selectedSiteId.Value;
+            errorMessage = null;
+            model = new IssueModel();
+            materials.Clear();
 
-            materials = await InventoryService.GetStockBySiteAsync(
-                selectedSiteId.Value);
+            await ResolveScopeAsync();
+
+            sites = IsCompanyRoute
+                ? []
+                : await ProjectService.GetOperationalSitesAsync();
+
+            if (!IsCompanyRoute)
+                model.SiteId = SiteId ?? SiteContext.SelectedSiteId;
+
+            materials = await LoadBalancesAsync(model.SiteId);
+            _ready = _loadedRoute == Navigation.Uri;
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to initialize the inventory scope.";
+        }
+        finally
+        {
+            _initializing = false;
         }
 
-        StateHasChanged();
+        await InvokeAsync(StateHasChanged);
     }
+
+    private async Task CompanyChanged(ChangeEventArgs e)
+    {
+        if (!CanSave || !IsCompanyRoute || !_isSuperAdmin)
+            return;
+
+        _companyId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            _companies.Any(x => x.Id == id)
+                ? id
+                : null;
+
+        await ReloadMaterialsAsync();
+    }
+
+    private async Task ReloadMaterialsAsync()
+    {
+        _selectionLoading = true;
+        model.MaterialId = null;
+        materials.Clear();
+        errorMessage = null;
+
+        try
+        {
+            materials = await LoadBalancesAsync(model.SiteId);
+        }
+        catch (Exception)
+        {
+            errorMessage = "Unable to load inventory materials.";
+        }
+        finally
+        {
+            _selectionLoading = false;
+        }
+    }
+
+    private async Task<List<StockBalanceResponse>> LoadBalancesAsync(
+        Guid? siteId)
+    {
+        if (IsCompanyRoute)
+        {
+            if (!_canCompany ||
+                (_isSuperAdmin && !_companyId.HasValue))
+                return [];
+
+            var records = await InventoryService.GetStockBalancesAsync();
+
+            return records.Where(x =>
+                    x.ConstructionSiteId == null &&
+                    x.CompanyId != Guid.Empty &&
+                    (!_companyId.HasValue ||
+                     x.CompanyId == _companyId.Value))
+                .ToList();
+        }
+
+        if (!siteId.HasValue ||
+            !sites.Any(x => x.Id == siteId.Value))
+            return [];
+
+        return await InventoryService.GetStockBySiteAsync(siteId.Value);
+    }
+
+
 
     private async Task SiteChanged(ChangeEventArgs e)
     {
-        if (!Guid.TryParse(e.Value?.ToString(), out var siteId))
-        {
-            materials.Clear();
-            model.SiteId = null;
+        if (!CanSave || IsCompanyRoute)
             return;
-        }
 
-        model.SiteId = siteId;
+        model.SiteId = Guid.TryParse(
+            e.Value?.ToString(), out var id) &&
+            sites.Any(x => x.Id == id)
+                ? id
+                : null;
 
-        materials = await InventoryService.GetStockBySiteAsync(siteId);
-
-        StateHasChanged();
+        await ReloadMaterialsAsync();
     }
+
+
+    private string ListRoute =>
+        IsCompanyRoute
+            ? "/stock-issues/company"
+            : model.SiteId.HasValue
+                ? $"/stock-issues/site/{model.SiteId}"
+                : "/stock-issues";
 
     void GoBack()
     {
-        if (SiteId.HasValue)
-            Navigation.NavigateTo($"/stock-issues/site/{SiteId}");
-        else
-            Navigation.NavigateTo("/stock-issues");
+        if (!saving)
+            Navigation.NavigateTo(ListRoute);
     }
 
     public class IssueModel
@@ -227,9 +415,18 @@ private async Task SaveIssue()
 {
     errorMessage = null;
 
-    if (model.SiteId == null || model.MaterialId == null)
+    if (!CanSave ||
+        (!IsCompanyRoute && !model.SiteId.HasValue) ||
+        (IsCompanyRoute && !_canCompany) ||
+        (IsCompanyRoute && _isSuperAdmin && !_companyId.HasValue) ||
+        !model.MaterialId.HasValue ||
+        !materials.Any(x =>
+            x.MaterialId == model.MaterialId.Value &&
+            x.ConstructionSiteId == model.SiteId &&
+            (!_companyId.HasValue ||
+             x.CompanyId == _companyId.Value)))
     {
-        errorMessage = "Please select a site and material.";
+        errorMessage = "Please select an authorized inventory scope and material.";
         return;
     }
 
@@ -241,26 +438,42 @@ private async Task SaveIssue()
 
     saving = true;
 
-    var success = await InventoryService.CreateStockIssueAsync(
-        new CreateStockIssueRequest
-        {
-            ConstructionSiteId = model.SiteId.Value,
-            MaterialId = model.MaterialId.Value,
-            Quantity = model.Quantity,
-            IssueDateUtc = model.IssueDate.ToUniversalTime(),
-            ReferenceNumber = model.ReferenceNumber,
-            IssuedTo = string.IsNullOrWhiteSpace(model.IssuedTo) ? null : model.IssuedTo,
-            Purpose = string.IsNullOrWhiteSpace(model.Purpose) ? null : model.Purpose,
-            Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
-        });
+    bool success = false;
 
-    saving = false;
+    try
+    {
+        success = await InventoryService.CreateStockIssueAsync(
+            new CreateStockIssueRequest
+            {
+                ConstructionSiteId = model.SiteId,
+                CompanyScope = IsCompanyRoute,
+                CompanyId = IsCompanyRoute ? _companyId : null,
+                MaterialId = model.MaterialId.Value,
+                Quantity = model.Quantity,
+                IssueDateUtc = model.IssueDate.ToUniversalTime(),
+                ReferenceNumber = model.ReferenceNumber,
+                IssuedTo = string.IsNullOrWhiteSpace(model.IssuedTo) ? null : model.IssuedTo,
+                Purpose = string.IsNullOrWhiteSpace(model.Purpose) ? null : model.Purpose,
+                Remarks = string.IsNullOrWhiteSpace(model.Remarks) ? null : model.Remarks
+            });
+    }
+    catch (Exception)
+    {
+        errorMessage = "The inventory request could not be completed. Check transaction history before retrying.";
+        return;
+    }
+    finally
+    {
+        if (!success)
+            saving = false;
+    }
+
+
 
     if (success)
     {
         UiNotifications.Show("Stock issue created successfully.", UiNotificationType.Success);
-        await Task.Delay(2500);
-        Navigation.NavigateTo($"/stock-issues/site/{model.SiteId}");
+        Navigation.NavigateTo(ListRoute);
     }
     else
         errorMessage = "Unable to create stock issue.";

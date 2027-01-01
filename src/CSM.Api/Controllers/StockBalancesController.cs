@@ -54,13 +54,14 @@ public sealed class StockBalancesController : ControllerBase
         [FromQuery] Guid? materialId,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] bool companyOnly = false)
     {
         try
         {
             var result = await _stockBalanceService.GetPagedAsync(
                 GetCurrentUserId(), constructionSiteId, materialId,
-                pageNumber, pageSize, cancellationToken);
+                pageNumber, pageSize, cancellationToken, companyOnly);
             return Ok(result);
         }
         catch (ManagementException ex)

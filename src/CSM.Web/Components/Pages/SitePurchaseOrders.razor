@@ -1,15 +1,35 @@
 @page "/purchase-orders/site/{SiteId:guid}"
+@page "/purchase-orders/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Procurement
 @using CSM.Web.Services
 
 @inject IProcurementService ProcurementService
+@inject IAuthService AuthService
+@inject IProjectService ProjectService
 @inject NavigationManager Navigation
 
 <PageTitle>Purchase Orders</PageTitle>
 
-@if (loading)
+@if (_loadError is not null &&
+         _loadedSiteId == SiteId)
+    {
+        <div class="alert alert-warning" role="alert">
+            @_loadError
+            <div class="mt-2">
+                <button class="btn btn-outline-secondary"
+                        @onclick="RetryLoad">
+                    Retry
+                </button>
+                <button class="btn btn-outline-secondary"
+                        @onclick="Back">
+                    Back
+                </button>
+            </div>
+        </div>
+    }
+    else if (!CanDisplayScope)
 {
     <div class="container py-4">
         <h4>Loading purchase orders...</h4>
@@ -27,14 +47,21 @@ else
         <div class="d-flex justify-content-between align-items-center mb-4">
             <div>
                 <h2>Purchase Orders</h2>
-                <div class="text-muted">Selected construction site</div>
+                <div class="text-muted">
+                    @(SiteId.HasValue
+                        ? "Selected construction site"
+                        : "Company procurement")
+                </div>
             </div>
 
-            <PermissionView AnyOf="@PurchaseOrderCreatePermission">
-                <button class="btn btn-primary" @onclick="NewPurchaseOrder">
-                    + New Purchase Order
-                </button>
-            </PermissionView>
+            @if (CanDisplayScope)
+            {
+                <PermissionView AnyOf="@PurchaseOrderCreatePermission">
+                    <button class="btn btn-primary" @onclick="NewPurchaseOrder">
+                        + New Purchase Order
+                    </button>
+                </PermissionView>
+            }
         </div>
 
         @if (orders.Count == 0)
@@ -76,33 +103,93 @@ else
     private static readonly string[] PurchaseOrderCreatePermission = ["Procurement_PurchaseOrder_Manage"];
 
     [Parameter]
-    public Guid SiteId { get; set; }
+    public Guid? SiteId { get; set; }
 
     private bool loading = true;
+    private string? _loadError;
+    private bool _accessGranted;
+
+    private bool CanDisplayScope =>
+        _accessGranted &&
+        !loading &&
+        _loadedSiteId == SiteId &&
+        _loadError is null;
+
+    private bool _scopeLoaded;
+    private bool _scopeLoading;
+    private Guid? _loadedSiteId;
 
     private List<PurchaseOrderResponse> orders = [];
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender) return;
+        if (_scopeLoading ||
+            (_scopeLoaded && _loadedSiteId == SiteId))
+            return;
 
-        var all = await ProcurementService.GetPurchaseOrdersAsync();
+        _scopeLoading = true;
+        _scopeLoaded = false;
+        loading = true;
+        _accessGranted = false;
+        _loadError = null;
+        orders.Clear();
 
-        orders = all
-            .Where(x => x.ConstructionSiteId == SiteId)
-            .OrderByDescending(x => x.OrderDate)
-            .ToList();
+        var targetSiteId = SiteId;
 
-        loading = false;
+        try
+        {
+            await ListingScopeGuard.EnsureAccessAsync(
+                AuthService, ProjectService, targetSiteId);
 
-        await InvokeAsync(StateHasChanged);
+            var all = await ProcurementService.GetPurchaseOrdersAsync();
+
+            if (SiteId != targetSiteId)
+                return;
+
+            orders = all
+                .Where(x => x.ConstructionSiteId == targetSiteId)
+                .OrderByDescending(x => x.OrderDate)
+                .ToList();
+
+            _accessGranted = true;
+        }
+        catch (Exception ex)
+        {
+            if (SiteId == targetSiteId)
+            {
+                orders.Clear();
+                _loadError = ListingScopeGuard.ErrorMessage(ex);
+            }
+        }
+        finally
+        {
+            _scopeLoading = false;
+
+            if (SiteId == targetSiteId)
+            {
+                _scopeLoaded = true;
+                _loadedSiteId = targetSiteId;
+                loading = false;
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void RetryLoad()
+    {
+        _scopeLoaded = false;
+        loading = true;
+        _loadError = null;
     }
 
     void Open(Guid id)
         => Navigation.NavigateTo($"/purchase-orders/{id}");
 
     void NewPurchaseOrder()
-        => Navigation.NavigateTo($"/purchase-orders/create/{SiteId}");
+        => Navigation.NavigateTo(SiteId.HasValue
+            ? $"/purchase-orders/create/{SiteId.Value}"
+            : "/purchase-orders/create/company");
 
     void Back()
         => Navigation.NavigateTo("/purchase-orders");

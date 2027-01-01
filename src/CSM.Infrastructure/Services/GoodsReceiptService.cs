@@ -64,7 +64,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.ConstructionSiteId));
+                query = query.Where(x => (x.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -216,6 +216,13 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                 "You are not assigned to this purchase order's site scope.");
         }
 
+                    if (purchaseOrder.ConstructionSiteId !=
+                        request.ConstructionSiteId)
+                    {
+                        throw new GoodsReceiptManagementException(
+                            "Goods must be received within the purchase order's company or site scope.");
+                    }
+
                     if (request.ClientRequestId != Guid.Empty)
                     {
                         var existingReceipt = await _dbContext.GoodsReceipts
@@ -234,7 +241,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                                 !existingReceipt.IsDeleted &&
                                 existingReceipt.PurchaseOrderId == request.PurchaseOrderId &&
                                 existingReceipt.ConstructionSiteId == request.ConstructionSiteId &&
-                                existingReceipt.ReceivedAtUtc == request.ReceivedAtUtc &&
+                                (existingReceipt.ReceivedAtUtc.Ticks / 10) == (request.ReceivedAtUtc.Ticks / 10) &&
                                 existingReceipt.DeliveryNoteNumber == Clean(request.DeliveryNoteNumber) &&
                                 existingReceipt.VehiclePlateNumber == Clean(request.VehiclePlateNumber) &&
                                 existingReceipt.Remarks == Clean(request.Remarks);
@@ -282,21 +289,35 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                         }
                     }
 
-                    var operationalSiteExists =
-                        await _dbContext.ConstructionSites.AnyAsync(
-                            x =>
-                                x.Id == purchaseOrder.ConstructionSiteId &&
-                                x.CompanyId == purchaseOrder.CompanyId &&
-                                x.IsActive &&
-                                !x.IsDeleted &&
-                                x.Status != SiteStatus.Completed &&
-                                x.Status != SiteStatus.Closed,
-                            cancellationToken);
+                    if (purchaseOrder.ConstructionSiteId.HasValue)
+                    {
+                        var operationalSiteExists =
+                            await _dbContext.ConstructionSites.AnyAsync(
+                                x =>
+                                    x.Id == purchaseOrder.ConstructionSiteId &&
+                                    x.CompanyId == purchaseOrder.CompanyId &&
+                                    x.IsActive &&
+                                    !x.IsDeleted &&
+                                    x.Status != SiteStatus.Completed &&
+                                    x.Status != SiteStatus.Closed,
+                                cancellationToken);
 
-                    if (!operationalSiteExists)
+                        if (!operationalSiteExists)
+                        {
+                            throw new GoodsReceiptManagementException(
+                                "Goods cannot be received for inactive, completed or closed construction sites.");
+                        }
+                    }
+
+                    // Inventory valuation is denominated in ETB.
+                    if (!string.Equals(
+                            purchaseOrder.CurrencyCode,
+                            "ETB",
+                            StringComparison.OrdinalIgnoreCase) ||
+                        purchaseOrder.ExchangeRate != 1m)
                     {
                         throw new GoodsReceiptManagementException(
-                            "Goods cannot be received for inactive, completed or closed construction sites.");
+                            "Goods receipts require an ETB purchase order with exchange rate 1.");
                     }
 
                     if (purchaseOrder.Status is not
@@ -305,13 +326,6 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
                     {
                         throw new GoodsReceiptManagementException(
                             "Only SentToVendor or PartiallyDelivered purchase orders can receive goods.");
-                    }
-
-                    if (purchaseOrder.ConstructionSiteId !=
-                        request.ConstructionSiteId)
-                    {
-                        throw new GoodsReceiptManagementException(
-                            "Goods must be received at the purchase order construction site.");
                     }
 
                     var receiptYear = request.ReceivedAtUtc.Year;
@@ -499,6 +513,8 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             await _dbContext.StockItems
                 .SingleOrDefaultAsync(
                     x =>
+                        x.CompanyId ==
+                            purchaseOrder.CompanyId &&
                         x.ConstructionSiteId ==
                             purchaseOrder.ConstructionSiteId &&
                         x.MaterialId ==
@@ -766,7 +782,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
         if (request.ConstructionSiteId == Guid.Empty)
         {
             throw new GoodsReceiptManagementException(
-                "Construction site is required.");
+                "Invalid construction site scope.");
         }
 
 
@@ -1008,7 +1024,7 @@ public sealed class GoodsReceiptService : IGoodsReceiptService
             ConstructionSiteId =
                 record.ConstructionSiteId,
             SiteName =
-                record.ConstructionSite.Name,
+                record.ConstructionSite?.Name ?? "Company",
             ReceiptNumber =
                 record.ReceiptNumber,
             ReceivedAtUtc =

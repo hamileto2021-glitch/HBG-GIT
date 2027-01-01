@@ -19,11 +19,23 @@ public class StockItemConfiguration : IEntityTypeConfiguration<StockItem>
 
         builder.Property(x => x.StorageLocation).HasMaxLength(100);
 
+        // Site inventory: one balance per site and material.
         builder.HasIndex(x => new
         {
             x.ConstructionSiteId,
             x.MaterialId
-        }).IsUnique();
+        })
+        .IsUnique()
+        .HasFilter("\"ConstructionSiteId\" IS NOT NULL");
+
+        // Company inventory: one balance per company and material.
+        builder.HasIndex(x => new
+        {
+            x.CompanyId,
+            x.MaterialId
+        })
+        .IsUnique()
+        .HasFilter("\"ConstructionSiteId\" IS NULL");
 
         builder.HasOne(x => x.ConstructionSite)
             .WithMany(x => x.StockItems)

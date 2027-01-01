@@ -5,7 +5,7 @@ public class StockReturnResponse
     public Guid Id { get; set; }
     public Guid OriginalIssueMovementId { get; set; }
     public Guid StockItemId { get; set; }
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string SiteName { get; set; } = "";
 

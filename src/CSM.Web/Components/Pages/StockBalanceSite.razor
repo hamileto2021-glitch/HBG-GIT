@@ -1,4 +1,5 @@
 @page "/stock-balance/site/{SiteId:guid}"
+@page "/stock-balance/company"
 @rendermode InteractiveServer
 
 @using CSM.Web.Models.Procurement
@@ -7,6 +8,7 @@
 
 @inject IInventoryService InventoryService
 @inject IProjectService ProjectService
+@inject IAuthService AuthService
 @inject NavigationManager Navigation
 
 <PageTitle>Site Stock Balance</PageTitle>
@@ -21,7 +23,24 @@
     <h2>@siteName</h2>
     <div class="text-muted mb-4">Current Stock Balance</div>
 
-    @if (loading)
+    @if (_loadError is not null &&
+         _loadedSiteId == SiteId)
+    {
+        <div class="alert alert-warning" role="alert">
+            @_loadError
+            <div class="mt-2">
+                <button class="btn btn-outline-secondary"
+                        @onclick="RetryLoad">
+                    Retry
+                </button>
+                <button class="btn btn-outline-secondary"
+                        @onclick="GoBack">
+                    Back
+                </button>
+            </div>
+        </div>
+    }
+    else if (!CanDisplayScope)
     {
         <p>Loading stock balance...</p>
     }
@@ -75,7 +94,7 @@
         }
     }
 
-    @if (totalCount > 0)
+    @if (CanDisplayScope && totalCount > 0)
     {
         <div class="d-flex justify-content-between align-items-center mt-4">
             <button class="btn btn-outline-secondary"
@@ -100,7 +119,7 @@
 
 @code {
     [Parameter]
-    public Guid SiteId { get; set; }
+    public Guid? SiteId { get; set; }
 
     private List<StockBalanceResponse> balances = [];
     private const int PageSize = 20;
@@ -109,38 +128,154 @@
     private int totalCount;
     private string siteName = "";
     private bool loading = true;
+    private string? _loadError;
+    private bool _accessGranted;
+
+    private bool CanDisplayScope =>
+        _accessGranted &&
+        !loading &&
+        _loadedSiteId == SiteId &&
+        _loadError is null;
+
+    private bool _scopeLoading;
+    private Guid? _loadedSiteId;
     private bool loaded;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender || loaded)
+        if (_scopeLoading ||
+            (loaded && _loadedSiteId == SiteId))
             return;
 
-        await LoadPageAsync();
-        loaded = true;
-        StateHasChanged();
+        _scopeLoading = true;
+        loaded = false;
+        loading = true;
+        _accessGranted = false;
+        _loadError = null;
+        balances.Clear();
+        totalCount = 0;
+        totalPages = 0;
+        pageNumber = 1;
+
+        var targetSiteId = SiteId;
+
+        try
+        {
+            await ListingScopeGuard.EnsureAccessAsync(
+                AuthService, ProjectService, targetSiteId);
+
+            if (SiteId != targetSiteId)
+                return;
+
+            await LoadPageAsync(1);
+
+            if (SiteId == targetSiteId)
+                _accessGranted = true;
+        }
+        catch (Exception ex)
+        {
+            if (SiteId == targetSiteId)
+            {
+                balances.Clear();
+                totalCount = 0;
+                totalPages = 0;
+                _loadError = ListingScopeGuard.ErrorMessage(ex);
+            }
+        }
+        finally
+        {
+            _scopeLoading = false;
+
+            if (SiteId == targetSiteId)
+            {
+                _loadedSiteId = targetSiteId;
+                loaded = true;
+                loading = false;
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private void RetryLoad()
+    {
+        loaded = false;
+        loading = true;
+        _loadError = null;
     }
 
     private async Task LoadPageAsync(int? requestedPage = null)
     {
+        var targetSiteId = SiteId;
         loading = true;
         var result = await InventoryService.GetPagedStockBalancesAsync(
-            SiteId, requestedPage ?? pageNumber, PageSize);
+            targetSiteId,
+            requestedPage ?? pageNumber,
+            PageSize,
+            companyOnly: !targetSiteId.HasValue);
+
+        if (SiteId != targetSiteId)
+            return;
 
         balances = result.Items.ToList();
         pageNumber = result.PageNumber;
         totalPages = result.TotalPages;
         totalCount = result.TotalCount;
 
-        var sites = await ProjectService.GetSitesAsync();
-        siteName = sites.FirstOrDefault(x => x.Id == SiteId)?.Name
-            ?? "Construction Site";
+        var sites = targetSiteId.HasValue
+            ? await ProjectService.GetOperationalSitesAsync()
+            : new();
+        siteName = !targetSiteId.HasValue
+            ? "Company Inventory"
+            : (sites.FirstOrDefault(x => x.Id == SiteId)?.Name
+            ?? "Construction Site");
 
         loading = false;
     }
 
-    private Task ChangePageAsync(int page)
-        => LoadPageAsync(page);
+    private async Task ChangePageAsync(int page)
+    {
+        if (loading ||
+            _scopeLoading ||
+            !loaded ||
+            _loadedSiteId != SiteId)
+            return;
+
+        _scopeLoading = true;
+
+        var targetSiteId = SiteId;
+
+        try
+        {
+            await ListingScopeGuard.EnsureAccessAsync(
+                AuthService, ProjectService, targetSiteId);
+
+            if (SiteId != targetSiteId)
+                return;
+
+            await LoadPageAsync(page);
+        }
+        catch (Exception ex)
+        {
+            if (SiteId == targetSiteId)
+            {
+                _accessGranted = false;
+                balances.Clear();
+                totalCount = 0;
+                totalPages = 0;
+                _loadError = ListingScopeGuard.ErrorMessage(ex);
+            }
+        }
+        finally
+        {
+            loading = false;
+            _scopeLoading = false;
+
+            await InvokeAsync(StateHasChanged);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
 
 
     void GoBack()

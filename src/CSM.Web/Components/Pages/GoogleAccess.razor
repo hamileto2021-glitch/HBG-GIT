@@ -1,0 +1,126 @@
+@using CSM.Web.Services
+@using CSM.Web.Models.Auth
+@inject IHttpClientFactory Factory
+@inject IAuthService Auth
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="mt-3">
+    @if (Manage && reviewed)
+    {
+        <p>Google sign-in is @(linked ? "enabled" : "off"). Your HBG password and verified Gmail address stay in place.</p>
+        <label class="d-block mb-2">Current HBG password
+            <input type="password" autocomplete="current-password" class="form-control" @bind="password" @bind:event="oninput" />
+        </label>
+        @if (factorRequired)
+        {
+            <label class="d-block mb-2">Authenticator or recovery code
+                <input autocomplete="one-time-code" class="form-control" @bind="factor" @bind:event="oninput" />
+            </label>
+        }
+    }
+    @if (!Manage)
+    {
+        <p class="small">Already linked Google in Settings? If MFA is on, enter your code above first.</p>
+    }
+    <button type="button" class="btn btn-outline-secondary mb-2" disabled="@busy" @onclick="Begin">
+        @(Manage && !reviewed ? "Manage Google sign-in" : linked ? "Remove Google sign-in" :
+          ticket != null ? "Restart Google selection" : Manage ? "Link Google sign-in" : "Use Google sign-in")
+    </button>
+    <div @ref="host" hidden="@(ticket == null)"></div>
+    <div role="status" class="small mt-1">@(busy ? "Working…" : message)</div>
+</div>
+
+@code {
+    [Parameter] public bool Manage { get; set; }
+    [Parameter] public EventCallback<LoginRequest> OnLogin { get; set; }
+    private record State(bool GoogleLinked, bool RequiresFactor);
+    private record Challenge(string ClientId, string Ticket, string Nonce);
+    private bool busy, reviewed, linked, factorRequired;
+    private string password = "", factor = "", message = "";
+    private string? ticket;
+    private ElementReference host;
+    private IJSObjectReference? module;
+    private DotNetObjectReference<GoogleAccess>? receiver;
+
+    private Task Begin() => Run(null);
+
+    [JSInvokable]
+    public Task Selected(string credential) => ticket == null ? Task.CompletedTask : Run(credential);
+
+    private async Task Run(string? credential)
+    {
+        if (busy) return;
+        busy = true;
+        message = "";
+        var current = ticket;
+        ticket = null;
+        try
+        {
+            using var client = Factory.CreateClient("CSM.Api");
+            if (Manage)
+            {
+                await Auth.ApplyAuthenticationAsync(client);
+                if (!reviewed)
+                {
+                    var state = await client.GetFromJsonAsync<State>("auth/gmail");
+                    linked = state!.GoogleLinked;
+                    factorRequired = state.RequiresFactor;
+                    reviewed = true;
+                    return;
+                }
+                if (password.Length == 0 || (factorRequired && factor.Length == 0))
+                {
+                    message = "Enter your password and any required code first.";
+                    return;
+                }
+                if (linked || credential != null)
+                {
+                    using var change = await client.PostAsJsonAsync("auth/gmail/google",
+                        new { password, factor, remove = linked, credential, ticket = current });
+                    if (!change.IsSuccessStatusCode)
+                    {
+                        message = "Could not update Google sign-in. Check your credentials and select your verified Gmail account.";
+                        reviewed = false;
+                        return;
+                    }
+                    linked = !linked;
+                    message = linked ? "Google sign-in enabled." : "Google sign-in removed.";
+                    return;
+                }
+            }
+            else if (credential != null)
+            {
+                await OnLogin.InvokeAsync(new LoginRequest { GoogleCredential = credential, GoogleTicket = current });
+                return;
+            }
+            using var response = await client.PostAsync("auth/gmail/google-ticket?link=" + Manage, null);
+            response.EnsureSuccessStatusCode();
+            var challenge = await response.Content.ReadFromJsonAsync<Challenge>();
+            module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./googleAccess.js");
+            receiver ??= DotNetObjectReference.Create(this);
+            ticket = challenge!.Ticket;
+            StateHasChanged();
+            await module.InvokeVoidAsync("show", host, challenge.ClientId, challenge.Nonce, receiver);
+            message = Manage ? "Choose your verified Gmail account within five minutes." : "Choose your linked account within five minutes.";
+        }
+        catch (Exception)
+        {
+            ticket = null;
+            message = "Google sign-in is unavailable. Try again or use your HBG password.";
+        }
+        finally
+        {
+            if (ticket == null) password = factor = "";
+            busy = false;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        receiver?.Dispose();
+        if (module != null)
+            try { await module.DisposeAsync(); } catch (JSDisconnectedException) { }
+    }
+}

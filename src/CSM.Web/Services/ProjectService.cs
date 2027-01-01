@@ -369,6 +369,43 @@ public class ProjectService : IProjectService
         }
     }
 
+    public async Task<List<SiteResponse>>
+        GetOperationalSitesAsync()
+    {
+        var token = await _authService.GetTokenAsync();
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new HttpRequestException(
+                "Authentication is required.",
+                null,
+                System.Net.HttpStatusCode.Unauthorized);
+        }
+
+        var client = _factory.CreateClient("CSM.Api");
+
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+
+        using var response =
+            await client.GetAsync(
+                "sites/operational-options");
+
+        response.EnsureSuccessStatusCode();
+
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
+        options.Converters.Add(
+            new JsonStringEnumConverter());
+
+        return await response.Content
+            .ReadFromJsonAsync<List<SiteResponse>>(options)
+            ?? [];
+    }
+
     public async Task<List<SiteResponse>> GetSitesAsync()
     {
         var token = await _authService.GetTokenAsync();

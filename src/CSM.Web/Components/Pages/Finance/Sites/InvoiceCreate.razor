@@ -13,6 +13,7 @@
 @inject IProjectService ProjectService
 @inject NavigationManager Navigation
 @inject IVendorService VendorService
+@inject IProcurementService ProcurementService
 
 <PageTitle>Create Invoice</PageTitle>
 
@@ -57,7 +58,8 @@
 
                         <InputSelect TValue="int"
                                      class="form-select"
-                                     @bind-Value="_invoice.Type">
+                                     @bind-Value="_invoice.Type"
+                                     @bind-Value:after="InvoiceTypeChanged">
                             <option value="2">Vendor Bill</option>
                             <option value="1">Client Invoice</option>
                         </InputSelect>
@@ -76,7 +78,8 @@
                             <label class="form-label">Project (optional)</label>
 
                             <InputSelect class="form-select"
-                                         @bind-Value="_invoice.ProjectId">
+                                         @bind-Value="_invoice.ProjectId"
+                                         disabled="@(_invoice.PurchaseOrderId.HasValue)">
 
                                 <option value="@Guid.Empty">-- No Project --</option>
 
@@ -95,7 +98,8 @@
 
                             <InputSelect TValue="Guid?"
                                          class="form-select"
-                                         @bind-Value="_invoice.VendorId">
+                                         @bind-Value="_invoice.VendorId"
+                                         @bind-Value:after="VendorChanged">
 
                                 <option value="@((Guid?)null)">-- Select Vendor --</option>
 
@@ -110,6 +114,36 @@
                         </div>
 
                     </div>
+
+                    @if (_invoice.Type == 2)
+                    {
+                        <div class="col-md-6">
+                            <label class="form-label">Purchase Order (optional)</label>
+
+                            <InputSelect TValue="Guid?"
+                                         class="form-select"
+                                         @bind-Value="_invoice.PurchaseOrderId"
+                                         @bind-Value:after="PurchaseOrderChanged">
+
+                                <option value="">-- No Purchase Order --</option>
+
+                                @foreach (var order in _purchaseOrders.Where(IsEligiblePurchaseOrder))
+                                {
+                                    <option value="@order.Id">
+                                        @order.PurchaseOrderNumber -
+                                        @order.OutstandingAmount.ToString("N2")
+                                        @order.CurrencyCode
+                                    </option>
+                                }
+
+                            </InputSelect>
+
+                            <small class="text-muted">
+                                Only eligible purchase orders for this
+                                site and selected vendor are listed.
+                            </small>
+                        </div>
+                    }
 
                     <div class="col-md-6">
                         <label class="form-label">Invoice Date</label>
@@ -130,7 +164,14 @@
                     <div class="col-md-6">
                         <label class="form-label">Currency</label>
 
-                        <input class="form-control" value="ETB" readonly />
+                        <input class="form-control" value="@_invoice.CurrencyCode" readonly />
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label">Exchange Rate</label>
+                        <input class="form-control"
+                               value="@_invoice.ExchangeRate"
+                               readonly />
                     </div>
 
                     <div class="col-md-4">
@@ -201,6 +242,7 @@
     private List<ProjectResponse> _projects = new();
     private string _siteName = "";
     private List<VendorResponse> _vendors = new();
+    private List<PurchaseOrderResponse> _purchaseOrders = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -223,6 +265,64 @@ _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
         // Loads ONLY projects belonging to the selected site
         _projects = await projectsTask;
         _vendors = await vendorsTask;
+        _purchaseOrders = await ProcurementService.GetPurchaseOrdersAsync();
+    }
+
+    private bool IsEligiblePurchaseOrder(PurchaseOrderResponse order)
+    {
+        return _invoice.Type == 2 &&
+               order.ConstructionSiteId == SiteId &&
+               _invoice.VendorId.HasValue &&
+               order.VendorId == _invoice.VendorId.Value &&
+               order.OutstandingAmount > 0m &&
+               (order.Status is "Approved" or "SentToVendor"
+                   or "PartiallyDelivered" or "Delivered");
+    }
+
+    private void ResetPurchaseOrder()
+    {
+        _invoice.PurchaseOrderId = null;
+        _invoice.CurrencyCode = "ETB";
+        _invoice.ExchangeRate = 1m;
+    }
+
+    private void VendorChanged()
+    {
+        ResetPurchaseOrder();
+    }
+
+    private void InvoiceTypeChanged()
+    {
+        ResetPurchaseOrder();
+
+        if (_invoice.Type == 1)
+            _invoice.VendorId = null;
+    }
+
+    private void PurchaseOrderChanged()
+    {
+        if (!_invoice.PurchaseOrderId.HasValue)
+        {
+            ResetPurchaseOrder();
+            return;
+        }
+
+        var order = _purchaseOrders.FirstOrDefault(x =>
+            x.Id == _invoice.PurchaseOrderId.Value &&
+            IsEligiblePurchaseOrder(x));
+
+        if (order is null)
+        {
+            ResetPurchaseOrder();
+            _error = "Select an eligible purchase order for this site.";
+            return;
+        }
+
+        _error = null;
+        _invoice.ConstructionSiteId = SiteId;
+        _invoice.ProjectId = order.ProjectId;
+        _invoice.CurrencyCode = order.CurrencyCode;
+        _invoice.ExchangeRate = order.ExchangeRate;
     }
 
     private void OnSubtotalChanged(decimal value)
@@ -254,9 +354,36 @@ _invoice.InvoiceDate = DateOnly.FromDateTime(DateTime.Today);
                 return;
             }
 
-            _invoice.CurrencyCode = "ETB";
-            _invoice.ExchangeRate = 1m;
+            _error = null;
             _invoice.ConstructionSiteId = SiteId;
+
+            if (_invoice.Type == 1)
+            {
+                ResetPurchaseOrder();
+                _invoice.VendorId = null;
+            }
+
+            if (_invoice.PurchaseOrderId.HasValue)
+            {
+                var order = _purchaseOrders.FirstOrDefault(x =>
+                    x.Id == _invoice.PurchaseOrderId.Value &&
+                    IsEligiblePurchaseOrder(x));
+
+                if (order is null)
+                {
+                    _error = "The selected purchase order is not eligible for this site.";
+                    return;
+                }
+
+                _invoice.ProjectId = order.ProjectId;
+                _invoice.CurrencyCode = order.CurrencyCode;
+                _invoice.ExchangeRate = order.ExchangeRate;
+            }
+            else
+            {
+                _invoice.CurrencyCode = "ETB";
+                _invoice.ExchangeRate = 1m;
+            }
             if (_invoice.ProjectId == Guid.Empty)
                 _invoice.ProjectId = null;
 

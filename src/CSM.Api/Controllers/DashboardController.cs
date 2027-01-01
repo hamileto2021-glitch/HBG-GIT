@@ -1,3 +1,4 @@
+using CSM.Application.Finance.Summaries;
 using System.Security.Claims;
 using CSM.Application.Dashboard;
 using CSM.Application.Common.Exceptions;
@@ -48,29 +49,36 @@ public sealed class DashboardController : ControllerBase
             return Forbid();
         }
 
-        var dashboard = await _dashboardService.GetAsync(
-            companyId,
-            userId,
-            cancellationToken);
-
-        return Ok(dashboard with
+        try
         {
-            ActiveProjects = Has("Projects_View") ? dashboard.ActiveProjects : null,
-            CompletedProjects = Has("Projects_View") ? dashboard.CompletedProjects : null,
-            OpenDelays = Has("Projects_View") ? dashboard.OpenDelays : null,
-            TotalEmployees = Has("HRM_Employee_View") ? dashboard.TotalEmployees : null,
-            LowStockItems = Has("Procurement_Inventory_View") ? dashboard.LowStockItems : null,
-            OpenSafetyIncidents = Has("Compliance_View") ? dashboard.OpenSafetyIncidents : null,
-            TotalBudget = Has("Reports_FinancialSummary_View") ? dashboard.TotalBudget : null,
-            TotalExpenses = Has("Reports_FinancialSummary_View") ? dashboard.TotalExpenses : null,
-            BudgetUtilization = Has("Reports_FinancialSummary_View") ? dashboard.BudgetUtilization : null,
-            PurchaseOrderPaymentReminders = Has("Finance_Payment_View")
-                ? dashboard.PurchaseOrderPaymentReminders
-                : [],
-            PurchaseOrderMaterialReminders = Has("Procurement_PurchaseOrder_View")
-                ? dashboard.PurchaseOrderMaterialReminders
-                : []
-        });
+            var dashboard = await _dashboardService.GetAsync(
+                companyId,
+                userId,
+                cancellationToken);
+
+            return Ok(dashboard with
+            {
+                ActiveProjects = Has("Projects_View") ? dashboard.ActiveProjects : null,
+                CompletedProjects = Has("Projects_View") ? dashboard.CompletedProjects : null,
+                OpenDelays = Has("Projects_View") ? dashboard.OpenDelays : null,
+                TotalEmployees = Has("HRM_Employee_View") ? dashboard.TotalEmployees : null,
+                LowStockItems = Has("Procurement_Inventory_View") ? dashboard.LowStockItems : null,
+                OpenSafetyIncidents = Has("Compliance_View") ? dashboard.OpenSafetyIncidents : null,
+                TotalBudget = Has("Reports_FinancialSummary_View") ? dashboard.TotalBudget : null,
+                TotalExpenses = Has("Reports_FinancialSummary_View") ? dashboard.TotalExpenses : null,
+                BudgetUtilization = Has("Reports_FinancialSummary_View") ? dashboard.BudgetUtilization : null,
+                PurchaseOrderPaymentReminders = Has("Finance_Payment_View")
+                    ? dashboard.PurchaseOrderPaymentReminders
+                    : [],
+                PurchaseOrderMaterialReminders = Has("Procurement_PurchaseOrder_View")
+                    ? dashboard.PurchaseOrderMaterialReminders
+                    : []
+            });
+        }
+        catch (FinancialCurrencyIntegrityException ex)
+        {
+            return Conflict(new { message = ex.Message });
+        }
 
         bool Has(string permission) => permissionSet.Contains(permission);
     }

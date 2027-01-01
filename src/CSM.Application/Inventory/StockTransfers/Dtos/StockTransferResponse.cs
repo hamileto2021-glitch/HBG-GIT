@@ -9,15 +9,15 @@ public class StockTransferResponse
     public Guid TransferInMovementId { get; set; }
 
     // Site information
-    public Guid SourceConstructionSiteId { get; set; }
-    public Guid DestinationConstructionSiteId { get; set; }
+    public Guid? SourceConstructionSiteId { get; set; }
+    public Guid? DestinationConstructionSiteId { get; set; }
 
     public string SourceSiteName { get; set; } = "";
     public string DestinationSiteName { get; set; } = "";
 
     // Aliases used by the Web project
-    public Guid FromSiteId { get; set; }
-    public Guid ToSiteId { get; set; }
+    public Guid? FromSiteId { get; set; }
+    public Guid? ToSiteId { get; set; }
 
     public string FromSiteName { get; set; } = "";
     public string ToSiteName { get; set; } = "";

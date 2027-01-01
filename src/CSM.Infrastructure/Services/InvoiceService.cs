@@ -908,6 +908,8 @@ public sealed class InvoiceService : IInvoiceService
                     x.ConstructionSiteId,
                     x.ProjectId,
                     x.VendorId,
+                    x.CurrencyCode,
+                    x.ExchangeRate,
                     x.Status
                 })
                 .SingleOrDefaultAsync(cancellationToken);
@@ -916,6 +918,16 @@ public sealed class InvoiceService : IInvoiceService
             {
                 throw new InvoiceManagementException(
                     "Purchase order was not found or does not belong to the current company.");
+            }
+
+            if (!string.Equals(
+                    purchaseOrder.CurrencyCode,
+                    "ETB",
+                    StringComparison.OrdinalIgnoreCase) ||
+                purchaseOrder.ExchangeRate != 1m)
+            {
+                throw new InvoiceManagementException(
+                    "Vendor bills require an ETB purchase order with exchange rate 1.");
             }
 
             if (purchaseOrder.Status == PurchaseOrderStatus.Draft ||
@@ -932,11 +944,10 @@ public sealed class InvoiceService : IInvoiceService
                     "The invoice vendor must match the purchase order vendor.");
             }
 
-            if (constructionSiteId.HasValue &&
-                constructionSiteId.Value != purchaseOrder.ConstructionSiteId)
+            if (constructionSiteId != purchaseOrder.ConstructionSiteId)
             {
                 throw new InvoiceManagementException(
-                    "The invoice site must match the purchase order site.");
+                    "The invoice must match the purchase order's company or site scope.");
             }
 
             if (projectId != purchaseOrder.ProjectId)

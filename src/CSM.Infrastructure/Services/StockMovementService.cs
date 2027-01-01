@@ -65,7 +65,7 @@ public sealed class StockMovementService : IStockMovementService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
@@ -134,7 +134,8 @@ public sealed class StockMovementService : IStockMovementService
         DateTime? toUtc = null,
         int pageNumber = 1,
         int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool companyOnly = false)
     {
         pageNumber = Math.Max(1, pageNumber);
         pageSize = Math.Clamp(pageSize, 1, 100);
@@ -170,14 +171,42 @@ public sealed class StockMovementService : IStockMovementService
 
             if (assignedSiteIds.Count > 0)
             {
-                query = query.Where(x => assignedSiteIds.Contains(x.StockItem.ConstructionSiteId));
+                query = query.Where(x => (x.StockItem.ConstructionSiteId.HasValue && assignedSiteIds.Contains(x.StockItem.ConstructionSiteId.Value)));
             } else if (!UserSiteScope.HasCompanyWideSiteAccess(actor))
         {
             query = query.Where(_ => false);
         }
         }
 
-        if (constructionSiteId.HasValue)
+        if (companyOnly && constructionSiteId.HasValue)
+        {
+            throw new StockMovementManagementException(
+                "Company-only scope cannot be combined with a construction site.");
+        }
+
+        // Explicit company inventory authorization.
+        if (companyOnly && !IsSuperAdmin(actor))
+        {
+            if (!actor.CompanyId.HasValue ||
+                !await UserSiteScope.HasAccessToSiteAsync(
+                    _dbContext,
+                    actor,
+                    actor.CompanyId.Value,
+                    null,
+                    cancellationToken))
+            {
+                throw new StockMovementManagementException(
+                    "Company inventory is outside your authorized scope.",
+                    ManagementErrorType.Forbidden);
+            }
+        }
+
+        if (companyOnly)
+        {
+            query = query.Where(
+                x => x.StockItem.ConstructionSiteId == null);
+        }
+        else if (constructionSiteId.HasValue)
         {
             query = query.Where(
                 x =>
@@ -283,14 +312,23 @@ public sealed class StockMovementService : IStockMovementService
         {
             if (record.MovementType == StockMovementType.TransferOut)
             {
-                moveFrom = record.StockItem.ConstructionSite.Name;
+                moveFrom = record.StockItem.ConstructionSite?.Name ?? "Company";
 
                 moveTo = await _dbContext.StockMovements
                     .AsNoTracking()
                     .Include(x => x.StockItem)
                         .ThenInclude(x => x.ConstructionSite)
-                    .Where(x => x.ReferenceId == record.Id)
-                    .Select(x => x.StockItem.ConstructionSite.Name)
+                    .Where(x =>
+                        x.ReferenceId == record.Id &&
+                        !x.IsDeleted &&
+                        !x.StockItem.IsDeleted &&
+                        x.CompanyId == record.CompanyId &&
+                        x.StockItem.CompanyId == record.CompanyId &&
+                        x.StockItem.MaterialId == record.StockItem.MaterialId &&
+                        x.ReferenceType == "StockTransfer" &&
+                        x.MovementType == StockMovementType.TransferIn &&
+                        x.Quantity == record.Quantity)
+                    .Select(x => x.StockItem.ConstructionSite == null ? "Company" : x.StockItem.ConstructionSite.Name)
                     .FirstOrDefaultAsync(cancellationToken);
             }
             else if (record.MovementType == StockMovementType.TransferIn &&
@@ -301,11 +339,20 @@ public sealed class StockMovementService : IStockMovementService
                     .Include(x => x.StockItem)
                         .ThenInclude(x => x.ConstructionSite)
                     .FirstOrDefaultAsync(
-                        x => x.Id == record.ReferenceId.Value,
+                        x =>
+                            x.Id == record.ReferenceId.Value &&
+                            !x.IsDeleted &&
+                            !x.StockItem.IsDeleted &&
+                            x.CompanyId == record.CompanyId &&
+                            x.StockItem.CompanyId == record.CompanyId &&
+                            x.StockItem.MaterialId == record.StockItem.MaterialId &&
+                            x.ReferenceType == "StockTransfer" &&
+                            x.MovementType == StockMovementType.TransferOut &&
+                            x.Quantity == record.Quantity,
                         cancellationToken);
 
-                moveFrom = source?.StockItem.ConstructionSite.Name;
-                moveTo = record.StockItem.ConstructionSite.Name;
+                moveFrom = source == null ? null : source.StockItem.ConstructionSite?.Name ?? "Company";
+                moveTo = record.StockItem.ConstructionSite?.Name ?? "Company";
             }
         }
 
@@ -435,7 +482,7 @@ public sealed class StockMovementService : IStockMovementService
                 record.StockItem.ConstructionSiteId,
 
             SiteName =
-                record.StockItem.ConstructionSite.Name,
+                record.StockItem.ConstructionSite?.Name ?? "Company",
 
                 MoveFrom = moveFrom,
                 MoveTo = moveTo,

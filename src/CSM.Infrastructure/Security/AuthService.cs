@@ -21,6 +21,7 @@ public sealed class AuthService : IAuthService
         TimeSpan.FromMinutes(15);
 
     private readonly ApplicationDbContext _dbContext;
+    private readonly GoogleIdentity? _google;
     private readonly MfaService _mfa;
     private readonly IPasswordHasher _passwordHasher;
     private readonly ITokenService _tokenService;
@@ -37,7 +38,7 @@ public sealed class AuthService : IAuthService
         IOptions<JwtSettings> jwtOptions,
         IEmailSender emailSender,
         IOptions<PasswordResetSettings> passwordResetOptions,
-        AccountAlerts? alerts = null)
+        AccountAlerts? alerts = null, GoogleIdentity? google = null)
     {
         _dbContext = dbContext;
         _passwordHasher = passwordHasher;
@@ -45,6 +46,7 @@ public sealed class AuthService : IAuthService
         _tokenService = tokenService;
         _jwtSettings = jwtOptions.Value;
         _emailSender = emailSender;
+        _google = google;
         _alerts = alerts;
         _passwordResetSettings = passwordResetOptions.Value;
     }
@@ -54,17 +56,26 @@ public sealed class AuthService : IAuthService
         string? ipAddress,
         CancellationToken cancellationToken = default)
     {
-        var normalizedEmail = NormalizeEmail(request.Email);
+        GoogleIdentity.Identity? identity = null;
+        if (request.GoogleCredential != null || request.GoogleTicket != null)
+        {
+            if (_google == null || (identity = await _google.Verify(request.GoogleCredential,
+                request.GoogleTicket, null, cancellationToken)) == null)
+                throw new AuthenticationException("Google verification failed.");
+        }
+        var normalizedEmail = identity == null ? NormalizeEmail(request.Email) : "";
+        var subject = identity?.Subject;
 
         var user = await _dbContext.Users
             .Include(x => x.Company)
             .Include(x => x.UserRoles)
                 .ThenInclude(x => x.Role)
             .SingleOrDefaultAsync(
-                x => x.NormalizedEmail == normalizedEmail,
+                x => subject == null ? x.NormalizedEmail == normalizedEmail : x.GoogleSubject == subject,
                 cancellationToken);
 
-        if (user is null)
+        if (user is null || (identity != null && (user.GoogleSubject != subject ||
+            !string.Equals(user.VerifiedGmail, identity.Email, StringComparison.OrdinalIgnoreCase))))
         {
             throw new AuthenticationException(
                 "Invalid email or password.");
@@ -87,9 +98,7 @@ public sealed class AuthService : IAuthService
                 "This account is temporarily locked.");
         }
 
-        if (!_passwordHasher.Verify(
-                request.Password,
-                user.PasswordHash) ||
+        if ((identity == null && !_passwordHasher.Verify(request.Password, user.PasswordHash)) ||
             (_mfa.Status(user).Enabled && !_mfa.Verify(user, request.Code)))
         {
             user.FailedLoginAttempts++;

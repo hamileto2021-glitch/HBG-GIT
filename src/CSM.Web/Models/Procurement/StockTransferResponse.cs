@@ -4,8 +4,8 @@ public class StockTransferResponse
 {
     public Guid Id { get; set; }
 
-    public Guid FromSiteId { get; set; }
-    public Guid ToSiteId { get; set; }
+    public Guid? FromSiteId { get; set; }
+    public Guid? ToSiteId { get; set; }
 
     public string FromSiteName { get; set; } = "";
     public string ToSiteName { get; set; } = "";
@@ -26,6 +26,6 @@ public class StockTransferResponse
 
     public string? Remarks { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
     public string SiteName { get; set; } = "";
 }

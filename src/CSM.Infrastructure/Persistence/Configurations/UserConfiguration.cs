@@ -32,6 +32,8 @@ public class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(100)
             .IsRequired();
 
+        builder.HasIndex(x => x.GoogleSubject).IsUnique();
+
         builder.HasIndex(x => x.NormalizedEmail)
             .IsUnique();
 

@@ -3428,6 +3428,15 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<string>("GmailChallenge")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text");
+
+                    b.Property<string>("GoogleSubject")
+                        .IsConcurrencyToken()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -3449,6 +3458,10 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<DateTime?>("LockedUntilUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("MfaState")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text");
+
                     b.Property<bool>("MustChangePassword")
                         .HasColumnType("boolean");
 
@@ -3456,18 +3469,6 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
-
-                    b.Property<string>("GmailChallenge")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text");
-
-                    b.Property<string>("VerifiedGmail")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text");
-
-                    b.Property<string>("MfaState")
-                        .IsConcurrencyToken()
-                        .HasColumnType("text");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
@@ -3484,9 +3485,16 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("VerifiedGmail")
+                        .IsConcurrencyToken()
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeId");
+
+                    b.HasIndex("GoogleSubject")
+                        .IsUnique();
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique();
@@ -4591,7 +4599,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ConstructionSiteId")
+                    b.Property<Guid?>("ConstructionSiteId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -5058,7 +5066,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ConstructionSiteId")
+                    b.Property<Guid?>("ConstructionSiteId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -5290,7 +5298,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("ConstructionSiteId")
+                    b.Property<Guid?>("ConstructionSiteId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("CreatedAtUtc")
@@ -5341,8 +5349,13 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
 
                     b.HasIndex("MaterialId");
 
+                    b.HasIndex("CompanyId", "MaterialId")
+                        .IsUnique()
+                        .HasFilter("\"ConstructionSiteId\" IS NULL");
+
                     b.HasIndex("ConstructionSiteId", "MaterialId")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"ConstructionSiteId\" IS NOT NULL");
 
                     b.ToTable("StockItems", (string)null);
                 });
@@ -5426,8 +5439,11 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                         .IsUnique()
                         .HasFilter("\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" IN ('StockIssue', 'StockReturn', 'StockAdjustment')");
 
+                    b.HasIndex("CompanyId", "ReferenceType", "MovementType", "ReferenceId");
+
                     b.HasIndex("CompanyId", "ReferenceType", "MovementType", "ReferenceNumber")
                         .IsUnique()
+                        .HasDatabaseName("IX_StockMovements_CompanyId_ReferenceType_MovementType_Refere~1")
                         .HasFilter("\"ReferenceNumber\" IS NOT NULL AND \"ReferenceType\" = 'StockTransfer'");
 
                     b.ToTable("StockMovements", (string)null);
@@ -8216,8 +8232,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasOne("CSM.Domain.Entities.Organization.ConstructionSite", "ConstructionSite")
                         .WithMany("GoodsReceipts")
                         .HasForeignKey("ConstructionSiteId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.Procurement.PurchaseOrder", "PurchaseOrder")
                         .WithMany("GoodsReceipts")
@@ -8342,8 +8357,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasOne("CSM.Domain.Entities.Organization.ConstructionSite", "ConstructionSite")
                         .WithMany("PurchaseOrders")
                         .HasForeignKey("ConstructionSiteId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.Procurement.MaterialRequest", "MaterialRequest")
                         .WithMany()
@@ -8412,8 +8426,7 @@ namespace CSM.Infrastructure.PostgreSqlMigrations.Migrations
                     b.HasOne("CSM.Domain.Entities.Organization.ConstructionSite", "ConstructionSite")
                         .WithMany("StockItems")
                         .HasForeignKey("ConstructionSiteId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("CSM.Domain.Entities.Procurement.Material", "Material")
                         .WithMany("StockItems")

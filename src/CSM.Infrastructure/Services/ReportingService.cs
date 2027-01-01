@@ -1,3 +1,4 @@
+using CSM.Application.Finance.Summaries;
 using CSM.Application.Common.Exceptions;
 using CSM.Application.Reporting;
 using CSM.Application.Reporting.Dtos;
@@ -44,11 +45,14 @@ namespace CSM.Infrastructure.Services;
 ///     is what an account was opened with (no transaction): balance - cash in
 ///     + cash out, never below zero.
 ///
-///  Executive dashboard "Collected" = completed incoming client payments.
+///  Executive dashboard "Collected" = completed incoming client
+///  invoice payments and standalone non-payroll incoming payments.
 ///
 ///  Where a record belongs
 ///     Every record belongs to its own site; no site = company level. A
-///     payment on an invoice belongs to the invoice's site.
+///     payment on an invoice belongs to the invoice's effective site.
+///     Otherwise a purchase order payment belongs to the purchase order's
+///     site, including company-level orders with no construction site.
 /// </summary>
 public sealed class ReportingService : IReportingService
 {
@@ -80,6 +84,9 @@ public sealed class ReportingService : IReportingService
             companyId,
             scope,
             onlySiteId: null,
+            canViewFinancial: HasPermission(
+                actor,
+                GranularPermission.Reports_FinancialSummary_View),
             cancellationToken);
     }
 
@@ -107,6 +114,9 @@ public sealed class ReportingService : IReportingService
             companyId,
             scope,
             onlySiteId: constructionSiteId,
+            canViewFinancial: HasPermission(
+                actor,
+                GranularPermission.Reports_FinancialSummary_View),
             cancellationToken);
     }
 
@@ -114,9 +124,12 @@ public sealed class ReportingService : IReportingService
         Guid? companyId,
         Scope scope,
         Guid? onlySiteId,
+        bool canViewFinancial,
         CancellationToken cancellationToken)
     {
-        var rawBySite = await LoadRawBySiteAsync(companyId, cancellationToken);
+        var rawBySite = canViewFinancial
+            ? await LoadRawBySiteAsync(companyId, cancellationToken)
+            : new Dictionary<string, Raw>();
 
         bool KeyInScope(string key)
         {
@@ -164,6 +177,11 @@ public sealed class ReportingService : IReportingService
                 ? p.ConstructionSiteId == onlySiteId.Value
                 : scope.Includes(p.ConstructionSiteId))
             .ToList();
+
+        if (canViewFinancial)
+        {
+            total.EnsureCurrencyIntegrity();
+        }
 
         return new ExecutiveDashboardResponse(
             sites.Count,
@@ -637,7 +655,7 @@ public sealed class ReportingService : IReportingService
             if (siteScoped)
             {
                 usage = usage.Where(x => sites.Contains(x.ConstructionSiteId));
-                stock = stock.Where(x => sites.Contains(x.ConstructionSiteId));
+                stock = stock.Where(x => (x.ConstructionSiteId.HasValue && sites.Contains(x.ConstructionSiteId.Value)));
             }
 
             var usageTotals = await usage
@@ -968,9 +986,9 @@ public sealed class ReportingService : IReportingService
             if (siteScoped)
             {
                 orders = orders.Where(
-                    x => sites.Contains(x.ConstructionSiteId));
+                    x => (x.ConstructionSiteId.HasValue && sites.Contains(x.ConstructionSiteId.Value)));
                 receipts = receipts.Where(
-                    x => sites.Contains(x.ConstructionSiteId));
+                    x => (x.ConstructionSiteId.HasValue && sites.Contains(x.ConstructionSiteId.Value)));
             }
 
             var orderGroups = await orders
@@ -1006,7 +1024,7 @@ public sealed class ReportingService : IReportingService
             if (siteScoped)
             {
                 vendorIds = vendorIds.Where(
-                    x => sites.Contains(x.ConstructionSiteId));
+                    x => (x.ConstructionSiteId.HasValue && sites.Contains(x.ConstructionSiteId.Value)));
             }
 
             metrics.Add(Metric(
@@ -1025,7 +1043,7 @@ public sealed class ReportingService : IReportingService
             if (siteScoped)
             {
                 stock = stock.Where(
-                    x => sites.Contains(x.ConstructionSiteId));
+                    x => (x.ConstructionSiteId.HasValue && sites.Contains(x.ConstructionSiteId.Value)));
             }
 
             var stockTotals = await stock
@@ -1310,6 +1328,8 @@ public sealed class ReportingService : IReportingService
     // never land in the wrong field.
     private static FinancialSummaryResponse ToResponse(Raw r)
     {
+        r.EnsureCurrencyIntegrity();
+
         return new FinancialSummaryResponse(
             TotalBudget: r.Budget,
             TotalExpenses: r.Spent,
@@ -1342,6 +1362,17 @@ public sealed class ReportingService : IReportingService
 
     private sealed class Raw
     {
+        public bool HasCurrencyIntegrityViolation;
+
+        public void EnsureCurrencyIntegrity()
+        {
+            if (HasCurrencyIntegrityViolation)
+            {
+                throw new FinancialCurrencyIntegrityException(
+                    "Report unavailable: financial currency reconciliation is required.");
+            }
+        }
+
         public decimal Budget;
 
         // Expenses
@@ -1376,6 +1407,9 @@ public sealed class ReportingService : IReportingService
 
         public void Add(Raw o)
         {
+            HasCurrencyIntegrityViolation |=
+                o.HasCurrencyIntegrityViolation;
+
             Budget += o.Budget;
             Expenses += o.Expenses;
             FuelCosts += o.FuelCosts;
@@ -1401,7 +1435,8 @@ public sealed class ReportingService : IReportingService
     private sealed record PayrollPaymentRow(
         Guid? PayrollRecordId,
         decimal Amount,
-        Guid? Site);
+        Guid? Site,
+        bool HasInvalidCurrency);
 
     private sealed record PayrollRow(
         Guid Id,
@@ -1410,7 +1445,8 @@ public sealed class ReportingService : IReportingService
         DateOnly PeriodStart,
         DateOnly PeriodEnd,
         PayrollStatus Status,
-        decimal NetPay);
+        decimal NetPay,
+        bool HasInvalidCurrency);
 
     private sealed record AssignmentRow(
         Guid EmployeeId,
@@ -1558,13 +1594,18 @@ public sealed class ReportingService : IReportingService
             .Select(g => new
             {
                 Site = g.Key,
-                Total = g.Sum(b => b.TotalAmount)
+                Total = g.Sum(b => b.TotalAmount),
+                HasInvalidCurrency = g.Any(b =>
+                    b.CurrencyCode != "ETB")
             })
             .ToListAsync(cancellationToken);
 
         foreach (var b in budgets)
         {
-            For(b.Site).Budget += b.Total;
+            var raw = For(b.Site);
+            raw.Budget += b.Total;
+            raw.HasCurrencyIntegrityViolation |=
+                b.HasInvalidCurrency;
         }
 
         // Spent = approved and paid expenses, including tax.
@@ -1573,20 +1614,25 @@ public sealed class ReportingService : IReportingService
             .Where(e =>
                 (!companyId.HasValue || e.CompanyId == companyId.Value) &&
                 !e.IsDeleted &&
-                e.CurrencyCode == "ETB" &&
                 (e.Status == ExpenseStatus.Approved ||
                  e.Status == ExpenseStatus.Paid))
             .GroupBy(e => e.ConstructionSiteId)
             .Select(g => new
             {
                 Site = g.Key,
-                Total = g.Sum(e => e.Amount + e.TaxAmount)
+                Total = g.Sum(e => e.Amount + e.TaxAmount),
+                HasInvalidCurrency = g.Any(e =>
+                    e.CurrencyCode != "ETB" ||
+                    e.ExchangeRate != 1m)
             })
             .ToListAsync(cancellationToken);
 
         foreach (var e in expenses)
         {
-            For(e.Site).Expenses += e.Total;
+            var raw = For(e.Site);
+            raw.Expenses += e.Total;
+            raw.HasCurrencyIntegrityViolation |=
+                e.HasInvalidCurrency;
         }
 
         // Equipment fuel costs are recorded in ETB and belong to their recorded site.
@@ -1613,19 +1659,23 @@ public sealed class ReportingService : IReportingService
             .AsNoTracking()
             .Where(r =>
                 (!companyId.HasValue || r.CompanyId == companyId.Value) &&
-                !r.IsDeleted &&
-                r.CurrencyCode == "ETB")
+                !r.IsDeleted)
             .GroupBy(r => r.SiteId)
             .Select(g => new
             {
                 Site = g.Key,
-                Total = g.Sum(r => r.TotalCost)
+                Total = g.Sum(r => r.TotalCost),
+                HasInvalidCurrency = g.Any(r =>
+                    r.CurrencyCode != "ETB")
             })
             .ToListAsync(cancellationToken);
 
         foreach (var rental in rentalCosts)
         {
-            For(rental.Site).RentalCosts += rental.Total;
+            var raw = For(rental.Site);
+            raw.RentalCosts += rental.Total;
+            raw.HasCurrencyIntegrityViolation |=
+                rental.HasInvalidCurrency;
         }
 
         // Count only completed ETB maintenance work as an incurred cost.
@@ -1634,14 +1684,15 @@ public sealed class ReportingService : IReportingService
             .Where(m =>
                 (!companyId.HasValue || m.CompanyId == companyId.Value) &&
                 !m.IsDeleted &&
-                m.CurrencyCode == "ETB" &&
                 m.Cost.HasValue &&
                 m.CompletedAtUtc.HasValue)
             .Select(m => new
             {
                 m.EquipmentId,
                 CompletedAt = m.CompletedAtUtc!.Value,
-                Cost = m.Cost!.Value
+                Cost = m.Cost!.Value,
+                HasInvalidCurrency =
+                    m.CurrencyCode != "ETB"
             })
             .ToListAsync(cancellationToken);
 
@@ -1688,7 +1739,13 @@ public sealed class ReportingService : IReportingService
                 ? matchingSites[0]
                 : null;
 
-            For(site).EquipmentMaintenanceCosts += maintenance.Cost;
+            var raw = For(site);
+
+            raw.EquipmentMaintenanceCosts +=
+                maintenance.Cost;
+
+            raw.HasCurrencyIntegrityViolation |=
+                maintenance.HasInvalidCurrency;
         }
 
         // Issued invoices and their completed payments are aggregated in SQL.
@@ -1699,14 +1756,16 @@ public sealed class ReportingService : IReportingService
             .Where(p =>
                 (!companyId.HasValue || p.CompanyId == companyId.Value) &&
                 !p.IsDeleted &&
-                p.CurrencyCode == "ETB" &&
                 p.Status == PaymentStatus.Completed &&
                 p.InvoiceId.HasValue)
             .GroupBy(p => p.InvoiceId!.Value)
             .Select(g => new
             {
                 InvoiceId = g.Key,
-                Total = g.Sum(p => p.Amount)
+                Total = g.Sum(p => p.Amount),
+                HasInvalidCurrency = g.Any(p =>
+                    p.CurrencyCode != "ETB" ||
+                    p.ExchangeRate != 1m)
             });
 
         var invoiceRows =
@@ -1715,7 +1774,6 @@ public sealed class ReportingService : IReportingService
                 .Where(i =>
                     (!companyId.HasValue || i.CompanyId == companyId.Value) &&
                     !i.IsDeleted &&
-                    i.CurrencyCode == "ETB" &&
                     i.Status != InvoiceStatus.Cancelled &&
                     i.Status != InvoiceStatus.Draft)
             join project in _dbContext.Projects.AsNoTracking()
@@ -1732,7 +1790,11 @@ public sealed class ReportingService : IReportingService
                         : (Guid?)project.ConstructionSiteId),
                 invoice.Type,
                 invoice.TotalAmount,
-                Paid = paid == null ? 0m : paid.Total
+                Paid = paid == null ? 0m : paid.Total,
+                HasInvalidCurrency =
+                    invoice.CurrencyCode != "ETB" ||
+                    invoice.ExchangeRate != 1m ||
+                    (paid != null && paid.HasInvalidCurrency)
             };
 
         var invoiceRowList = await invoiceRows
@@ -1748,6 +1810,8 @@ public sealed class ReportingService : IReportingService
                 TotalVendorBills = siteGroup.Sum(x =>
                     x.Type == InvoiceType.VendorBill ? x.TotalAmount : 0m),
                 PaidInvoices = siteGroup.Sum(x => x.Paid),
+                HasInvalidCurrency = siteGroup.Any(x =>
+                    x.HasInvalidCurrency),
                 ClientOutstanding = siteGroup.Sum(x =>
                     x.Type == InvoiceType.ClientInvoice
                         ? Math.Max(0m, x.TotalAmount - x.Paid)
@@ -1765,6 +1829,9 @@ public sealed class ReportingService : IReportingService
             raw.ClientInvoiced += invoice.ClientInvoiced;
             raw.TotalVendorBills += invoice.TotalVendorBills;
             raw.PaidInvoices += invoice.PaidInvoices;
+
+            raw.HasCurrencyIntegrityViolation |=
+                invoice.HasInvalidCurrency;
             raw.ClientOutstanding += invoice.ClientOutstanding;
             raw.VendorOutstanding += invoice.VendorOutstanding;
         }
@@ -1777,7 +1844,6 @@ public sealed class ReportingService : IReportingService
             .Where(p =>
                 (!companyId.HasValue || p.CompanyId == companyId.Value) &&
                 !p.IsDeleted &&
-                p.CurrencyCode == "ETB" &&
                 p.Status == PaymentStatus.Completed &&
                 !p.PayrollRecordId.HasValue)
             .GroupBy(p =>
@@ -1786,10 +1852,25 @@ public sealed class ReportingService : IReportingService
                         (p.Invoice.Project != null
                             ? (Guid?)p.Invoice.Project.ConstructionSiteId
                             : null))
-                    : p.ConstructionSiteId)
+                    : p.PurchaseOrder != null
+                        ? p.PurchaseOrder.ConstructionSiteId
+                        : p.ConstructionSiteId)
             .Select(g => new
             {
                 Site = g.Key,
+                HasInvalidCurrency = g.Any(p =>
+                    p.CurrencyCode != "ETB" ||
+                    p.ExchangeRate != 1m ||
+                    (p.Invoice != null &&
+                     (p.Invoice.CurrencyCode != "ETB" ||
+                      p.Invoice.ExchangeRate != 1m)) ||
+                    (p.PurchaseOrder != null &&
+                     (p.PurchaseOrder.CurrencyCode != "ETB" ||
+                      p.PurchaseOrder.ExchangeRate != 1m)) ||
+                    (p.Invoice != null &&
+                     p.Invoice.PurchaseOrder != null &&
+                     (p.Invoice.PurchaseOrder.CurrencyCode != "ETB" ||
+                      p.Invoice.PurchaseOrder.ExchangeRate != 1m))),
                 PurchaseOrderPayments = g.Sum(p =>
                     p.Direction == PaymentDirection.Outgoing &&
                     (p.PurchaseOrderId.HasValue ||
@@ -1798,20 +1879,18 @@ public sealed class ReportingService : IReportingService
                         ? p.Amount
                         : 0m),
                 NonPoInvoicePayments = g.Sum(p =>
+                    p.Direction == PaymentDirection.Outgoing &&
                     p.Invoice != null &&
                     (p.Invoice.Type == InvoiceType.ClientInvoice ||
                      p.Invoice.Type == InvoiceType.VendorBill) &&
-                    !(p.Direction == PaymentDirection.Outgoing &&
-                      (p.PurchaseOrderId.HasValue ||
-                       p.Invoice.PurchaseOrderId.HasValue))
+                    !p.PurchaseOrderId.HasValue &&
+                    !p.Invoice.PurchaseOrderId.HasValue
                         ? p.Amount
                         : 0m),
                 PaymentsIn = g.Sum(p =>
-                    (p.Invoice != null &&
-                     p.Invoice.Type == InvoiceType.ClientInvoice) ||
-                    ((p.Invoice == null ||
-                      p.Invoice.Type != InvoiceType.VendorBill) &&
-                     p.Direction == PaymentDirection.Incoming)
+                    p.Direction == PaymentDirection.Incoming &&
+                    (p.Invoice == null ||
+                     p.Invoice.Type == InvoiceType.ClientInvoice)
                         ? p.Amount
                         : 0m)
             })
@@ -1823,6 +1902,9 @@ public sealed class ReportingService : IReportingService
             raw.PurchaseOrderPayments += payment.PurchaseOrderPayments;
             raw.NonPoInvoicePayments += payment.NonPoInvoicePayments;
             raw.PaymentsIn += payment.PaymentsIn;
+
+            raw.HasCurrencyIntegrityViolation |=
+                payment.HasInvalidCurrency;
         }
 
         // Keep payroll payment details because their site allocation is
@@ -1832,7 +1914,6 @@ public sealed class ReportingService : IReportingService
             .Where(p =>
                 (!companyId.HasValue || p.CompanyId == companyId.Value) &&
                 !p.IsDeleted &&
-                p.CurrencyCode == "ETB" &&
                 p.Status == PaymentStatus.Completed &&
                 p.PayrollRecordId.HasValue)
             .Select(p => new PayrollPaymentRow(
@@ -1843,7 +1924,9 @@ public sealed class ReportingService : IReportingService
                         (p.Invoice.Project != null
                             ? (Guid?)p.Invoice.Project.ConstructionSiteId
                             : null))
-                    : p.ConstructionSiteId))
+                    : p.ConstructionSiteId,
+                p.CurrencyCode != "ETB" ||
+                p.ExchangeRate != 1m))
             .ToListAsync(cancellationToken);
 
         var recordsWithPayment = payrollPayments
@@ -1858,7 +1941,6 @@ public sealed class ReportingService : IReportingService
                 .Where(r =>
                     (!companyId.HasValue || r.CompanyId == companyId.Value) &&
                     !r.IsDeleted &&
-                    r.CurrencyCode == "ETB" &&
                     (r.Status == PayrollStatus.Paid ||
                      recordsWithPayment.Contains(r.Id)))
                 .Select(r => new PayrollRow(
@@ -1868,7 +1950,8 @@ public sealed class ReportingService : IReportingService
                     r.PeriodStart,
                     r.PeriodEnd,
                     r.Status,
-                    r.NetPay))
+                    r.NetPay,
+                    r.CurrencyCode != "ETB"))
                 .ToListAsync(cancellationToken))
             .ToDictionary(r => r.Id);
 
@@ -1905,21 +1988,38 @@ public sealed class ReportingService : IReportingService
                     payment.PayrollRecordId!.Value,
                     out var record))
             {
-                For(payment.Site).PayrollPaid += payment.Amount;
+                var raw = For(payment.Site);
+
+                raw.PayrollPaid += payment.Amount;
+                raw.HasCurrencyIntegrityViolation |=
+                    payment.HasInvalidCurrency;
+
                 continue;
             }
+
+            var hasInvalidCurrency =
+                payment.HasInvalidCurrency ||
+                record.HasInvalidCurrency;
 
             // Company-scope payroll must always remain at company level.
             if (record.EmployeeScope == EmployeeScope.Company)
             {
-                For(null).PayrollPaid += payment.Amount;
+                var raw = For(null);
+
+                raw.PayrollPaid += payment.Amount;
+                raw.HasCurrencyIntegrityViolation |=
+                    hasInvalidCurrency;
                 continue;
             }
 
             // For site-scope employees, an explicit payment site takes priority.
             if (payment.Site.HasValue)
             {
-                For(payment.Site).PayrollPaid += payment.Amount;
+                var raw = For(payment.Site);
+
+                raw.PayrollPaid += payment.Amount;
+                raw.HasCurrencyIntegrityViolation |=
+                    hasInvalidCurrency;
                 continue;
             }
 
@@ -1928,7 +2028,11 @@ public sealed class ReportingService : IReportingService
                          record,
                          AssignmentsOf(record.EmployeeId)))
             {
-                For(site).PayrollPaid += amount;
+                var raw = For(site);
+
+                raw.PayrollPaid += amount;
+                raw.HasCurrencyIntegrityViolation |=
+                    hasInvalidCurrency;
             }
         }
 

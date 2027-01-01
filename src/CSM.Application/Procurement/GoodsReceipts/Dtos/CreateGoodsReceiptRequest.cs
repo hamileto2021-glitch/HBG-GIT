@@ -6,7 +6,7 @@ public sealed class CreateGoodsReceiptRequest
 
     public Guid PurchaseOrderId { get; set; }
 
-    public Guid ConstructionSiteId { get; set; }
+    public Guid? ConstructionSiteId { get; set; }
 
     public string ReceiptNumber { get; set; } = string.Empty;
 

@@ -64,14 +64,15 @@ public sealed class StockMovementsController : ControllerBase
         [FromQuery] DateTime? toUtc,
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        [FromQuery] bool companyOnly = false)
     {
         try
         {
             var result = await _stockMovementService.GetPagedAsync(
                 GetCurrentUserId(), constructionSiteId, materialId,
                 movementType, fromUtc, toUtc, pageNumber, pageSize,
-                cancellationToken);
+                cancellationToken, companyOnly);
             return Ok(result);
         }
         catch (ManagementException ex)

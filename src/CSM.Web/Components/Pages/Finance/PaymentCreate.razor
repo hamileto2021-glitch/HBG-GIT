@@ -438,7 +438,7 @@ else
             if (_payablePurchaseOrders.Count == 0)
                 _error = SiteId.HasValue
                     ? "No eligible purchase orders with an outstanding balance were found for this site."
-                    : "Company-level purchase orders are not currently supported. Pay site purchase orders through their respective site finance pages.";
+                    : "No eligible company purchase orders with an outstanding balance were found.";
 
             return;
         }
@@ -476,10 +476,9 @@ else
 
     private bool MatchesPurchaseOrderScope(PurchaseOrderResponse order)
     {
-        // All existing purchase orders require a construction site.
-        // Company-level PO support will be introduced separately.
-        return SiteId.HasValue &&
-               order.ConstructionSiteId == SiteId.Value;
+        // Null identifies company-level procurement.
+        // Payments must match the purchase order scope exactly.
+        return order.ConstructionSiteId == SiteId;
     }
 
     private Task PurchaseOrderChanged()
