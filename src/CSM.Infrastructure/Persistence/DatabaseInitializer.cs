@@ -35,8 +35,16 @@ public static class DatabaseInitializer
 
             await executionStrategy.ExecuteAsync(async () =>
             {
+                // A retry must not reuse entities tracked by a rolled-back attempt.
+                dbContext.ChangeTracker.Clear();
                 await using var transaction = await dbContext.Database
                     .BeginTransactionAsync(cancellationToken);
+
+                // Serialize all cooperating CSM seeders in this PostgreSQL database.
+                // The transaction releases this lock on commit, rollback or disconnect.
+                await dbContext.Database.ExecuteSqlRawAsync(
+                    "SELECT pg_advisory_xact_lock(6842190127314721)",
+                    cancellationToken);
 
                 await SeedRolesAsync(dbContext, cancellationToken);
 

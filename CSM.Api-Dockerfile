@@ -1,32 +1,54 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
 WORKDIR /source
-COPY src/ ./src/
-COPY ConstructionSiteManagement.slnx ./
+
+# Restore separately so application changes can reuse the restore layer.
+COPY src/CSM.Application/CSM.Application.csproj src/CSM.Application/
+COPY src/CSM.Domain/CSM.Domain.csproj src/CSM.Domain/
+COPY src/CSM.Infrastructure/CSM.Infrastructure.csproj src/CSM.Infrastructure/
+COPY src/CSM.Infrastructure.PostgreSqlMigrations/CSM.Infrastructure.PostgreSqlMigrations.csproj src/CSM.Infrastructure.PostgreSqlMigrations/
+COPY src/CSM.Api/CSM.Api.csproj src/CSM.Api/
 RUN dotnet restore src/CSM.Api/CSM.Api.csproj
+
+COPY src/ ./src/
 RUN dotnet publish src/CSM.Api/CSM.Api.csproj \
     --configuration Release \
     --no-restore \
-    --output /app/publish
+    --output /app/publish \
+    /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS runtime
+USER root
 WORKDIR /app
 
+# PGDG signs repository metadata with a repository-scoped public key.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libgssapi-krb5-2 \
-        ca-certificates \
-        curl \
-        gnupg \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
     && install -d /usr/share/postgresql-common/pgdg \
-    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-       | gpg --dearmor -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg \
-    && . /etc/os-release \
-    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
-       > /etc/apt/sources.list.d/pgdg.list \
+    && curl --fail --silent --show-error --location \
+        https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        --output /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && chmod 0644 /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt/ noble-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-18 \
+    && apt-get install -y --no-install-recommends postgresql-client-18 libgssapi-krb5-2 \
     && rm -rf /var/lib/apt/lists/*
 
-EXPOSE 10000
-COPY --from=build /app/publish .
-ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-10000} exec dotnet CSM.Api.dll"]
+# Application binaries remain root-owned; only explicit data paths are writable.
+COPY --from=build /app/publish/ ./
+RUN chmod -R go-w /app
+RUN install -d -o app -g app -m 0750 \
+    /app/App_Data /app/App_Data/daily-progress \
+    /app/wwwroot/uploads /app/wwwroot/uploads/documents \
+    /app/wwwroot/uploads/daily-progress
+
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
+USER $APP_UID
+STOPSIGNAL SIGTERM
+
+# Liveness must not depend on PostgreSQL or other external services.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD status="$(curl --noproxy '*' --fail --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/health/live)" && test "$status" = 200
+
+ENTRYPOINT ["dotnet", "CSM.Api.dll"]

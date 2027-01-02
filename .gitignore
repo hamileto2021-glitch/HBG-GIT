@@ -16,7 +16,11 @@
 # Local environment and secrets
 .env
 .env.*
+*.env
+*.env.*
 !.env.example
+!/deploy/api.env.example
+!/deploy/web.env.example
 
 # OS files
 Thumbs.db
@@ -25,9 +29,7 @@ Thumbs.db
 node_modules/
 
 # Local application configuration
-**/appsettings.Development.json
-**/appsettings.*.local.json
-**/appsettings.Production.json
+**/appsettings.*.json
 
 # Credentials, certificates and signing keys
 secrets.json
@@ -42,3 +44,42 @@ secrets.json
 
 # Local backup copies
 *.bak
+
+# Additional private credentials and key material
+*.key
+*.crt
+*.cer
+*.der
+*.ppk
+id_rsa
+id_ed25519
+credentials.json
+service-account.json
+*.secrets.json
+secrets/
+certificates/
+data-protection-keys/
+
+# Database dumps and local operational data
+*.dump
+*.pgdump
+*.backup
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+backups/
+pgdata/
+wwwroot/uploads/
+**/wwwroot/uploads/
+**/App_Data/
+
+# Temporary source copies and generated patches
+*.cs.*-backup
+*.razor.*-backup
+*.orig
+*.rej

@@ -14,7 +14,65 @@ mobile/
 *.userosscache
 *.sln.docstates
 
-appsettings.Development.json
+**/appsettings.*.json
 
 TestResults/
 coverage/
+
+# Local environment and secret files (including templates)
+**/.env
+**/.env.*
+**/*.env
+**/*.env.*
+**/secrets.json
+**/*.secrets.json
+**/credentials.json
+**/service-account.json
+**/secrets/
+**/certificates/
+**/data-protection-keys/
+
+# Private keys, certificates and signing material
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.keystore
+**/*.jks
+**/*.key
+**/*.crt
+**/*.cer
+**/*.der
+**/*.ppk
+**/id_rsa
+**/id_ed25519
+
+# Database backups, local database files and uploaded documents
+**/*.dump
+**/*.pgdump
+**/*.backup
+**/*.sql.gz
+**/*.sql.bz2
+**/*.sql.xz
+**/*.sql.zst
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/backups/
+**/pgdata/
+**/wwwroot/uploads/
+**/App_Data/
+
+# Temporary source copies and local tooling output
+**/*.bak
+**/*.cs.*-backup
+**/*.razor.*-backup
+**/*.orig
+**/*.rej
+**/*.patch
+**/*.log
+**/buildlog.txt
+**/TestResults/
+**/coverage/
+**/node_modules/
+**/.git

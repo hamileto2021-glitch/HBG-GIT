@@ -12,26 +12,27 @@ using Microsoft.AspNetCore.Localization;
 
 
 var builder = WebApplication.CreateBuilder(args);
+var trustedProxyOptions = TrustedReverseProxy.CreateOptions(builder.Configuration);
+
+if (!builder.Environment.IsDevelopment())
+{
+    ProductionConfigurationValidator.ValidateWeb(builder.Configuration);
+}
+
 builder.Services.AddLocalization();
 
-builder.Services.AddApplicationDbContext(builder.Configuration);
+builder.Services.AddApplicationDbContext(builder.Configuration,
+    requireVerifiedTls: !builder.Environment.IsDevelopment());
 
 builder.Services
     .AddDataProtection()
-    .SetApplicationName("CSM.Web")
-    .PersistKeysToDbContext<ApplicationDbContext>();
+    .PersistKeysToDbContext<ApplicationDbContext>()
+    .Configure(builder.Configuration, builder.Environment.IsDevelopment(),
+        isApi: false);
 
 
 
 var apiBaseUrl = builder.Configuration["ApiSettings:BaseUrl"];
-var apiHost = builder.Configuration["CSM_API_HOST"];
-if (string.IsNullOrWhiteSpace(apiBaseUrl) &&
-    !builder.Environment.IsDevelopment() &&
-    !string.IsNullOrWhiteSpace(apiHost))
-{
-    apiBaseUrl = $"https://{apiHost.TrimEnd('/')}/api/";
-}
-
 if (!Uri.TryCreate(apiBaseUrl, UriKind.Absolute, out var apiUri) ||
     !apiUri.AbsolutePath.EndsWith("/api/", StringComparison.OrdinalIgnoreCase) ||
     !string.IsNullOrEmpty(apiUri.Query) ||
@@ -46,12 +47,12 @@ if (!Uri.TryCreate(apiBaseUrl, UriKind.Absolute, out var apiUri) ||
 }
 
 var allowedHosts =
-    builder.Configuration["AllowedHosts"] ??
-    builder.Configuration["RENDER_EXTERNAL_HOSTNAME"];
+    builder.Configuration["AllowedHosts"];
 if (!builder.Environment.IsDevelopment() &&
     (string.IsNullOrWhiteSpace(allowedHosts) ||
-     allowedHosts.Split(',', StringSplitOptions.TrimEntries)
-         .Any(host => host.Length == 0 || host.Contains('*'))))
+     allowedHosts.Split(';', StringSplitOptions.TrimEntries)
+         .Any(host => host.Length == 0 || host.Contains('*') ||
+                      host.Contains(','))))
 {
     throw new InvalidOperationException(
         "Configure AllowedHosts with the deployed web hostname(s).");
@@ -163,7 +164,11 @@ builder.Services.AddScoped<
 
 builder.Services.AddScoped<IOfflineSyncApi, OfflineSyncApi>();
 
+ServiceHealth.AddChecks(builder.Services, apiUri);
+
 var app = builder.Build();
+
+app.UseTrustedReverseProxy(trustedProxyOptions);
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())
@@ -171,6 +176,8 @@ if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
     app.UseHsts();
 }
+
+app.UseServiceHealth(includeApi: true);
 
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 

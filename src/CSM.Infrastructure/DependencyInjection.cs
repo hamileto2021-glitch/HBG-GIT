@@ -101,137 +101,37 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddApplicationDbContext(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool requireVerifiedTls = false)
     {
-        var databaseProvider =
-            configuration["Database:Provider"] ?? "PostgreSQL";
-        var connectionString =
-            configuration.GetConnectionString("DefaultConnection");
-
-        if (string.Equals(
-                databaseProvider,
-                "PostgreSQL",
-                StringComparison.OrdinalIgnoreCase))
-        {
-            if (string.IsNullOrWhiteSpace(connectionString))
-            {
-                connectionString = configuration["DATABASE_URL"];
-            }
-
-            if (Uri.TryCreate(
-                    connectionString,
-                    UriKind.Absolute,
-                    out var databaseUri) &&
-                (databaseUri.Scheme == "postgres" ||
-                 databaseUri.Scheme == "postgresql"))
-            {
-                var credentials = databaseUri.UserInfo.Split(
-                    ':',
-                    2,
-                    StringSplitOptions.None);
-                if (credentials.Length != 2 ||
-                    string.IsNullOrWhiteSpace(credentials[0]) ||
-                    string.IsNullOrWhiteSpace(credentials[1]) ||
-                    string.IsNullOrWhiteSpace(databaseUri.AbsolutePath.Trim('/')))
-                {
-                    throw new InvalidOperationException(
-                        "DATABASE_URL must include a database name, username, and password.");
-                }
-
-                var sslMode = Npgsql.SslMode.Require;
-
-                foreach (var parameter in databaseUri.Query
-                    .TrimStart('?')
-                    .Split('&', StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var parts = parameter.Split('=', 2);
-
-                    if (parts.Length != 2 ||
-                        !string.Equals(
-                            Uri.UnescapeDataString(parts[0]),
-                            "sslmode",
-                            StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    var requestedSslMode = Uri.UnescapeDataString(
-                        parts[1].Replace('+', ' '));
-
-                    sslMode = requestedSslMode.ToLowerInvariant() switch
-                    {
-                        "disable" => Npgsql.SslMode.Disable,
-                        "allow" => Npgsql.SslMode.Allow,
-                        "prefer" => Npgsql.SslMode.Prefer,
-                        "require" => Npgsql.SslMode.Require,
-                        "verify-ca" => Npgsql.SslMode.VerifyCA,
-                        "verify-full" => Npgsql.SslMode.VerifyFull,
-                        _ => throw new InvalidOperationException(
-                            "DATABASE_URL contains an unsupported sslmode value.")
-                    };
-
-                    break;
-                }
-
-                connectionString = new Npgsql.NpgsqlConnectionStringBuilder
-                {
-                    Host = databaseUri.Host,
-                    Port = databaseUri.IsDefaultPort || databaseUri.Port < 1
-                        ? 5432
-                        : databaseUri.Port,
-                    Database = Uri.UnescapeDataString(
-                        databaseUri.AbsolutePath.Trim('/')),
-                    Username = Uri.UnescapeDataString(credentials[0]),
-                    Password = Uri.UnescapeDataString(credentials[1]),
-                    SslMode = sslMode
-                }.ConnectionString;
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException(
-                "Configure ConnectionStrings:DefaultConnection or DATABASE_URL.");
-        }
+        var connection =
+            PostgreSqlConnectionConfiguration.Resolve(configuration, requireVerifiedTls);
 
         services.AddDbContext<ApplicationDbContext>(options =>
         {
-            switch (databaseProvider.Trim().ToLowerInvariant())
-            {
-                case "sqlserver":
-                    options.UseSqlServer(
-                        connectionString,
-                        sqlOptions => sqlOptions.EnableRetryOnFailure(
-                            maxRetryCount: 5,
-                            maxRetryDelay: TimeSpan.FromSeconds(10),
-                            errorNumbersToAdd: null));
-                    break;
-                case "postgresql":
-                    options.UseNpgsql(
-                        connectionString,
-                        postgresOptions =>
-                        {
-                            postgresOptions.MigrationsAssembly(
-                                "CSM.Infrastructure.PostgreSqlMigrations");
-                            postgresOptions.EnableRetryOnFailure(
-                                maxRetryCount: 5,
-                                maxRetryDelay: TimeSpan.FromSeconds(10),
-                                errorCodesToAdd: null);
-                        });
-                    break;
-                default:
-                    throw new InvalidOperationException(
-                        $"Unsupported Database:Provider '{databaseProvider}'. Use SqlServer or PostgreSQL.");
-            }
+            options.UseNpgsql(
+                connection.ConnectionString,
+                postgresOptions =>
+                {
+                    postgresOptions.MigrationsAssembly(
+                        "CSM.Infrastructure.PostgreSqlMigrations");
+
+                    postgresOptions.EnableRetryOnFailure(
+                        maxRetryCount: 5,
+                        maxRetryDelay: TimeSpan.FromSeconds(10),
+                        errorCodesToAdd: null);
+                });
         });
+
         return services;
     }
 
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool requireVerifiedTls = false)
     {
-        AddApplicationDbContext(services, configuration);
+        AddApplicationDbContext(services, configuration, requireVerifiedTls);
 
         services.AddSingleton<IAmazonS3>(_ =>
         {

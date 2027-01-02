@@ -1,15 +1,39 @@
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble AS build
 WORKDIR /source
-COPY src/ ./src/
-COPY ConstructionSiteManagement.slnx ./
+
+# Restore separately so application changes can reuse the restore layer.
+COPY src/CSM.Application/CSM.Application.csproj src/CSM.Application/
+COPY src/CSM.Domain/CSM.Domain.csproj src/CSM.Domain/
+COPY src/CSM.Infrastructure/CSM.Infrastructure.csproj src/CSM.Infrastructure/
+COPY src/CSM.Web/CSM.Web.csproj src/CSM.Web/
 RUN dotnet restore src/CSM.Web/CSM.Web.csproj
+
+COPY src/ ./src/
 RUN dotnet publish src/CSM.Web/CSM.Web.csproj \
     --configuration Release \
     --no-restore \
-    --output /app/publish
+    --output /app/publish \
+    /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS runtime
+USER root
 WORKDIR /app
-EXPOSE 10000
-COPY --from=build /app/publish .
-ENTRYPOINT ["sh", "-c", "ASPNETCORE_HTTP_PORTS=${PORT:-10000} exec dotnet CSM.Web.dll"]
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Application binaries remain root-owned; only explicit data paths are writable.
+COPY --from=build /app/publish/ ./
+RUN chmod -R go-w /app
+
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
+USER $APP_UID
+STOPSIGNAL SIGTERM
+
+# Liveness must not depend on PostgreSQL or other external services.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD status="$(curl --noproxy '*' --fail --silent --show-error --max-time 3 --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/health/live)" && test "$status" = 200
+
+ENTRYPOINT ["dotnet", "CSM.Web.dll"]

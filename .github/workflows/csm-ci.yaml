@@ -1,0 +1,131 @@
+name: CSM API and Web CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: csm-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: CSM_PHASE2_TEST
+          POSTGRES_USER: u0_a407
+          POSTGRES_PASSWORD: ci-only-postgres-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U u0_a407 -d CSM_PHASE2_TEST"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DOTNET_ENVIRONMENT: Development
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_NOLOGO: 'true'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      Database__Provider: PostgreSQL
+      Database__ApplyMigrationsOnStartup: 'false'
+      Database__InitializeOnStartup: 'false'
+      Database__MaintenanceMode: 'false'
+      ConnectionStrings__DefaultConnection: Host=127.0.0.1;Port=5432;Database=CSM_PHASE2_TEST;Username=u0_a407;SSL Mode=Disable
+      # Public, disposable CI fixtures only. Never substitute production secrets.
+      PGPASSWORD: ci-only-postgres-password
+      Jwt__Issuer: CSM.Api
+      Jwt__Audience: CSM.Client
+      Jwt__SecretKey: CI-only-signing-key-never-use-in-production-42b79815
+      AllowedHosts: '*'
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore and enforce NuGet security audit
+        shell: bash
+        run: |
+          dotnet restore tests/CSM.Infrastructure.TestHarness/CSM.Infrastructure.TestHarness.csproj \
+            -p:NuGetAudit=true -p:NuGetAuditMode=all \
+            -warnaserror:NU1900,NU1903,NU1904,NU1905
+          dotnet restore ConstructionSiteManagement.slnx \
+            -p:NuGetAudit=true -p:NuGetAuditMode=all \
+            -warnaserror:NU1900,NU1903,NU1904,NU1905
+
+      - name: Release build
+        shell: bash
+        run: |
+          dotnet build ConstructionSiteManagement.slnx -c Release --no-restore
+          dotnet build tests/CSM.Infrastructure.TestHarness/CSM.Infrastructure.TestHarness.csproj -c Release --no-restore
+
+      - name: Verify EF model and migration snapshot
+        shell: bash
+        run: |
+          dotnet tool install dotnet-ef --version 10.0.10 --tool-path "$RUNNER_TEMP/csm-ef"
+          "$RUNNER_TEMP/csm-ef/dotnet-ef" migrations has-pending-model-changes \
+            --project src/CSM.Infrastructure.PostgreSqlMigrations \
+            --startup-project src/CSM.Api \
+            --context ApplicationDbContext --configuration Release --no-build
+
+      - name: Initialize disposable PostgreSQL database
+        shell: bash
+        env:
+          Database__MaintenanceMode: 'true'
+          Database__ApplyMigrationsOnStartup: 'true'
+          Database__InitializeOnStartup: 'true'
+          CSM_BOOTSTRAP_ADMIN_PASSWORD: CI-only-bootstrap-password-8c0d3b19!
+        run: |
+          timeout 180s dotnet src/CSM.Api/bin/Release/net10.0/CSM.Api.dll \
+            --contentRoot "$GITHUB_WORKSPACE/src/CSM.Api"
+
+      - name: Full regression harness
+        shell: bash
+        run: |
+          dotnet tests/CSM.Infrastructure.TestHarness/bin/Release/net10.0/CSM.Infrastructure.TestHarness.dll
+
+      - name: Build API and Web images
+        shell: bash
+        run: |
+          docker build --pull -f CSM.Api-Dockerfile -t hbg-csm-api:local .
+          docker build --pull -f CSM.Web-Dockerfile -t hbg-csm-web:local .
+          sh deploy/check-container-images.sh
+
+      - name: Run container health smoke tests
+        shell: bash
+        env:
+          CI_NETWORK: ${{ job.services.postgres.network }}
+        run: |
+          bash deploy/ci-container-health.sh
+
+      - name: Scan container images for high and critical vulnerabilities
+        shell: bash
+        run: |
+          scan_dir=$(mktemp -d "$RUNNER_TEMP/csm-image-scan.XXXXXX")
+          trap 'rm -rf "$scan_dir"' EXIT
+          mkdir "$scan_dir/cache"
+          for image in hbg-csm-api:local hbg-csm-web:local; do
+            docker save "$image" -o "$scan_dir/image.tar"
+            docker run --rm --cap-drop=ALL --security-opt=no-new-privileges:true \
+              --mount "type=bind,src=$scan_dir/image.tar,dst=/scan/image.tar,readonly" \
+              --mount "type=bind,src=$scan_dir/cache,dst=/cache" \
+              aquasec/trivy:0.77.0 image --cache-dir /cache \
+              --input /scan/image.tar --scanners vuln --severity HIGH,CRITICAL \
+              --exit-code 1 --timeout 10m
+            rm "$scan_dir/image.tar"
+          done

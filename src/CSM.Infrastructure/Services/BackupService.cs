@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
 using CSM.Application.Common.Backup;
+using CSM.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 
 namespace CSM.Infrastructure.Services;
@@ -9,10 +11,12 @@ namespace CSM.Infrastructure.Services;
 public sealed class BackupService : IBackupService
 {
     private readonly IConfiguration _configuration;
+    private readonly IHostEnvironment _environment;
 
-    public BackupService(IConfiguration configuration)
+    public BackupService(IConfiguration configuration, IHostEnvironment environment)
     {
         _configuration = configuration;
+        _environment = environment;
     }
 
     public async Task<string> CreateBackupAsync(
@@ -150,112 +154,21 @@ public sealed class BackupService : IBackupService
 
     private PostgresConnectionSettings GetConnectionSettings()
     {
-        var connectionString =
-            _configuration.GetConnectionString("DefaultConnection");
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            connectionString = _configuration["DATABASE_URL"];
-        }
-
-        if (string.IsNullOrWhiteSpace(connectionString))
-        {
-            throw new InvalidOperationException(
-                "Configure ConnectionStrings:DefaultConnection or DATABASE_URL.");
-        }
-
-        NpgsqlConnectionStringBuilder builder;
-
-        if (Uri.TryCreate(
-                connectionString,
-                UriKind.Absolute,
-                out var databaseUri) &&
-            (databaseUri.Scheme == "postgres" ||
-             databaseUri.Scheme == "postgresql"))
-        {
-            var credentials = databaseUri.UserInfo.Split(
-                ':',
-                2,
-                StringSplitOptions.None);
-
-            if (credentials.Length != 2 ||
-                string.IsNullOrWhiteSpace(credentials[0]) ||
-                string.IsNullOrWhiteSpace(credentials[1]) ||
-                string.IsNullOrWhiteSpace(
-                    databaseUri.AbsolutePath.Trim('/')))
-            {
-                throw new InvalidOperationException(
-                    "DATABASE_URL must include a database name, username, and password.");
-            }
-
-            var sslMode = Npgsql.SslMode.Require;
-
-            foreach (var parameter in databaseUri.Query
-                .TrimStart('?')
-                .Split('&', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var parts = parameter.Split('=', 2);
-
-                if (parts.Length != 2 ||
-                    !string.Equals(
-                        Uri.UnescapeDataString(parts[0]),
-                        "sslmode",
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                var requestedSslMode = Uri.UnescapeDataString(
-                    parts[1].Replace('+', ' '));
-
-                sslMode = requestedSslMode.ToLowerInvariant() switch
-                {
-                    "disable" => Npgsql.SslMode.Disable,
-                    "allow" => Npgsql.SslMode.Allow,
-                    "prefer" => Npgsql.SslMode.Prefer,
-                    "require" => Npgsql.SslMode.Require,
-                    "verify-ca" => Npgsql.SslMode.VerifyCA,
-                    "verify-full" => Npgsql.SslMode.VerifyFull,
-                    _ => throw new InvalidOperationException(
-                        "DATABASE_URL contains an unsupported sslmode value.")
-                };
-
-                break;
-            }
-
-            builder = new NpgsqlConnectionStringBuilder
-            {
-                Host = databaseUri.Host,
-                Port = databaseUri.IsDefaultPort || databaseUri.Port < 1
-                    ? 5432
-                    : databaseUri.Port,
-                Database = Uri.UnescapeDataString(
-                    databaseUri.AbsolutePath.Trim('/')),
-                Username = Uri.UnescapeDataString(credentials[0]),
-                Password = Uri.UnescapeDataString(credentials[1]),
-                SslMode = sslMode
-            };
-        }
-        else
-        {
-            builder = new NpgsqlConnectionStringBuilder(
-                connectionString);
-        }
-
-        if (string.IsNullOrWhiteSpace(builder.Host) ||
-            string.IsNullOrWhiteSpace(builder.Database))
-        {
-            throw new InvalidOperationException(
-                "The PostgreSQL connection configuration must include a host and database.");
-        }
+        var requireVerifiedTls = !_environment.IsDevelopment();
+        var builder = PostgreSqlConnectionConfiguration.Resolve(
+            _configuration, requireVerifiedTls);
 
         return new PostgresConnectionSettings(
-            builder.Host,
+            builder.Host ?? throw new InvalidOperationException(
+                "The PostgreSQL host is required."),
             builder.Port,
-            builder.Database,
+            builder.Database ?? throw new InvalidOperationException(
+                "The PostgreSQL database is required."),
             builder.Username ?? string.Empty,
             builder.Password ?? string.Empty,
-            GetPostgresSslMode(builder.SslMode));
+            GetPostgresSslMode(builder.SslMode),
+            builder.RootCertificate,
+            requireVerifiedTls);
     }
 
     private static string GetPostgresSslMode(Npgsql.SslMode sslMode)
@@ -300,6 +213,15 @@ public sealed class BackupService : IBackupService
 
         startInfo.Environment["PGSSLMODE"] =
             connection.SslMode;
+
+        if (!string.IsNullOrWhiteSpace(connection.RootCertificate))
+            startInfo.Environment["PGSSLROOTCERT"] = connection.RootCertificate;
+        else if (connection.RequireVerifiedTls)
+            // PostgreSQL client 18 supports the system CA trust store.
+            startInfo.Environment["PGSSLROOTCERT"] = "system";
+
+        if (connection.RequireVerifiedTls)
+            startInfo.Environment["PGGSSENCMODE"] = "disable";
 
         using var process = new Process
         {
@@ -355,5 +277,7 @@ public sealed class BackupService : IBackupService
         string Database,
         string Username,
         string Password,
-        string SslMode);
+        string SslMode,
+        string? RootCertificate,
+        bool RequireVerifiedTls);
 }

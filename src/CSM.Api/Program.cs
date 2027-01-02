@@ -17,13 +17,23 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+var trustedProxyOptions = TrustedReverseProxy.CreateOptions(builder.Configuration);
+
+if (!builder.Environment.IsDevelopment())
+{
+    ProductionConfigurationValidator.ValidateApi(builder.Configuration);
+}
+
 
 builder.Services
     .AddDataProtection()
-    .PersistKeysToDbContext<ApplicationDbContext>();
+    .PersistKeysToDbContext<ApplicationDbContext>()
+    .Configure(builder.Configuration, builder.Environment.IsDevelopment(),
+        isApi: true);
 
 // Infrastructure
-builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddInfrastructure(builder.Configuration,
+    requireVerifiedTls: !builder.Environment.IsDevelopment());
 builder.Services.AddScoped<NotificationHelper>();
 builder.Services.AddScoped<EquipmentFuelLogService>();
 builder.Services.AddScoped<EquipmentRentalCostService>();
@@ -78,12 +88,12 @@ if (invalidOrigins.Length > 0)
 }
 
 var allowedHosts =
-    builder.Configuration["AllowedHosts"] ??
-    builder.Configuration["RENDER_EXTERNAL_HOSTNAME"];
+    builder.Configuration["AllowedHosts"];
 if (!builder.Environment.IsDevelopment() &&
     (string.IsNullOrWhiteSpace(allowedHosts) ||
-     allowedHosts.Split(',', StringSplitOptions.TrimEntries)
-         .Any(host => host.Length == 0 || host.Contains('*'))))
+     allowedHosts.Split(';', StringSplitOptions.TrimEntries)
+         .Any(host => host.Length == 0 || host.Contains('*') ||
+                      host.Contains(','))))
 {
     throw new InvalidOperationException(
         "Configure AllowedHosts with the deployed API hostname(s).");
@@ -169,7 +179,18 @@ builder.Services.AddRateLimiter(options =>
 
 });
 
+ServiceHealth.AddChecks(builder.Services);
+
 var app = builder.Build();
+
+app.UseTrustedReverseProxy(trustedProxyOptions);
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseServiceHealth(includeApi: false);
 
 app.Use(async (context, next) =>
 {
@@ -334,42 +355,31 @@ app.UseAuthorization();
 
 app.MapControllers();
 
-app.MapGet("/health/live", () =>
-    Results.Ok(new { status = "healthy" }))
-    .AllowAnonymous();
+var databaseStartup = DatabaseStartupPolicy.Resolve(
+    app.Configuration, app.Environment.IsDevelopment());
 
-app.MapGet("/health", async (
-    ApplicationDbContext dbContext,
-    CancellationToken cancellationToken) =>
-{
-    try
+if (!await databaseStartup.ExecuteAsync(
+    async cancellationToken =>
     {
-        var canConnect = await dbContext.Database
-            .CanConnectAsync(cancellationToken);
-
-        return canConnect
-            ? Results.Ok(new { status = "healthy", database = "connected" })
-            : Results.Json(
-                new { status = "unhealthy", database = "unavailable" },
-                statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-    catch
+        await using var scope = app.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider
+            .GetRequiredService<ApplicationDbContext>();
+        await dbContext.Database.MigrateAsync(cancellationToken);
+    },
+    async cancellationToken =>
     {
-        return Results.Json(
-            new { status = "unhealthy", database = "unavailable" },
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-    }
-});
-
-if (app.Configuration.GetValue<bool>(
-        "Database:ApplyMigrationsOnStartup"))
+        await using var scope = app.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider
+            .GetRequiredService<ApplicationDbContext>();
+        await DatabaseStartupPolicy.VerifySchemaAsync(dbContext, cancellationToken);
+    },
+    cancellationToken => DatabaseInitializer.InitializeAsync(
+        app.Services, cancellationToken),
+    app.Lifetime.ApplicationStopping))
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var dbContext =
-        scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await dbContext.Database.MigrateAsync();
+    app.Logger.LogInformation("Database maintenance completed; API will not listen.");
+    await app.DisposeAsync();
+    return;
 }
-
-await DatabaseInitializer.InitializeAsync(app.Services);
 
 app.Run();
