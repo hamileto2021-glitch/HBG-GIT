@@ -28,7 +28,7 @@
 }
 <div class="container py-4">
 
-    <button class="btn btn-outline-secondary mb-3" @onclick="Cancel">
+    <button class="btn btn-outline-secondary mb-3" disabled="@saving" @onclick="Cancel">
         <i class="bi bi-arrow-left"></i> Back
     </button>
 
@@ -154,14 +154,14 @@
             <div class="card-footer text-end">
 
                 <button type="button"
-                        class="btn btn-secondary me-2"
-                        @onclick="Cancel">
+                        class="btn btn-outline-secondary me-2"
+                        disabled="@saving" @onclick="Cancel">
                     Cancel
                 </button>
 
                 <button type="submit"
-                        class="btn btn-success"
-                        disabled="@saving">
+                        class="btn btn-primary"
+                        disabled="@saving" aria-busy="@(saving ? "true" : "false")">
                     @(saving ? "Saving..." : "Save Request")
                 </button>
 
@@ -282,6 +282,7 @@ private async Task LoadSelectedStockAsync()
 
     async Task Save()
     {
+        if (saving) return;
         if (_stockLoading)
             return;
 

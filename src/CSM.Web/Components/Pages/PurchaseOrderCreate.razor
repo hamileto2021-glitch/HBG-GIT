@@ -200,8 +200,8 @@ else
 
                     <PermissionView AnyOf="@PurchaseOrderManagePermission">
 <button type="submit"
-                            class="btn btn-success"
-                            disabled="@(saving || !_scopeReady)">
+                            class="btn btn-primary"
+                            disabled="@(hbgSaving10E2 || ((saving || !_scopeReady)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                         @(saving ? "Saving..." : "Save Purchase Order")
                     </button>
 </PermissionView>
@@ -380,7 +380,23 @@ else
 
     void RemoveLine(PurchaseOrderLineRequest line) => request.Lines.Remove(line);
 
-    async Task Save()
+    private bool hbgSaving10E2;
+
+    private async Task Save()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+    async Task SaveCore10E2()
     {
         if (saving)
             return;

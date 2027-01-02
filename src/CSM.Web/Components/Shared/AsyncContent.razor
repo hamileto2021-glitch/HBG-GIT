@@ -22,7 +22,7 @@ else if (!string.IsNullOrWhiteSpace(Error))
             @if (OnRetry.HasDelegate)
             {
                 <button type="button"
-                        class="btn btn-outline-danger"
+                        class="btn btn-outline-primary"
                         @onclick="OnRetry">
                     @RetryText
                 </button>

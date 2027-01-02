@@ -36,7 +36,7 @@ else if (request is null)
             Material Request not found.
         </div>
 
-        <button class="btn btn-secondary" @onclick="Back">
+        <button class="btn btn-outline-secondary" @onclick="Back">
             Back
         </button>
     </div>
@@ -70,8 +70,8 @@ else
                     StringComparison.OrdinalIgnoreCase))
                 {
                     <PermissionView AnyOf="@MaterialRequestSubmitPermission">
-                        <button class="btn btn-success material-request-action"
-                                @onclick="SubmitForApproval"
+                        <button class="btn btn-primary material-request-action"
+                                @onclick="SubmitForApproval" aria-busy="@(submitting ? "true" : "false")"
                                 disabled="@submitting">
                             @(submitting ? "Submitting..." : "Submit for Approval")
                         </button>
@@ -88,12 +88,12 @@ else
                 {
                     <PermissionView AnyOf="@MaterialRequestApprovePermission">
                         <button class="btn btn-success material-request-action"
-                                @onclick="ApproveRequest"
+                                @onclick="ApproveRequest" aria-busy="@(processing && !rejecting ? "true" : "false")"
                                 disabled="@processing">
-                            @(processing ? "Processing..." : "Approve")
+                            @(processing && !rejecting ? "Approving…" : "Approve")
                         </button>
 
-                        <div style="width: 220px;">
+                        <div style="width: min(100%, 22rem);">
                             <PermissionView AnyOf="@MaterialRequestApprovePermission">
                                             <input class="form-control"
                                                    placeholder="Reason for rejection (required)"
@@ -103,9 +103,9 @@ else
                         </div>
 
                         <button class="btn btn-danger material-request-action"
-                                @onclick="RejectRequest"
+                                @onclick="RejectRequest" aria-busy="@(rejecting ? "true" : "false")"
                                 disabled="@processing">
-                            Reject
+                            @(rejecting ? "Rejecting…" : "Reject")
                         </button>
                     </PermissionView>
                 }
@@ -115,7 +115,7 @@ else
                 {
                     <PermissionView AnyOf="@MaterialRequestSubmitPermission">
                         <button class="btn btn-outline-secondary material-request-action"
-                                @onclick="MakeDraft"
+                                @onclick="MakeDraft" aria-busy="@(processing ? "true" : "false")"
                                 disabled="@processing">
                             @(processing ? "Processing..." : "Make Draft")
                         </button>
@@ -236,6 +236,7 @@ else
     private bool loading = true;
     private bool submitting;
     private bool processing;
+    private bool rejecting;
 
     private MaterialRequestResponse? request;
     private string? errorMessage;
@@ -248,6 +249,7 @@ else
 
     private async Task SubmitForApproval()
     {
+        if (processing || submitting) return;
         submitting = true;
         errorMessage = null;
 
@@ -274,6 +276,7 @@ else
 
     private async Task ApproveRequest()
     {
+        if (processing || submitting) return;
         if (request is null)
             return;
 
@@ -331,6 +334,7 @@ else
 
     private async Task RejectRequest()
     {
+        if (processing || submitting) return;
         if (request is null)
             return;
 
@@ -341,6 +345,7 @@ else
         }
 
         processing = true;
+        rejecting = true;
         errorMessage = null;
 
         try
@@ -363,12 +368,14 @@ else
         finally
         {
             processing = false;
+            rejecting = false;
             await InvokeAsync(StateHasChanged);
         }
     }
 
     private async Task MakeDraft()
     {
+        if (processing || submitting) return;
         processing = true;
         errorMessage = null;
 

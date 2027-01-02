@@ -1,13 +1,19 @@
 @inherits LayoutComponentBase
 @using CSM.Web.Services
 @inject CurrentSiteContext SiteContext
+@inject NavigationManager ShellNavigation
 @inject UiNotificationService UiNotifications
 
-<div class="page">
+<div class="page @(IsAccountEntry ? "account-entry" : null)">
+    @if (!IsAccountEntry)
+    {
     <NavMenu IsNavOpen="_navOpen"
              IsNavOpenChanged="SetNavOpenAsync" />
+    }
 
     <main>
+        @if (!IsAccountEntry)
+        {
         <header class="top-row">
             <button type="button"
                     class="mobile-nav-toggle"
@@ -21,6 +27,7 @@
             <span class="top-row-title">Construction Site Management</span>
             <SiteSelector />
         </header>
+        }
 
         <CascadingValue Value="(Action)OpenNavigation">
             <article class="content">
@@ -54,6 +61,10 @@
 @implements IDisposable
 
 @code {
+    private bool IsAccountEntry => ShellNavigation.ToBaseRelativePath(ShellNavigation.Uri)
+        .Split('?', '#')[0].Trim('/').ToLowerInvariant() is
+        "login" or "forgot-password" or "reset-password" or "change-password-required";
+
     private readonly List<UiNotification> _notifications = [];
 
     protected override void OnInitialized()

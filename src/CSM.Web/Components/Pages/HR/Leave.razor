@@ -4,6 +4,7 @@
 @using CSM.Web.Models.HRM
 @using CSM.Web.Services
 
+@inject CSM.Web.Services.UiNotificationService UiNotifications
 @inject ILeaveService LeaveService
 @inject NavigationManager Navigation
 
@@ -20,7 +21,7 @@
         </div>
 
         <div class="d-flex gap-2">
-            <button class="btn btn-secondary"
+            <button class="btn btn-outline-secondary"
                     @onclick="GoBack">
                 Back
             </button>
@@ -110,12 +111,16 @@
                                         {
                                             <PermissionView AnyOf="@LeaveApprovePermission">
                                                 <button class="btn btn-sm btn-success me-1"
-                                                        @onclick="() => ApproveLeave(leave.Id)">
+                                                        disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(1, leave.Id)"
+                        @onclick="() => _pendingAction.RunAsync(1, leave.Id, () => ApproveLeave(leave.Id), UiNotifications)">
                                                     Approve
                                                 </button>
 
                                                 <button class="btn btn-sm btn-danger me-1"
-                                                        @onclick="() => RejectLeave(leave.Id)">
+                                                        disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(2, leave.Id)"
+                        @onclick="() => _pendingAction.RunAsync(2, leave.Id, () => RejectLeave(leave.Id), UiNotifications)">
                                                     Reject
                                                 </button>
                                             </PermissionView>
@@ -132,7 +137,9 @@
                                         {
                                             <PermissionView AnyOf="@LeaveManagePermission">
                                                 <button class="btn btn-sm btn-outline-danger"
-                                                        @onclick="() => CancelLeave(leave.Id)">
+                                                        disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(3, leave.Id)"
+                        @onclick="() => _pendingAction.RunAsync(3, leave.Id, () => CancelLeave(leave.Id), UiNotifications)">
                                                     Cancel
                                                 </button>
                                             </PermissionView>
@@ -152,6 +159,8 @@
 </div>
 
 @code {
+    private readonly CSM.Web.Services.PendingUiAction _pendingAction = new();
+
     private static readonly string[] LeaveSubmitPermission =
         ["HRM_Leave_Submit"];
     private static readonly string[] LeaveApprovePermission =

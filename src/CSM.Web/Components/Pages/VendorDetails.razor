@@ -41,12 +41,13 @@
             {
             <div class="d-flex align-items-center gap-2">
                 <button class="btn btn-outline-primary"
-                        @onclick="EditVendor">
+                        disabled="@deletingVendor" @onclick="EditVendor">
                     Edit
                 </button>
                 <button class="btn btn-outline-danger"
+                        disabled="@deletingVendor" aria-busy="@(deletingVendor ? "true" : "false")"
                         @onclick="DeleteVendor">
-                    Delete
+                    @(deletingVendor ? "Deleting…" : "Delete")
                 </button>
             </div>
             }
@@ -143,28 +144,28 @@
     private void EditVendor()
         => Navigation.NavigateTo($"/vendors/{Id}/edit");
 
+    private bool deletingVendor;
+
     private async Task DeleteVendor()
     {
-        if (vendor is null)
-            return;
-
-        var confirmed = await JS.InvokeAsync<bool>(
-            "confirm",
-            $"Delete vendor '{vendor.Name}'?");
-
-        if (!confirmed)
-            return;
-
+        if (vendor is null || deletingVendor) return;
+        var targetId = Id;
+        deletingVendor = true;
         try
         {
-            await VendorService.DeleteVendorAsync(Id);
+            var confirmed = await JS.InvokeAsync<bool>("confirm", $"Delete vendor '{vendor.Name}'?");
+            if (!confirmed || targetId != Id) return;
+            await VendorService.DeleteVendorAsync(targetId);
             UiNotifications.Show("Vendor deleted successfully.", UiNotificationType.Success);
-            await Task.Delay(2500);
-            Navigation.NavigateTo("/vendors");
+            if (targetId == Id) Navigation.NavigateTo("/vendors");
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            await JS.InvokeVoidAsync("alert", ex.Message);
+            UiNotifications.Show("Vendor deletion could not be confirmed. Refresh before retrying.", UiNotificationType.Error);
+        }
+        finally
+        {
+            deletingVendor = false;
         }
     }
 }

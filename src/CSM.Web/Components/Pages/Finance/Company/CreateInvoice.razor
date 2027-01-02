@@ -17,7 +17,7 @@
 
 <div class="container py-4">
 
-    <button class="btn btn-outline-secondary mb-3"
+    <button disabled="@hbgPending" class="btn btn-outline-secondary mb-3"
             @onclick="Back">
         ← Company Invoices
     </button>
@@ -188,11 +188,12 @@
 
         <div class="mt-3 d-flex gap-2">
 
-            <button class="btn btn-primary" type="submit">
-                Create Invoice
-            </button>
+            <button class="btn btn-primary" type="submit" disabled="@hbgPending"
+                        aria-busy="@(hbgPending ? "true" : "false")">
+                    @(hbgPending ? "Saving…" : "Create Invoice")
+                </button>
 
-            <button class="btn btn-secondary"
+            <button disabled="@hbgPending" class="btn btn-outline-secondary"
                     type="button"
                     @onclick="Back">
                 Cancel
@@ -306,7 +307,16 @@
         _model.TotalAmount = _model.Subtotal + _model.TaxAmount;
     }
 
+
+    private bool hbgPending;
     private async Task Save()
+    {
+        if (hbgPending) return;
+        hbgPending = true;
+        try { await SaveCore10E(); }
+        finally { hbgPending = false; }
+    }
+    private async Task SaveCore10E()
     {
         _errorMessage = null;
         _model.ConstructionSiteId = null;

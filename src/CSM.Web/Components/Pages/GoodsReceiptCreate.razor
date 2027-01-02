@@ -187,15 +187,15 @@
             <div class="card-footer text-end">
 
                 <button type="button"
-                        class="btn btn-secondary me-2"
+                        class="btn btn-outline-secondary me-2"
                         @onclick="Cancel">
                     Cancel
                 </button>
 
                 <PermissionView AnyOf="@GoodsReceiptManagePermission">
-<button class="btn btn-success"
+<button class="btn btn-primary"
                         type="submit"
-                        disabled="@(isSaving || loading || _poLoading || !_scopeReady)">
+                        disabled="@(hbgSaving10E2 || ((isSaving || loading || _poLoading || !_scopeReady)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                     @(isSaving ? "Saving..." : "Save Goods Receipt")
                 </button>
 </PermissionView>
@@ -487,7 +487,23 @@ else if (!loading)
 
     private bool isSaving;
 
-    async Task Save()
+    private bool hbgSaving10E2;
+
+    private async Task Save()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+    async Task SaveCore10E2()
     {
         if (isSaving || _poLoading)
             return;

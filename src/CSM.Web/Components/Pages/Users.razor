@@ -38,7 +38,7 @@
 
 @if (!string.IsNullOrWhiteSpace(errorMessage))
 {
-    <div class="alert alert-danger">@errorMessage</div>
+    <div role="alert" class="alert alert-danger">@errorMessage</div>
 }
 
 @if (loading)
@@ -141,7 +141,8 @@ else
                     {
                         <PermissionView AnyOf="@UserEditPermission">
                             <button class="btn btn-sm btn-outline-danger me-1"
-                                    @onclick="() => Deactivate(user.Id)">
+                                    disabled="@UserBusy" aria-busy="@(_changingUser == user.Id ? "true" : "false")"
+                                    @onclick="() => SetUserActive(user.Id, false)">
                                 Disable
                             </button>
                         </PermissionView>
@@ -150,14 +151,15 @@ else
                     {
                         <PermissionView AnyOf="@UserEditPermission">
                             <button class="btn btn-sm btn-outline-success me-1"
-                                    @onclick="() => Activate(user.Id)">
+                                    disabled="@UserBusy" aria-busy="@(_changingUser == user.Id ? "true" : "false")"
+                                    @onclick="() => SetUserActive(user.Id, true)">
                                 Enable
                             </button>
                         </PermissionView>
 
                         <PermissionView AnyOf="@UserDeletePermission">
                             <button class="btn btn-sm btn-danger"
-                                    @onclick="() => ConfirmDelete(user.Id)">
+                                    disabled="@UserBusy" @onclick="() => ConfirmDelete(user.Id)">
                                 Delete
                             </button>
                         </PermissionView>
@@ -259,7 +261,8 @@ else
                         {
                             <PermissionView AnyOf="@UserEditPermission">
                                 <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => Deactivate(user.Id)">
+                                        disabled="@UserBusy" aria-busy="@(_changingUser == user.Id ? "true" : "false")"
+                                    @onclick="() => SetUserActive(user.Id, false)">
                                     Disable
                                 </button>
                             </PermissionView>
@@ -268,14 +271,15 @@ else
                         {
                             <PermissionView AnyOf="@UserEditPermission">
                                 <button class="btn btn-sm btn-outline-success"
-                                        @onclick="() => Activate(user.Id)">
+                                        disabled="@UserBusy" aria-busy="@(_changingUser == user.Id ? "true" : "false")"
+                                    @onclick="() => SetUserActive(user.Id, true)">
                                     Enable
                                 </button>
                             </PermissionView>
 
                             <PermissionView AnyOf="@UserDeletePermission">
                                 <button class="btn btn-sm btn-danger"
-                                        @onclick="() => ConfirmDelete(user.Id)">
+                                        disabled="@UserBusy" @onclick="() => ConfirmDelete(user.Id)">
                                     Delete
                                 </button>
                             </PermissionView>
@@ -288,30 +292,38 @@ else
 }
 @if (showDeleteDialog)
 {
-    <div class="modal fade show d-block"
+    <div class="modal fade show d-block hbg-delete-dialog"
+         role="dialog" aria-labelledby="delete-heading" aria-describedby="delete-description"
          style="background:rgba(0,0,0,.45)">
 
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content">
 
                 <div class="modal-header">
-                    <h5>Delete User</h5>
+                    <h5 id="delete-heading" class="mb-0">Delete user?</h5>
                 </div>
 
                 <div class="modal-body">
-                    This user will be soft deleted and removed from active records.
+                    <p id="delete-description" class="mb-0 text-break">
+                        <strong>@deleteLabel</strong> will be removed from active records.
+                    </p>
+                    @if (deleteError is not null)
+                    {
+                        <div class="alert alert-danger mt-3 mb-0" role="alert">@deleteError</div>
+                    }
                 </div>
 
                 <div class="modal-footer">
-                    <button class="btn btn-secondary"
-                            @onclick="CancelDelete">
+                    <button class="btn btn-outline-secondary"
+                            disabled="@deletingUser" @onclick="CancelDelete">
                         Cancel
                     </button>
 
                     <PermissionView AnyOf="@UserDeletePermission">
                         <button class="btn btn-danger"
+                                disabled="@deletingUser" aria-busy="@(deletingUser ? "true" : "false")"
                                 @onclick="DeleteUser">
-                            Delete
+                            @(deletingUser ? "Deleting…" : "Delete user")
                         </button>
                     </PermissionView>
                 </div>
@@ -342,6 +354,9 @@ else
 
     private bool showDeleteDialog;
     private Guid deleteUserId;
+    private bool deletingUser;
+    private string? deleteError;
+    private string? deleteLabel;
 
     private IEnumerable<UserModel> FilteredUsers =>
         users.Where(x =>
@@ -385,18 +400,10 @@ else
         {
             users = await UserService.GetAllAsync();
 
-            Console.WriteLine($"Loaded users: {users.Count}");
-
-            foreach (var u in users)
-            {
-                Console.WriteLine(
-                    $"{u.FullName} | Sites = {u.SiteAccesses.Count}");
-            }
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            errorMessage = ex.ToString();
-            Console.WriteLine(ex);
+            errorMessage = "Unable to load users. Check your access and refresh the page.";
         }
         finally
         {
@@ -413,38 +420,71 @@ else
 
     private void ConfirmDelete(Guid id)
     {
+        if (UserBusy) return;
+        var target = users.FirstOrDefault(u => u.Id == id);
+        if (target is null) return;
+        deleteError = null;
+        deleteLabel = $"{target.FullName} ({target.Email})";
         deleteUserId = id;
         showDeleteDialog = true;
     }
 
     private async Task DeleteUser()
     {
-        await UserService.DeleteAsync(deleteUserId);
-
-        users = await UserService.GetAllAsync();
-
-        showDeleteDialog = false;
+        if (!showDeleteDialog || deletingUser) return;
+        deletingUser = true;
+        deleteError = null;
+        try
+        {
+            await UserService.DeleteAsync(deleteUserId);
+            users.RemoveAll(u => u.Id == deleteUserId);
+            showDeleteDialog = false;
+            try
+            {
+                users = await UserService.GetAllAsync();
+            }
+            catch (Exception)
+            {
+                errorMessage = "User deleted. Refresh to load the latest user list.";
+            }
+        }
+        catch (Exception)
+        {
+            deleteError = "Deletion could not be confirmed. Refresh the user list before retrying.";
+        }
+        finally
+        {
+            deletingUser = false;
+        }
     }
 
     private void CancelDelete()
     {
+        if (deletingUser) return;
         showDeleteDialog = false;
     }
 
-    private async Task Activate(Guid id)
+    private Guid? _changingUser;
+    private bool UserBusy => _changingUser.HasValue || showDeleteDialog || deletingUser;
+
+    private async Task SetUserActive(Guid id, bool active)
     {
-        await UserService.ActivateAsync(id);
-
-        users = await UserService.GetAllAsync();
-
-        Console.WriteLine($"Users loaded: {users.Count}");
-        Console.WriteLine($"First user sites: {users.First().SiteAccesses.Count}");
-    }
-
-    private async Task Deactivate(Guid id)
-    {
-        await UserService.DeactivateAsync(id);
-
-        users = await UserService.GetAllAsync();
+        if (UserBusy) return;
+        _changingUser = id;
+        errorMessage = null;
+        var saved = false;
+        try
+        {
+            if (active) await UserService.ActivateAsync(id);
+            else await UserService.DeactivateAsync(id);
+            saved = true;
+            users = await UserService.GetAllAsync();
+        }
+        catch (Exception)
+        {
+            errorMessage = saved ? "Account updated. Refresh to see the latest user list."
+                : "Account change could not be confirmed. Refresh before retrying.";
+        }
+        finally { _changingUser = null; }
     }
 }

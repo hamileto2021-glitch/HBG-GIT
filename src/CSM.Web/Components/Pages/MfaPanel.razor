@@ -87,7 +87,7 @@
                 {
                     <p>@(pending == "remove" ? "Remove MFA and invalidate all recovery codes? Future sign-ins will require only your password." : "Replace all recovery codes? Previous codes will stop working.")</p>
                     <button type="button" class="btn mb-2 btn-danger" @onclick="() => Run(pending!)">@(pending == "remove" ? "Confirm removal" : "Confirm replacement")</button>
-                    <button type="button" class="btn mb-2 btn-secondary" @onclick="Dismiss">Cancel</button>
+                    <button type="button" class="btn mb-2 btn-outline-secondary" @onclick="Dismiss">Cancel</button>
                 }
             }
             else

@@ -15,7 +15,7 @@
 <div class="container py-4">
 
     <button class="btn btn-outline-secondary mb-3"
-            @onclick="GoBack">
+            disabled="@saving" @onclick="GoBack">
         <i class="bi bi-arrow-left"></i> Back
     </button>
 
@@ -113,8 +113,8 @@
             <hr />
 
             <div class="d-flex justify-content-end gap-2">
-                <button class="btn btn-secondary"
-                        @onclick="GoBack">
+                <button class="btn btn-outline-secondary"
+                        disabled="@saving" @onclick="GoBack">
                     Cancel
                 </button>
 
@@ -122,7 +122,7 @@
                 {
                 <button class="btn btn-primary"
                         @onclick="Save"
-                        disabled="@saving">
+                        disabled="@saving" aria-busy="@(saving ? "true" : "false")">
                     @(saving ? "Saving..." : "Save Vendor")
                 </button>
                 }
@@ -165,6 +165,7 @@
 
     async Task Save()
     {
+        if (saving) return;
         errorMessage = null;
 
         if (string.IsNullOrWhiteSpace(model.Name))
@@ -183,18 +184,24 @@
 
         saving = true;
 
-        var success = await VendorService.CreateVendorAsync(model);
-
-        saving = false;
-
-        if (success)
+        try
         {
+            if (!await VendorService.CreateVendorAsync(model))
+            {
+                errorMessage = "Unable to save vendor.";
+                return;
+            }
             UiNotifications.Show("Vendor created successfully.", UiNotificationType.Success);
-            await Task.Delay(2500);
             Navigation.NavigateTo("/vendors");
         }
-        else
-            errorMessage = "Unable to save vendor.";
+        catch (Exception)
+        {
+            errorMessage = "Creation could not be confirmed. Check the vendor list before retrying.";
+        }
+        finally
+        {
+            saving = false;
+        }
     }
 
     void GoBack()

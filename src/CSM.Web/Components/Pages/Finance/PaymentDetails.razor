@@ -87,7 +87,7 @@ else
                 </button>
             }
 
-            <button class="btn btn-primary"
+            <button class="btn btn-outline-primary"
                     @onclick="EditPayment">
                 Edit Payment
             </button>
@@ -95,7 +95,9 @@ else
             @if (_payment.Status == "Pending" && !_isSiteManager)
             {
                 <button class="btn btn-outline-danger"
-                        @onclick="DeletePayment">
+                        disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(1, Guid.Empty)"
+                        @onclick="() => _pendingAction.RunAsync(1, Guid.Empty, () => DeletePayment(), UiNotifications)">
                     Delete Payment
                 </button>
             }
@@ -222,6 +224,8 @@ else
 }
 
 @code {
+    private readonly CSM.Web.Services.PendingUiAction _pendingAction = new();
+
     private bool _isSiteManager;
     private static readonly string[] PaymentManagePermission =
         ["Finance_Payment_Manage"];

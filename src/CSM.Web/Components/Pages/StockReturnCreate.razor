@@ -162,7 +162,7 @@
             <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveReturn"
-                            disabled="@(!CanSave)">
+                            disabled="@(hbgSaving10E2 || ((!CanSave)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                         @(saving ? "Saving..." : "Save Return")
                     </button>
                 </PermissionView>
@@ -412,7 +412,23 @@
         model.OriginalIssueMovementId = selectedIssue?.MovementId;
     }
 
-private async Task SaveReturn()
+    private bool hbgSaving10E2;
+
+    private async Task SaveReturn()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveReturnCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+private async Task SaveReturnCore10E2()
 {
     errorMessage = null;
 

@@ -176,14 +176,14 @@
             }
 
             <div class="d-flex justify-content-end gap-2">
-                <button class="btn btn-light" @onclick="GoBack">
+                <button class="btn btn-outline-secondary" @onclick="GoBack">
                     Cancel
                 </button>
 
                 <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveTransfer"
-                            disabled="@(!CanSave)">
+                            disabled="@(hbgSaving10E2 || ((!CanSave)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                         @(saving ? "Saving..." : "Save Transfer")
                     </button>
                 </PermissionView>
@@ -513,7 +513,23 @@ private void MaterialChanged(ChangeEventArgs e)
 private string? errorMessage;
 private bool saving;
 
-private async Task SaveTransfer()
+    private bool hbgSaving10E2;
+
+    private async Task SaveTransfer()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveTransferCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+private async Task SaveTransferCore10E2()
 {
     errorMessage = null;
 

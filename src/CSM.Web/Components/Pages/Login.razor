@@ -13,16 +13,21 @@
 
 <PageTitle>CSM Login</PageTitle>
 
-<div class="container mt-5">
+<div class="container hbg-login">
     <div class="row justify-content-center">
-        <div class="col-md-5">
+        <div class="col-12">
 
-            <div class="card shadow">
-                <div class="card-body p-4">
+            <div class="card login-box">
+                <div class="card-body">
 
-                    <h3 class="text-center mb-1">
+                    <svg class="login-mark" viewBox="0 0 56 56" aria-hidden="true" fill="none">
+                        <rect x="1" y="1" width="54" height="54" rx="15" fill="currentColor" opacity=".1" />
+                        <path d="M10 42h36M15 42V22l13-8v28m0-22 13 7v15M21 26v3m0 5v3m13-8v3m0 4v2"
+                              stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+                    </svg>
+                    <h1 class="text-center mb-1">
                         Hamilton Business Group
-                    </h3>
+                    </h1>
 
                     <p class="text-center text-muted mb-4">
                         Construction Site Management
@@ -33,15 +38,15 @@
                         <ValidationSummary />
 
                         <div class="mb-3">
-                            <label class="form-label">Email</label>
+                            <label class="form-label" for="login-email">Email</label>
                             <InputText class="form-control"
-                                       @bind-Value="_model.Email" />
+                                       id="login-email" autocomplete="username" inputmode="email" @bind-Value="_model.Email" />
                         </div>
 
                         <div class="mb-3">
-                            <label class="form-label">Password</label>
+                            <label class="form-label" for="login-password">Password</label>
                             <InputText class="form-control"
-                                       type="password"
+                                       id="login-password" type="password" autocomplete="current-password"
                                        @bind-Value="_model.Password" />
                         </div>
                         <label class="form-label">Authenticator or recovery code (if MFA is enabled)
@@ -54,7 +59,7 @@
 
                         @if (!string.IsNullOrWhiteSpace(_error))
                         {
-                            <div class="alert alert-danger">
+                            <div class="alert alert-danger" role="alert">
                                 @_error
                             </div>
                         }

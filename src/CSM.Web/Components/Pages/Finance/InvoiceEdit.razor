@@ -206,7 +206,7 @@ else
 
             <div class="mt-4 d-flex gap-2">
 
-                <button class="btn btn-primary" type="submit" disabled="@(!_scopeValidated || _saving)">
+                <button class="btn btn-primary" type="submit" disabled="@(hbgSaving10E2 || ((!_scopeValidated || _saving)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                     @(_saving ? "Saving..." : "Save Changes")
                 </button>
 
@@ -358,7 +358,23 @@ else
         _invoice.CurrencyCode = order.CurrencyCode;
     }
 
+    private bool hbgSaving10E2;
+
     private async Task Save()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+    private async Task SaveCore10E2()
     {
         if (_saving || !_scopeValidated)
             return;

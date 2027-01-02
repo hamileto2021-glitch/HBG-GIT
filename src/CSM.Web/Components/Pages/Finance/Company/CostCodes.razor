@@ -103,7 +103,9 @@
                         </button>
 
                         <button class="btn btn-outline-danger"
-                                @onclick="() => Delete(item.Id)">
+                                disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(1, item.Id)"
+                        @onclick="() => _pendingAction.RunAsync(1, item.Id, () => Delete(item.Id), UiNotifications)">
                             Delete
                         </button>
                     </div>
@@ -166,7 +168,9 @@
                                     </button>
 
                                     <button class="btn btn-sm btn-outline-danger"
-                                            @onclick="() => Delete(item.Id)">
+                                            disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(1, item.Id)"
+                        @onclick="() => _pendingAction.RunAsync(1, item.Id, () => Delete(item.Id), UiNotifications)">
                                         Delete
                                     </button>
 
@@ -185,6 +189,8 @@
 </div>
 
 @code {
+    private readonly CSM.Web.Services.PendingUiAction _pendingAction = new();
+
 
     private bool _loading = true;
     private string? _error;

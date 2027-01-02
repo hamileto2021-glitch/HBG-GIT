@@ -254,7 +254,7 @@
 
                 <div class="d-flex justify-content-end mt-3">
                     <button type="button"
-                            class="btn btn-success"
+                            class="btn btn-primary"
                             @onclick="UploadVersion"
                             disabled="@(_uploading || _selectedFile is null)">
                         @if (_uploading)
@@ -353,7 +353,7 @@
                                                 </button>
 
                                                 <button type="button"
-                                                        class="btn btn-outline-success"
+                                                        class="btn btn-outline-primary"
                                                         @onclick="() => DownloadVersion(version)"
                                                         disabled="@(_downloadingVersionId == version.Id)">
                                                     @if (_downloadingVersionId == version.Id)
@@ -495,7 +495,7 @@
                 <div class="modal-footer">
 
                     <button type="button"
-                            class="btn btn-secondary"
+                            class="btn btn-outline-secondary"
                             @onclick="CloseVersionDetails">
                         Close
                     </button>

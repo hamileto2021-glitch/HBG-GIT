@@ -44,7 +44,7 @@ else
                 @_error
                 @if (!_loading)
                 {
-                    <button class="btn btn-sm btn-outline-danger ms-2"
+                    <button class="btn btn-sm btn-outline-primary ms-2"
                             @onclick="LoadMilestonesAsync">
                         Retry
                     </button>
@@ -174,7 +174,7 @@ else
                 </div>
 
                 <div class="modal-footer">
-                    <button class="btn btn-secondary"
+                    <button class="btn btn-outline-secondary"
                             @onclick="CloseModal"
                             disabled="@_saving">
                         Cancel

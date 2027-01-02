@@ -163,7 +163,7 @@
                 <PermissionView AnyOf="@InventoryAdjustPermission">
                     <button class="btn btn-primary"
                             @onclick="SaveIssue"
-                            disabled="@(!CanSave)">
+                            disabled="@(hbgSaving10E2 || ((!CanSave)))" aria-busy="@(hbgSaving10E2 ? "true" : "false")">
                         @(saving ? "Saving..." : "Save Issue")
                     </button>
                 </PermissionView>
@@ -411,7 +411,23 @@
         public string Remarks { get; set; } = "";
     }
 
-private async Task SaveIssue()
+    private bool hbgSaving10E2;
+
+    private async Task SaveIssue()
+    {
+        if (hbgSaving10E2) return;
+        hbgSaving10E2 = true;
+        try
+        {
+            await SaveIssueCore10E2();
+        }
+        finally
+        {
+            hbgSaving10E2 = false;
+        }
+    }
+
+private async Task SaveIssueCore10E2()
 {
     errorMessage = null;
 

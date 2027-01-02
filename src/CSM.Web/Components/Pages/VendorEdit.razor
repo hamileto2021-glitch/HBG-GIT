@@ -10,7 +10,7 @@
 <PageTitle>Edit Vendor</PageTitle>
 
 <div class="container py-4">
-    <button class="btn btn-outline-secondary mb-3" @onclick="GoBack">
+    <button class="btn btn-outline-secondary mb-3" disabled="@saving" @onclick="GoBack">
         <i class="bi bi-arrow-left"></i> Back
     </button>
 
@@ -97,12 +97,12 @@
                 <hr />
 
                 <div class="d-flex justify-content-end gap-2">
-                    <button class="btn btn-secondary" @onclick="GoBack">
+                    <button class="btn btn-outline-secondary" disabled="@saving" @onclick="GoBack">
                         Cancel
                     </button>
                     @if (_canManage)
                     {
-                    <button class="btn btn-primary" @onclick="Save" disabled="@saving">
+                    <button class="btn btn-primary" @onclick="Save" disabled="@saving" aria-busy="@(saving ? "true" : "false")">
                         @(saving ? "Saving..." : "Save Changes")
                     </button>
                     }
@@ -166,6 +166,7 @@
 
     private async Task Save()
     {
+        if (saving) return;
         errorMessage = null;
 
         if (string.IsNullOrWhiteSpace(model.Name))

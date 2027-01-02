@@ -68,9 +68,9 @@
     }
     @if (pages > 1)
     {
-        <div class="pager">
+        <div class="pager" role="group" aria-label="History pages">
             <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page == 0)" @onclick="() => page--">Previous</button>
-            <span>Page @(page + 1) of @pages</span>
+            <span role="status">Page @(page + 1) of @pages</span>
             <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(page + 1 >= pages)" @onclick="() => page++">Next</button>
         </div>
     }

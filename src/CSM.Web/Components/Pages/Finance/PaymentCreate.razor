@@ -32,7 +32,7 @@ else if (!_canManagePayments)
         <div class="alert alert-warning" role="alert">
             You do not have permission to create or manage payments.
         </div>
-        <button class="btn btn-outline-secondary" @onclick="Back">
+        <button disabled="@hbgPending" class="btn btn-outline-secondary" @onclick="Back">
             Back to Finance
         </button>
     </div>
@@ -41,7 +41,7 @@ else
 {
     <div class="container py-4">
 
-        <button class="btn btn-outline-secondary mb-3"
+        <button disabled="@hbgPending" class="btn btn-outline-secondary mb-3"
                 @onclick="Back">
             ← Invoice Details
         </button>
@@ -256,11 +256,12 @@ else
             </div>
 
             <div class="d-flex gap-2">
-                <button class="btn btn-success" type="submit">
-                    Save Payment
+                <button class="btn btn-primary" type="submit" disabled="@hbgPending"
+                        aria-busy="@(hbgPending ? "true" : "false")">
+                    @(hbgPending ? "Saving…" : "Save Payment")
                 </button>
 
-                <button class="btn btn-secondary"
+                <button disabled="@hbgPending" class="btn btn-outline-secondary"
                         type="button"
                         @onclick="Back">
                     Cancel
@@ -539,7 +540,16 @@ else
         return Task.CompletedTask;
     }
 
+
+    private bool hbgPending;
     private async Task Save()
+    {
+        if (hbgPending) return;
+        hbgPending = true;
+        try { await SaveCore10E(); }
+        finally { hbgPending = false; }
+    }
+    private async Task SaveCore10E()
     {
         try
         {

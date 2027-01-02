@@ -53,12 +53,12 @@ else
 
             <div class="d-flex gap-2">
                 <PermissionView AnyOf="@InvoiceManagePermission">
-                <button class="btn btn-success"
+                <button class="btn btn-primary"
                         @onclick="AddLine">
                     + Add Line
                 </button>
 
-                <button class="btn btn-primary"
+                <button class="btn btn-outline-primary"
                         @onclick="EditInvoice">
                     Edit Invoice
                 </button>
@@ -229,7 +229,9 @@ else
                                              </button>
 
                                             <button class="btn btn-outline-danger"
-                                                    @onclick="() => DeleteLine(line.Id)">
+                                                    disabled="@_pendingAction.Busy"
+                        aria-busy="@_pendingAction.AriaBusy(1, line.Id)"
+                        @onclick="() => _pendingAction.RunAsync(1, line.Id, () => DeleteLine(line.Id), UiNotifications)">
                                                 Delete
                                             </button>
                                         </div>
@@ -318,6 +320,8 @@ else
 }
 
 @code {
+    private readonly CSM.Web.Services.PendingUiAction _pendingAction = new();
+
     private static readonly string[] InvoiceManagePermission =
         ["Finance_Invoice_Manage"];
     private static readonly string[] PaymentManagePermission =
@@ -448,6 +452,7 @@ try
 
     private async Task DeleteLine(Guid lineId)
     {
+        if (!await JS.InvokeAsync<bool>("confirm", "Delete this invoice line?")) return;
         await FinanceService.DeleteInvoiceLineAsync(lineId);
         UiNotifications.Show("Invoice line deleted successfully.", UiNotificationType.Success);
 

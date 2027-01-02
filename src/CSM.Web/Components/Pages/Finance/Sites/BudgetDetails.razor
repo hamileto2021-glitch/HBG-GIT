@@ -8,12 +8,21 @@
 @inject IFinanceService FinanceService
 @inject IAuthService AuthService
 @inject NavigationManager Navigation
+@inject IJSRuntime BudgetJs
 
 <PageTitle>Budget Details</PageTitle>
 
 @if (_loading)
 {
-    <p>Loading budget...</p>
+    <p role="status" class="d-flex align-items-center gap-2">
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>Loading budget…
+    </p>
+}
+else if (_error is not null)
+{
+    <div role="alert" class="alert alert-danger">@_error</div>
+    <button type="button" class="btn btn-outline-primary" @onclick="ReloadBudget">Reload budget</button>
+    <button type="button" class="btn btn-outline-secondary" @onclick="Back">Back</button>
 }
 else if (_budget is null)
 {
@@ -28,7 +37,7 @@ else
             ← Budgets
         </button>
 
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-4">
             <div>
                 <h2>@_budget.BudgetNumber</h2>
                 <div class="text-muted">@_budget.Name</div>
@@ -97,51 +106,59 @@ else
 
         @if (_budget is not null)
         {
-            <div class="d-flex gap-2 flex-wrap mb-3">
+            <div class="d-flex gap-2 flex-wrap mb-3 hbg-budget-actions">
                 @if (_budget.Status == "Draft")
                 {
                     <button class="btn btn-primary"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 2 ? "true" : "false")"
                             @onclick="() => ChangeStatus(2)">
                         Submit for Approval
                     </button>
 
                     <button class="btn btn-outline-danger"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 6 ? "true" : "false")"
                             @onclick="() => ChangeStatus(6)">
-                        Cancel
+                        Cancel budget
                     </button>
                 }
                 else if (_budget.Status == "PendingApproval")
                 {
                     <button class="btn btn-success"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 3 ? "true" : "false")"
                             @onclick="() => ChangeStatus(3)">
                         Approve
                     </button>
 
                     <button class="btn btn-warning"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 1 ? "true" : "false")"
                             @onclick="() => ChangeStatus(1)">
                         Return to Draft
                     </button>
 
                     <button class="btn btn-outline-danger"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 6 ? "true" : "false")"
                             @onclick="() => ChangeStatus(6)">
-                        Cancel
+                        Cancel budget
                     </button>
                 }
                 else if (_budget.Status == "Approved")
                 {
                     <button class="btn btn-primary"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 4 ? "true" : "false")"
                             @onclick="() => ChangeStatus(4)">
                         Activate
                     </button>
 
                     <button class="btn btn-outline-danger"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 6 ? "true" : "false")"
                             @onclick="() => ChangeStatus(6)">
-                        Cancel
+                        Cancel budget
                     </button>
                 }
                 else if (_budget.Status == "Active")
                 {
-                    <button class="btn btn-secondary"
+                    <button class="btn btn-outline-secondary"
+                            disabled="@BudgetBusy" aria-busy="@(_nextStatus == 5 ? "true" : "false")"
                             @onclick="() => ChangeStatus(5)">
                         Close
                     </button>
@@ -217,7 +234,7 @@ else
     _budget.Status != "Cancelled")
                     {
                         <button class="btn btn-primary btn-sm"
-                                @onclick="AddBudgetLine">
+                                disabled="@BudgetBusy" @onclick="AddBudgetLine">
                             Add Budget Line
                         </button>
                     }
@@ -271,13 +288,14 @@ else
                                                     @if (!_isSiteManager)
                                                     {
                                                         <button class="btn btn-sm btn-outline-primary me-1"
-                                                            @onclick="() => EditBudgetLine(line.Id)">
+                                                            disabled="@BudgetBusy" @onclick="() => EditBudgetLine(line.Id)">
                                                         Edit
                                                     </button>
                                                     }
 
                                                     <button class="btn btn-sm btn-outline-danger"
-                                                            @onclick="() => DeleteBudgetLine(line.Id)">
+                                                            disabled="@BudgetBusy" aria-busy="@(_removingLine == line.Id ? "true" : "false")"
+                                                            @onclick="() => DeleteBudgetLine(line.Id, line.CostCode)">
                                                         Delete
                                                     </button>
                                                 }
@@ -299,8 +317,8 @@ else
             {
                 @if (!_isSiteManager)
                 {
-                    <button class="btn btn-primary"
-                        @onclick="Edit">
+                    <button class="btn btn-outline-primary"
+                        disabled="@BudgetBusy" @onclick="Edit">
                     Edit Budget
                 </button>
                 }
@@ -356,9 +374,9 @@ try
             _budget = await budgetTask;
             _budgetLines = await budgetLinesTask;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _error = ex.Message;
+            _error = "Could not load the budget. Check your access and connection.";
         }
         finally
         {
@@ -366,43 +384,53 @@ try
         }
     }
 
+    private int? _nextStatus;
+    private Guid? _removingLine;
+    private bool BudgetBusy => _nextStatus.HasValue || _removingLine.HasValue;
+    private void ReloadBudget() => Navigation.NavigateTo(Navigation.Uri, forceLoad: true);
+
     private async Task ChangeStatus(int status)
     {
+        if (BudgetBusy || _budget is null || _error is not null) return;
+        _nextStatus = status;
+        var saved = false;
         try
         {
-            _error = null;
-
-            await FinanceService.ChangeBudgetStatusAsync(
-                Id,
-                status);
-            UiNotifications.Show("Budget status updated successfully.", UiNotificationType.Success);
-
+            if (status == 6 && !await BudgetJs.InvokeAsync<bool>("confirm", $"Cancel budget {_budget.BudgetNumber}?"))
+                return;
+            await FinanceService.ChangeBudgetStatusAsync(Id, status);
+            saved = true;
             _budget = await FinanceService.GetBudgetAsync(Id);
+            UiNotifications.Show("Budget status updated.", UiNotificationType.Success);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _error = ex.Message;
+            _error = saved ? "Status updated. Reload to see the latest budget."
+                : "The status change could not be confirmed. Reload before retrying.";
         }
+        finally { _nextStatus = null; }
     }
 
-    private async Task DeleteBudgetLine(Guid budgetLineId)
+    private async Task DeleteBudgetLine(Guid budgetLineId, string? code)
     {
+        if (BudgetBusy || _budget is null || _error is not null) return;
+        _removingLine = budgetLineId;
+        var saved = false;
         try
         {
-            _error = null;
-
-            await FinanceService.DeleteBudgetLineAsync(
-                budgetLineId);
-            UiNotifications.Show("Budget line deleted successfully.", UiNotificationType.Success);
-
-            _budgetLines =
-                await FinanceService.GetBudgetLinesAsync(Id);
-
+            if (!await BudgetJs.InvokeAsync<bool>("confirm", $"Delete line {code} from budget {_budget.BudgetNumber}?"))
+                return;
+            await FinanceService.DeleteBudgetLineAsync(budgetLineId);
+            saved = true;
+            _budgetLines = await FinanceService.GetBudgetLinesAsync(Id);
+            UiNotifications.Show("Budget line deleted.", UiNotificationType.Success);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            _error = ex.Message;
+            _error = saved ? "Line deleted. Reload to refresh the budget lines."
+                : "Deletion could not be confirmed. Reload before retrying.";
         }
+        finally { _removingLine = null; }
     }
 
     private void AddBudgetLine()

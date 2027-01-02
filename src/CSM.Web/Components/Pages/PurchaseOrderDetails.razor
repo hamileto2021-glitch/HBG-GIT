@@ -21,7 +21,7 @@ else if (order is null)
     <div class="container py-4">
         <div class="alert alert-warning">Purchase Order not found.</div>
 
-        <button class="btn btn-secondary"
+        <button class="btn btn-outline-secondary"
                 @onclick="GoBackToPurchaseOrders">
             Back
         </button>
@@ -44,9 +44,11 @@ else
             @if (order.Status == "Draft")
             {
                 <PermissionView AnyOf="@PurchaseOrderManagePermission">
-                    <button class="btn btn-warning"
-                            @onclick="SubmitForApproval">
-                        Submit for Approval
+                    <button class="btn btn-primary"
+                            disabled="@(hbgOrderBusy || hbgOrderUncertain)"
+                            aria-busy="@(hbgOrderBusy ? "true" : "false")"
+                            @onclick="() => RunOrderAction(SubmitForApproval)">
+                        @(hbgOrderBusy ? "Submitting…" : "Submit for Approval")
                     </button>
                 </PermissionView>
             }
@@ -54,8 +56,10 @@ else
             {
                 <PermissionView AnyOf="@PurchaseOrderApprovePermission">
                     <button class="btn btn-success"
-                            @onclick="ApprovePurchaseOrder">
-                        Approve
+                            disabled="@(hbgOrderBusy || hbgOrderUncertain)"
+                            aria-busy="@(hbgOrderBusy ? "true" : "false")"
+                            @onclick="() => RunOrderAction(ApprovePurchaseOrder)">
+                        @(hbgOrderBusy ? "Approving…" : "Approve")
                     </button>
                 </PermissionView>
             }
@@ -63,8 +67,10 @@ else
             {
                 <PermissionView AnyOf="@PurchaseOrderManagePermission">
                     <button class="btn btn-primary"
-                            @onclick="SendToVendor">
-                        Send to Vendor
+                            disabled="@(hbgOrderBusy || hbgOrderUncertain)"
+                            aria-busy="@(hbgOrderBusy ? "true" : "false")"
+                            @onclick="() => RunOrderAction(SendToVendor)">
+                        @(hbgOrderBusy ? "Sending…" : "Send to Vendor")
                     </button>
                 </PermissionView>
             }
@@ -192,6 +198,20 @@ else
     [Parameter] public Guid Id { get; set; }
 
     private bool loading = true;
+    private bool hbgOrderBusy;
+    private bool hbgOrderUncertain;
+    private async Task RunOrderAction(Func<Task> action)
+    {
+        if (hbgOrderBusy || hbgOrderUncertain) return;
+        hbgOrderBusy = true;
+        try { await action(); }
+        catch (Exception)
+        {
+            hbgOrderUncertain = true;
+            UiNotifications.Show("Order status could not be confirmed. Reload this page before retrying.", UiNotificationType.Error);
+        }
+        finally { hbgOrderBusy = false; }
+    }
     private PurchaseOrderResponse? order;
 
 
